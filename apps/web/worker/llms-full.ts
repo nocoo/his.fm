@@ -1,5 +1,5 @@
 import type { PublicEpisodeSummary } from '../src/shared/episode';
-import { projectPublicEpisodeSummary } from '../src/shared/episode';
+import { compareColumnEpisodes, projectPublicEpisodeSummary } from '../src/shared/episode';
 import { episodeCanonicalUrl } from '../src/shared/episode-url';
 import { programmeColumnDescriptionForEpisodes } from '../src/shared/public-copy';
 import { categoriesWithIndexableEpisodes, filterIndexableEpisodes } from '../src/shared/public-index';
@@ -21,7 +21,9 @@ export async function buildLlmsFull(db: D1Database, origin: string) {
   const description = programmeColumnDescriptionForEpisodes(categories, episodes);
   const sections = activeCategories
     .map((category) => {
-      const items = episodes.filter((episode) => episode.category === category.id);
+      const items = episodes
+        .filter((episode) => episode.category === category.id)
+        .sort(compareColumnEpisodes);
       if (!items.length) return '';
       return `## ${category.name}\n\n${items.map((episode) => episodeLine(origin, episode)).join('\n')}`;
     })

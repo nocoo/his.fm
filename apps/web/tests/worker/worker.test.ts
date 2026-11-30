@@ -439,6 +439,33 @@ describe('public podcast catalog', () => {
     }
   });
 
+  it('orders site-wide catalogue by published_at DESC and single-column views by episode_number DESC', async () => {
+    await create({
+      category: 'learning',
+      episodeNumber: 1,
+      slug: 'backfilled-ep-one',
+      title: '补发第一期',
+      publishedAt: '2026-09-20T08:00:00.000Z',
+    });
+    await create({
+      category: 'learning',
+      episodeNumber: 2,
+      slug: 'original-ep-two',
+      title: '原发第二期',
+      publishedAt: '2026-09-10T08:00:00.000Z',
+    });
+    const apiList = (await (await call('/api/episodes')).json()) as {
+      episodes: Array<{ slug: string }>;
+    };
+    expect(apiList.episodes.map((item) => item.slug)).toEqual(['backfilled-ep-one', 'original-ep-two']);
+
+    const columnHtml = await (await call('/episodes?category=learning')).text();
+    expect(columnHtml.indexOf('原发第二期')).toBeLessThan(columnHtml.indexOf('补发第一期'));
+
+    const llmsFull = await (await call('/llms-full.txt')).text();
+    expect(llmsFull.indexOf('原发第二期')).toBeLessThan(llmsFull.indexOf('补发第一期'));
+  });
+
   it('renders published public content and safely bootstraps only public data', async () => {
     const episode = await create({
       lead: '开场的一段导语。',

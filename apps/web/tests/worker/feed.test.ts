@@ -484,6 +484,17 @@ describe('RSS identity and interoperability', () => {
     expect(html).not.toContain('<h2>');
   });
 
+  it('orders the site feed by published_at DESC and category feeds by episode_number DESC', async () => {
+    await buildRssFeed(db, origin, mediaBase, media().bucket);
+    const siteQuery = query.mock.calls.find(([sql]) => String(sql).includes('FROM episodes e'))?.[0] ?? '';
+    expect(String(siteQuery)).toContain('ORDER BY e.published_at DESC, e.episode_number DESC');
+    query.mockClear();
+    await buildCategoryRssFeed(db, origin, mediaBase, 'learning', '每日手冲', media().bucket);
+    const categoryQuery =
+      query.mock.calls.find(([sql]) => String(sql).includes('AND e.category = ?'))?.[0] ?? '';
+    expect(String(categoryQuery)).toContain('ORDER BY e.episode_number DESC, e.published_at DESC');
+  });
+
   it('fails closed when the feed query fails', async () => {
     querySuccess = false;
     await expect(buildRssFeed(db, origin, mediaBase, media().bucket)).rejects.toMatchObject({ status: 503 });

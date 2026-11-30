@@ -1,4 +1,4 @@
-import type { Episode } from '../../shared/episode';
+import { compareEpisodesByPublished, compareTimestampDesc, type Episode } from '../../shared/episode';
 import { formatEpisodeLabel } from '../../shared/episode-display';
 import {
   briefSchema,
@@ -7,6 +7,7 @@ import {
   type ProductionBrief,
   type Publication,
   productionAudioMaxDurationSeconds,
+  resolveEpisodePublishedAt,
 } from '../../shared/production';
 import type { SeoOverride } from '../../shared/seo';
 
@@ -120,12 +121,26 @@ export type LibraryEntry = {
   coverUrl: string | null;
   audioUrl: string | null;
   status: 'draft' | 'ready' | 'published';
+  publishedAt: string | null;
   updatedAt: string;
   href: string;
   production?: Production;
   episode?: Episode;
   snapshot?: Episode;
 };
+
+function compareLibraryEntries(left: LibraryEntry, right: LibraryEntry): number {
+  const leftPublished = left.status === 'published';
+  const rightPublished = right.status === 'published';
+  if (leftPublished !== rightPublished) return leftPublished ? 1 : -1;
+  if (!leftPublished) {
+    const updated = compareTimestampDesc(left.updatedAt, right.updatedAt);
+    return updated !== 0 ? updated : right.episodeNumber - left.episodeNumber;
+  }
+  const published = compareEpisodesByPublished(left, right);
+  return published !== 0 ? published : compareTimestampDesc(left.updatedAt, right.updatedAt);
+}
+
 export function programLibrary(productions: Production[], episodes: Episode[]): LibraryEntry[] {
   const ids = new Set(productions.map((production) => production.id));
   return [
@@ -146,6 +161,7 @@ export function programLibrary(productions: Production[], episodes: Episode[]): 
             : production.stage === 'ready'
               ? 'ready'
               : 'draft',
+        publishedAt: snapshot?.publishedAt ?? resolveEpisodePublishedAt(production.publications),
         updatedAt: production.updatedAt,
         href: `/admin/productions/${production.id}`,
         production,
@@ -165,6 +181,7 @@ export function programLibrary(productions: Production[], episodes: Episode[]): 
           coverUrl: episode.coverUrl,
           audioUrl: episode.audioUrl,
           status: episode.status,
+          publishedAt: episode.publishedAt,
           updatedAt: episode.updatedAt,
           href: episode.sourceProductionId
             ? `/admin/productions/${episode.sourceProductionId}`
@@ -172,7 +189,7 @@ export function programLibrary(productions: Production[], episodes: Episode[]): 
           episode,
         }),
       ),
-  ].sort((a, b) => Date.parse(b.updatedAt) - Date.parse(a.updatedAt));
+  ].sort(compareLibraryEntries);
 }
 export function productionHasPublicationHistory(production: Production): boolean {
   return (

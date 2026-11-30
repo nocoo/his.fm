@@ -160,6 +160,7 @@ describe('program delete policy', () => {
         coverUrl: null,
         audioUrl: null,
         status: 'draft',
+        publishedAt: null,
         updatedAt: '2026-01-01',
         href: '/admin/productions/1',
         production,

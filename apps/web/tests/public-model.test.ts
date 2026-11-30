@@ -18,7 +18,14 @@ import {
   getEpisodes,
   relatedEpisodes,
 } from '../src/public/model';
-import { type Episode, projectPublicEpisode, projectPublicEpisodeSummary } from '../src/shared/episode';
+import {
+  compareColumnEpisodes,
+  compareEpisodesByPublished,
+  compareTimestampDesc,
+  type Episode,
+  projectPublicEpisode,
+  projectPublicEpisodeSummary,
+} from '../src/shared/episode';
 
 const rawEpisodes: Episode[] = [
   {
@@ -164,17 +171,46 @@ describe('listening room', () => {
     expect(categoriesWithEpisodes([...categories], [])).toEqual([]);
     expect(categoriesWithEpisodes([], summaries)).toEqual([]);
   });
-  it('prefers same-column episodes for related lists and adjacent navigation', () => {
+  it('prefers same-column episodes in episode-number order for related lists, filters and adjacent navigation', () => {
     const current = summaries[0];
     const related = relatedEpisodes(summaries, current);
     expect(related).toHaveLength(1);
     expect(related[0]?.category).toBe('life');
-    const { previous, next } = adjacentEpisodesInColumn(
-      [...summaries, { ...summaries[0], id: '3', slug: 'note-two', episodeNumber: 2 }],
-      { ...summaries[0], id: '3', slug: 'note-two', episodeNumber: 2 },
-    );
-    expect(previous?.slug).toBe('after-work');
-    expect(next).toBeNull();
+    const columnList = [
+      { ...summaries[0], id: 'ep1', slug: 'note-one', episodeNumber: 1, publishedAt: '2026-10-05T08:00:00Z' },
+      {
+        ...summaries[0],
+        id: 'ep3',
+        slug: 'note-three',
+        episodeNumber: 3,
+        publishedAt: '2026-10-03T08:00:00Z',
+      },
+      { ...summaries[0], id: 'ep2', slug: 'note-two', episodeNumber: 2, publishedAt: '2026-10-04T08:00:00Z' },
+      summaries[1],
+    ];
+    expect(filterEpisodes(columnList, 'all', '').map((item) => item.id)).toEqual([
+      'ep1',
+      'ep3',
+      'ep2',
+      summaries[1].id,
+    ]);
+    expect(filterEpisodes(columnList, 'manager-notes', '').map((item) => item.id)).toEqual([
+      'ep3',
+      'ep2',
+      'ep1',
+    ]);
+    expect(adjacentEpisodesInColumn(columnList, columnList[2])).toEqual({
+      previous: columnList[0],
+      next: columnList[1],
+    });
+    expect(adjacentEpisodesInColumn(columnList, columnList[1])).toEqual({
+      previous: columnList[2],
+      next: null,
+    });
+    expect(adjacentEpisodesInColumn(columnList, columnList[0])).toEqual({
+      previous: null,
+      next: columnList[2],
+    });
     expect(adjacentEpisodesInColumn(summaries, summaries[0])).toEqual({
       previous: null,
       next: null,
@@ -184,12 +220,32 @@ describe('listening room', () => {
       next: null,
     });
     const mixed = [
-      { ...summaries[0], id: 'a', slug: 'a', category: 'manager-notes' as const },
-      { ...summaries[0], id: 'b', slug: 'b', category: 'life' as const },
-      { ...summaries[0], id: 'c', slug: 'c', category: 'manager-notes' as const },
+      { ...summaries[0], id: 'a', slug: 'a', episodeNumber: 1, category: 'manager-notes' as const },
+      { ...summaries[0], id: 'b', slug: 'b', episodeNumber: 2, category: 'life' as const },
+      { ...summaries[0], id: 'c', slug: 'c', episodeNumber: 3, category: 'manager-notes' as const },
     ];
     expect(relatedEpisodes(mixed, mixed[1]).map((item) => item.id)).toEqual(['a', 'c']);
     expect(relatedEpisodes(mixed, mixed[0]).map((item) => item.id)).toEqual(['c', 'b']);
+    expect(relatedEpisodes(columnList, columnList[0]).map((item) => item.id)).toEqual([
+      'ep3',
+      'ep2',
+      summaries[1].id,
+    ]);
+    expect(compareTimestampDesc(null, null)).toBe(0);
+    expect(compareTimestampDesc('2026-09-25T00:00:00Z', null)).toBe(-1);
+    expect(compareTimestampDesc(null, '2026-09-25T00:00:00Z')).toBe(1);
+    expect(
+      compareEpisodesByPublished(
+        { publishedAt: '2026-09-25T00:00:00Z', episodeNumber: 2 },
+        { publishedAt: '2026-09-25T00:00:00Z', episodeNumber: 5 },
+      ),
+    ).toBeGreaterThan(0);
+    expect(
+      compareColumnEpisodes(
+        { publishedAt: '2026-09-20T00:00:00Z', episodeNumber: 3 },
+        { publishedAt: '2026-09-25T00:00:00Z', episodeNumber: 3 },
+      ),
+    ).toBeGreaterThan(0);
   });
   it('formats dates consistently in Shanghai and represents unfinished media honestly', () => {
     expect(dateLabel('2026-09-24T22:00:00Z')).toBe('2026.09.25');

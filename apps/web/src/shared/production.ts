@@ -132,6 +132,19 @@ export type Publication = {
   confirmedBy: string;
   version: number;
 };
+
+export function resolveEpisodePublishedAt(
+  publications: ReadonlyArray<Pick<Publication, 'platform' | 'publishedAt'>>,
+): string | null {
+  if (!publications.length) return null;
+  const site = publications.find((record) => record.platform === 'site');
+  if (site) return site.publishedAt;
+  return publications.reduce<string>(
+    (earliest, record) =>
+      Date.parse(record.publishedAt) < Date.parse(earliest) ? record.publishedAt : earliest,
+    publications[0].publishedAt,
+  );
+}
 export type ProductionEvent = {
   id: string;
   at: string;

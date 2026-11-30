@@ -1,13 +1,13 @@
 import { publicAppearanceSchema, type ThemeId } from '../shared/appearance';
 import type { PublicCategory } from '../shared/category';
-import type { PublicEpisode, PublicEpisodeSummary } from '../shared/episode';
+import { compareColumnEpisodes, type PublicEpisode, type PublicEpisodeSummary } from '../shared/episode';
 import { formatEpisodeLabel } from '../shared/episode-display';
 import { categoriesWithIndexableEpisodes } from '../shared/public-index';
 
 export function relatedEpisodes(episodes: PublicEpisodeSummary[], current: PublicEpisodeSummary, limit = 3) {
-  const sameColumn = episodes.filter(
-    (episode) => episode.id !== current.id && episode.category === current.category,
-  );
+  const sameColumn = episodes
+    .filter((episode) => episode.id !== current.id && episode.category === current.category)
+    .sort(compareColumnEpisodes);
   const fallback = episodes.filter(
     (episode) => episode.id !== current.id && episode.category !== current.category,
   );
@@ -15,12 +15,14 @@ export function relatedEpisodes(episodes: PublicEpisodeSummary[], current: Publi
 }
 
 export function adjacentEpisodesInColumn(episodes: PublicEpisodeSummary[], current: PublicEpisodeSummary) {
-  const column = episodes.filter((episode) => episode.category === current.category);
+  const column = episodes
+    .filter((episode) => episode.category === current.category)
+    .sort(compareColumnEpisodes);
   const index = column.findIndex((episode) => episode.id === current.id);
   if (index < 0) return { previous: null, next: null };
   return {
-    previous: index > 0 ? column[index - 1] : null,
-    next: index < column.length - 1 ? column[index + 1] : null,
+    previous: index < column.length - 1 ? column[index + 1] : null,
+    next: index > 0 ? column[index - 1] : null,
   };
 }
 
@@ -47,11 +49,12 @@ export function categoriesWithEpisodes(categories: PublicCategory[], episodes: P
 
 export function filterEpisodes(episodes: PublicEpisodeSummary[], category: string, query: string) {
   const search = query.trim().toLocaleLowerCase();
-  return episodes.filter(
+  const filtered = episodes.filter(
     (episode) =>
       (category === 'all' || episode.category === category) &&
       [episode.title, episode.summary, ...episode.tags].join(' ').toLocaleLowerCase().includes(search),
   );
+  return category === 'all' ? filtered : filtered.sort(compareColumnEpisodes);
 }
 
 export function categoryLabel(category: PublicEpisodeSummary['category'], categories: PublicCategory[]) {

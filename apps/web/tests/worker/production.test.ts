@@ -908,6 +908,87 @@ describe('scope-authorized publication snapshots', () => {
     ).toBe(production.transcript);
   });
 
+  it('keeps published_at anchored to site or earliest publication across cross-posting and withdrawal', async () => {
+    let production = await insert(readyFixture());
+    const path = `/productions/${production.id}/publications`;
+    let response = await call(
+      path,
+      'POST',
+      { version: production.version, platform: 'site', publishedAt: '2026-01-10T00:00:00.000Z' },
+      human,
+    );
+    expect(response.status).toBe(200);
+    production = ((await response.json()) as { production: Production }).production;
+    const readPublishedAt = async () =>
+      (
+        await env.DB.prepare(
+          'SELECT published_at AS publishedAt FROM episodes WHERE source_production_id = ?',
+        )
+          .bind(production.id)
+          .first<{ publishedAt: string | null }>()
+      )?.publishedAt;
+    expect(await readPublishedAt()).toBe('2026-01-10T00:00:00.000Z');
+
+    // Cross-posting later to xiaoyuzhou must not overwrite site published_at.
+    response = await call(
+      path,
+      'POST',
+      {
+        version: production.version,
+        platform: 'xiaoyuzhou',
+        url: 'https://www.xiaoyuzhoufm.com/episode/late-crosspost',
+        publishedAt: '2026-06-15T00:00:00.000Z',
+      },
+      human,
+    );
+    expect(response.status).toBe(200);
+    production = ((await response.json()) as { production: Production }).production;
+    expect(await readPublishedAt()).toBe('2026-01-10T00:00:00.000Z');
+
+    // Cross-posting earlier to wechat also leaves site published_at intact.
+    response = await call(
+      path,
+      'POST',
+      {
+        version: production.version,
+        platform: 'wechat',
+        url: 'https://mp.weixin.qq.com/s/earlier-post',
+        publishedAt: '2026-01-05T00:00:00.000Z',
+      },
+      human,
+    );
+    expect(response.status).toBe(200);
+    production = ((await response.json()) as { production: Production }).production;
+    expect(await readPublishedAt()).toBe('2026-01-10T00:00:00.000Z');
+
+    // Withdrawing site falls back to the earliest remaining publication (wechat, not last-appended).
+    const withdrawn = await routeProductions(
+      request(`${path}/site?version=${production.version}`, 'DELETE'),
+      env,
+      `${path}/site`,
+      human,
+    );
+    expect(withdrawn?.status).toBe(200);
+    production = ((await withdrawn?.json()) as { production: Production } | undefined)
+      ?.production as Production;
+    expect(await readPublishedAt()).toBe('2026-01-05T00:00:00.000Z');
+
+    // Correcting xiaoyuzhou to a later date keeps earliest remaining (wechat).
+    response = await call(
+      `${path}/xiaoyuzhou`,
+      'PATCH',
+      {
+        version: production.version,
+        platform: 'xiaoyuzhou',
+        url: 'https://www.xiaoyuzhoufm.com/episode/late-crosspost',
+        publishedAt: '2026-07-01T00:00:00.000Z',
+      },
+      human,
+    );
+    expect(response.status).toBe(200);
+    expect(await readPublishedAt()).toBe('2026-01-05T00:00:00.000Z');
+  });
+
   it('rejects mismatched platforms, future timestamps, missing approval and stale publications', async () => {
     const production = await insert(readyFixture());
     const path = `/productions/${production.id}/publications`;

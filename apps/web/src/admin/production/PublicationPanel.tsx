@@ -2,7 +2,12 @@ import { Button, Field, Input, LayerCard } from '@nocoo/basalt';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@nocoo/basalt/components/tabs';
 import { useEffect, useState } from 'react';
 import { FramedCover } from '../../components/FramedCover';
-import { type Production, type Publication, publicationSchema } from '../../shared/production';
+import {
+  type Production,
+  type Publication,
+  publicationSchema,
+  resolveEpisodePublishedAt,
+} from '../../shared/production';
 import { formatWechat, formatXiaoyuzhou } from '../../shared/publication-format';
 import { useDraft } from '../draft/useDraft';
 import { toLocalDateTime } from '../model';
@@ -30,7 +35,9 @@ export function PublicationPanel({
   const [saved, setSaved] = useState({
     platform: 'site' as Publication['platform'],
     url: '',
-    publishedAt: toLocalDateTime(new Date().toISOString()),
+    publishedAt: toLocalDateTime(
+      resolveEpisodePublishedAt(production.publications) ?? new Date().toISOString(),
+    ),
   });
   const draft = useDraft(saved);
   const { platform, url, publishedAt } = draft.value;

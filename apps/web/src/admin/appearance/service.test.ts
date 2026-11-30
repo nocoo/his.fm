@@ -11,10 +11,15 @@ describe('appearance service', () => {
       episodeFixture({
         id: String(number),
         episodeNumber: number,
+        publishedAt: `2026-10-0${number}T00:00:00Z`,
         updatedAt: `2026-10-0${number}T00:00:00Z`,
       }),
     );
-    const snapshot = episodeFixture({ sourceProductionId: production.id, updatedAt: '2026-10-06T00:00:00Z' });
+    const snapshot = episodeFixture({
+      sourceProductionId: production.id,
+      publishedAt: '2026-10-03T00:00:00Z',
+      updatedAt: '2026-10-06T00:00:00Z',
+    });
     const request = vi
       .fn()
       .mockImplementation((path: string) =>

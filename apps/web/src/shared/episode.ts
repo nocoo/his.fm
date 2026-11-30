@@ -178,3 +178,32 @@ export function projectPublicEpisode(
     pageSeo: resolveEpisodePageSeo(site, origin, shell, seo),
   };
 }
+
+export function compareTimestampDesc(
+  left: string | null | undefined,
+  right: string | null | undefined,
+): number {
+  const leftTime = left ? Date.parse(left) : Number.NaN;
+  const rightTime = right ? Date.parse(right) : Number.NaN;
+  const leftValid = Number.isFinite(leftTime);
+  const rightValid = Number.isFinite(rightTime);
+  if (leftValid && rightValid) return rightTime - leftTime;
+  if (leftValid !== rightValid) return leftValid ? -1 : 1;
+  return 0;
+}
+
+export function compareEpisodesByPublished<T extends { publishedAt: string | null; episodeNumber: number }>(
+  left: T,
+  right: T,
+): number {
+  const published = compareTimestampDesc(left.publishedAt, right.publishedAt);
+  return published !== 0 ? published : right.episodeNumber - left.episodeNumber;
+}
+
+export function compareColumnEpisodes<T extends { publishedAt: string | null; episodeNumber: number }>(
+  left: T,
+  right: T,
+): number {
+  const numberDiff = right.episodeNumber - left.episodeNumber;
+  return numberDiff !== 0 ? numberDiff : compareTimestampDesc(left.publishedAt, right.publishedAt);
+}

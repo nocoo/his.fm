@@ -275,7 +275,7 @@ export async function listPublishedEpisodesInCategory(db: D1Database, categoryId
   const category = await resolveCategoryAlias(db, categoryId);
   const result = await db
     .prepare(
-      "SELECT * FROM episodes WHERE category = ? AND status = 'published' AND published_at <= ? ORDER BY published_at DESC, episode_number DESC",
+      "SELECT * FROM episodes WHERE category = ? AND status = 'published' AND published_at <= ? ORDER BY episode_number DESC, published_at DESC",
     )
     .bind(category, new Date().toISOString())
     .all<EpisodeRow>();

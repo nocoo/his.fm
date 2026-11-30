@@ -150,6 +150,19 @@ export function ProductionList() {
       sortable: false,
     },
     {
+      id: 'published',
+      header: '发布时间',
+      accessor: (row) =>
+        row.publishedAt ? (
+          <time className="admin-muted" dateTime={row.publishedAt} title={dateLabel(row.publishedAt)}>
+            {new Date(row.publishedAt).toLocaleDateString('zh-CN')}
+          </time>
+        ) : (
+          <span className="admin-muted">未发布</span>
+        ),
+      sortValue: (row) => row.publishedAt ?? '',
+    },
+    {
       id: 'updated',
       header: '最近更新',
       accessor: (row) => (

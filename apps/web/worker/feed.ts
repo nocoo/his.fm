@@ -28,6 +28,9 @@ type FeedEpisode = Pick<
 > & { guid: string; categoryName: string };
 
 async function feedEpisodes(db: D1Database, category?: string): Promise<FeedEpisode[]> {
+  const orderSql = category
+    ? 'ORDER BY e.episode_number DESC, e.published_at DESC'
+    : 'ORDER BY e.published_at DESC, e.episode_number DESC';
   const result = await db
     .prepare(
       `SELECT e.id, e.title, e.slug, e.category, e.summary, e.seo AS seoRaw, e.audio_url AS audioUrl,
@@ -36,7 +39,7 @@ async function feedEpisodes(db: D1Database, category?: string): Promise<FeedEpis
       COALESCE(e.rss_guid, 'urn:his.fm:episode:' || e.id) AS guid
     FROM episodes e JOIN categories c ON c.id = e.category
     WHERE e.status = 'published' AND e.published_at <= ?${category ? ' AND e.category = ?' : ''}
-    ORDER BY e.published_at DESC, e.episode_number DESC`,
+    ${orderSql}`,
     )
     .bind(new Date().toISOString(), ...(category ? [category] : []))
     .all<Omit<FeedEpisode, 'mentions'> & { seoRaw: string }>();

@@ -7,6 +7,7 @@ import {
   productionAudioBindSchema,
   productionPatchSchema,
   publicationSchema,
+  resolveEpisodePublishedAt,
 } from '../src/shared/production';
 import {
   adoptProductionAudioUpload,
@@ -273,6 +274,7 @@ export async function publishProduction(
     input.version,
   );
   const eventId = next.events.at(-1)?.id;
+  const publishedAt = resolveEpisodePublishedAt(next.publications) ?? input.publishedAt;
   const seo = next.seo === undefined ? null : JSON.stringify(next.seo);
   const snapshot = db
     .prepare(`INSERT INTO episodes (id, slug, episode_number, title, summary, transcript, lead, research_note, credits, body, cover_url, category, tags, seo, duration_seconds, audio_url, status, featured, published_at, created_at, updated_at, source_production_id, version)
@@ -296,7 +298,7 @@ export async function publishProduction(
       seo,
       next.assets.audio?.durationSeconds,
       next.assets.audio?.url,
-      input.publishedAt,
+      publishedAt,
       next.createdAt,
       next.updatedAt,
       next.id,
@@ -357,7 +359,7 @@ async function withdrawPublication(
     ),
     version,
   );
-  const publishedAt = next.publications.at(-1)?.publishedAt ?? null;
+  const publishedAt = resolveEpisodePublishedAt(next.publications);
   const snapshot = db
     .prepare(`UPDATE episodes SET status = ?, published_at = ?, updated_at = ?, version = version + 1
       WHERE source_production_id = ? AND EXISTS (

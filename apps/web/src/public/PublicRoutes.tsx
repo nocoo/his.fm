@@ -28,7 +28,7 @@ import {
 import type { PublicCategory } from '../shared/category';
 import { categoryIconComponents } from '../shared/category-icons';
 import { coverArtwork, coverDesignSize } from '../shared/cover-composition';
-import type { PublicEpisodeSummary } from '../shared/episode';
+import { compareColumnEpisodes, type PublicEpisodeSummary } from '../shared/episode';
 import { formatEpisodeNumber } from '../shared/episode-display';
 import { episodeThumbnailProps, episodeThumbnailSizes } from '../shared/episode-thumbnail';
 import { episodePublicPath } from '../shared/episode-url';
@@ -318,7 +318,7 @@ function ProgrammeSections() {
   const { episodes, categories } = useLibrary();
   const groups = categoriesWithEpisodes(categories, episodes).map((category) => ({
     category,
-    episodes: episodes.filter((episode) => episode.category === category.id),
+    episodes: episodes.filter((episode) => episode.category === category.id).sort(compareColumnEpisodes),
   }));
   return (
     <>
