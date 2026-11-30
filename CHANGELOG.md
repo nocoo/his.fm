@@ -2,6 +2,20 @@
 
 All notable changes to his.fm are documented here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions use the owner’s patch-only deployment policy in `AGENTS.md`, with the authoritative version in `package.json`.
 
+## 2.11.36 - 2026-12-01
+
+### Fixed
+
+- Anchor published `episodes.published_at` to the `site` publication timestamp (or earliest external platform publication when no `site` record exists) via `resolveEpisodePublishedAt`, and prefill existing publication timestamps in `PublicationPanel` so cross-posting or editing older episodes no longer pushes them to the top.
+- Order single-column public views (home programme sections, `/episodes?category=...`, category RSS `/feeds/:category.xml`, and `/llms-full.txt`) by `episode_number DESC, published_at DESC` while keeping site-wide listings ordered by `published_at DESC, episode_number DESC`.
+- Align episode detail column navigation (`adjacentEpisodesInColumn`) with episode chronology so "上一期" points to the earlier episode number and "下一期" points to the newer episode number.
+- Switch `/admin` `programLibrary` (and appearance cover previews) to two-tier ordering: unpublished drafts/ready entries first by `updatedAt DESC`, followed by published entries by `publishedAt DESC, episodeNumber DESC`, and add a sortable "发布时间" column to the list table.
+
+### Changed
+
+- Upgrade `@nocoo/basalt` to `3.6.3`, `vitest` / `@vitest/coverage-v8` to `5.1.2`, `react-router` to `8.5.3`, `marked` to `18.3.0`, `@biomejs/biome` to `2.6.9`, `@types/react` to `19.3.3`, and CodeMirror dependencies.
+- Migrate CI/CD to unified `.github/workflows/pipeline.yml` (`nocoo/base-ci` `v2026.25`), enabling L2 Worker runtime coverage (`test:worker`), L4 E2E smoke, and P1 package dry-run checks.
+
 ## 2.11.35 - 2026-11-24
 
 ### Added
