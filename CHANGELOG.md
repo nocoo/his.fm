@@ -2,6 +2,19 @@
 
 All notable changes to his.fm are documented here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions use the owner’s patch-only deployment policy in `AGENTS.md`, with the authoritative version in `package.json`.
 
+## 2.11.37 - 2026-12-08
+
+### Fixed
+
+- Fix broken and asymmetric previous/next column pagination on episode detail pages by replacing the stretched 2-column `.episode-series-nav` grid with an explicit single-row `.episode-bar` (breadcrumbs, share action, and segmented prev/next controls with `>= 44px` touch targets and disabled-state slot preservation) plus symmetric bottom `.episode-pager-cards` displaying target episode numbers and titles.
+- Remove duplicate summary rendering in `.episode-writing` when an episode has no topics, body, research note, or credits beyond the intro lead, and suppress duplicate description lines in `EpisodeMentions`.
+
+### Changed
+
+- Tighten episode detail vertical rhythm and desktop reading measure (`max-width: 44em`), collapse `本期提到` into a native `<details>` disclosure by default, and switch mobile `.related-episodes` ("再坐一会儿") to compact thumbnail rows.
+- Adopt edge-to-edge immersive cover artwork with an attached compact audio player bar on mobile episode detail pages, keeping cover framing and player branding while aligning play, seek, and speed controls on a single row, and synchronize `public-critical-shell.css` / `public-critical.generated.ts`.
+- Upgrade `vite` to `8.4.1`, `@vitejs/plugin-react` to `6.3.1`, `@uiw/react-codemirror` to `4.25.14`, `@playwright/test` to `1.65.2`, `@biomejs/biome` to `2.6.10`, `marked` to `18.4.0`, `jose` to `6.2.19`, `@codemirror/lang-markdown` to `6.5.3`, `@codemirror/view` to `6.44.2`, `@types/node` to `26.6.11`, and override `ws` to `^8.23.0` (`GHSA-37g9-w4hg-h9qr`).
+
 ## 2.11.36 - 2026-12-01
 
 ### Fixed
