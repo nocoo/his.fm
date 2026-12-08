@@ -4,6 +4,8 @@ import {
   ArrowRight,
   ArrowUpRight,
   Check,
+  ChevronLeft,
+  ChevronRight,
   Copy,
   Headphones,
   Menu,
@@ -663,9 +665,15 @@ function EpisodeDetail() {
   if (loading)
     return (
       <div className="detail-page wrap">
-        <Link to="/episodes" className="back-link">
-          <ArrowLeft size={17} /> 全部播客
-        </Link>
+        <nav className="episode-bar" aria-label="节目导航">
+          <ol className="episode-crumbs">
+            <li>
+              <Link to="/episodes">
+                <ArrowLeft size={16} aria-hidden="true" /> 全部播客
+              </Link>
+            </li>
+          </ol>
+        </nav>
         <div className="episode-skeletons" role="status" aria-label="正在加载这一期">
           <div className="episode-skeleton" />
         </div>
@@ -674,9 +682,15 @@ function EpisodeDetail() {
   if (error)
     return (
       <div className="detail-page wrap">
-        <Link to="/episodes" className="back-link">
-          <ArrowLeft size={17} /> 全部播客
-        </Link>
+        <nav className="episode-bar" aria-label="节目导航">
+          <ol className="episode-crumbs">
+            <li>
+              <Link to="/episodes">
+                <ArrowLeft size={16} aria-hidden="true" /> 全部播客
+              </Link>
+            </li>
+          </ol>
+        </nav>
         <div className="library-message" role="alert">
           <p>{error}</p>
           <button className="pill-button dark" type="button" onClick={retry}>
@@ -689,36 +703,83 @@ function EpisodeDetail() {
   const activeCategory = categories.find((item) => item.id === episode.category);
   const { previous, next } = adjacentEpisodesInColumn(episodes, episode);
   const suggestions = relatedEpisodes(episodes, episode);
+  const hasWriting = Boolean(
+    episode.topics.length > 0 || episode.body.trim() || episode.researchNote.trim() || episode.credits.trim(),
+  );
+  const shareLabel = copyState ? (copyState === '链接已复制' ? '已复制' : '复制地址') : '分享';
   return (
     <div className="detail-page wrap">
-      <Link to="/episodes" className="back-link">
-        <ArrowLeft size={17} /> 全部播客
-      </Link>
-      {activeCategory && (
-        <p className="episode-column-link">
-          <Link to={cataloguePageHref(activeCategory.id, 1)} className="text-link">
-            {activeCategory.name}
-          </Link>
-        </p>
-      )}
-      {(previous || next) && (
-        <nav className="episode-series-nav" aria-label="同栏目节目">
-          {previous ? (
-            <Link to={episodePublicPath(previous.category, previous.slug)} className="text-link">
-              <ArrowLeft size={16} aria-hidden="true" /> 上一期
+      <nav className="episode-bar" aria-label="节目导航">
+        <ol className="episode-crumbs">
+          <li>
+            <Link to="/episodes">
+              <ArrowLeft size={16} aria-hidden="true" /> 全部播客
             </Link>
-          ) : (
-            <span />
+          </li>
+          {activeCategory && (
+            <li>
+              <Link to={cataloguePageHref(activeCategory.id, 1)}>{activeCategory.name}</Link>
+            </li>
           )}
-          {next ? (
-            <Link to={episodePublicPath(next.category, next.slug)} className="text-link">
-              下一期 <ArrowRight size={16} aria-hidden="true" />
-            </Link>
-          ) : (
-            <span />
+        </ol>
+        <div className="episode-bar-actions">
+          <button
+            type="button"
+            className="episode-bar-button"
+            aria-label={copyState || '分享这一期'}
+            title={copyState || '分享这一期'}
+            onClick={share}
+          >
+            {copyState === '链接已复制' ? (
+              <Check size={16} aria-hidden="true" />
+            ) : (
+              <Copy size={16} aria-hidden="true" />
+            )}
+            <span className="episode-bar-label">{shareLabel}</span>
+          </button>
+          <span className="sr-only" aria-live="polite">
+            {copyAnnouncement}
+          </span>
+          {(previous || next) && (
+            <div className="episode-bar-pager">
+              {previous ? (
+                <Link
+                  to={episodePublicPath(previous.category, previous.slug)}
+                  rel="prev"
+                  className="episode-bar-button"
+                  aria-label={`上一期：${previous.title}`}
+                  title={`上一期：${previous.title}`}
+                >
+                  <ChevronLeft size={18} aria-hidden="true" />
+                  <span className="episode-bar-label">上一期</span>
+                </Link>
+              ) : (
+                <span className="episode-bar-button" aria-disabled="true">
+                  <ChevronLeft size={18} aria-hidden="true" />
+                  <span className="episode-bar-label">上一期</span>
+                </span>
+              )}
+              {next ? (
+                <Link
+                  to={episodePublicPath(next.category, next.slug)}
+                  rel="next"
+                  className="episode-bar-button"
+                  aria-label={`下一期：${next.title}`}
+                  title={`下一期：${next.title}`}
+                >
+                  <span className="episode-bar-label">下一期</span>
+                  <ChevronRight size={18} aria-hidden="true" />
+                </Link>
+              ) : (
+                <span className="episode-bar-button" aria-disabled="true">
+                  <span className="episode-bar-label">下一期</span>
+                  <ChevronRight size={18} aria-hidden="true" />
+                </span>
+              )}
+            </div>
           )}
-        </nav>
-      )}
+        </div>
+      </nav>
       <div className="episode-layout">
         <Reveal className="detail-art">
           {episode.audioUrl ? (
@@ -730,14 +791,10 @@ function EpisodeDetail() {
               coverSizes={episodeThumbnailSizes(coverArtwork(theme).width / coverDesignSize, true)}
               mediaArtworkUrl={`${origin}/episodes/${encodeURIComponent(episode.id)}/art.jpg`}
               episodeNumber={episode.episodeNumber}
-              categoryName={categories.find((item) => item.id === episode.category)?.name ?? ''}
+              categoryName={activeCategory?.name ?? ''}
             />
           ) : (
-            <EpisodeCover
-              episode={episode}
-              categoryName={categories.find((item) => item.id === episode.category)?.name ?? ''}
-              priority
-            />
+            <EpisodeCover episode={episode} categoryName={activeCategory?.name ?? ''} priority />
           )}
         </Reveal>
         <div className="episode-main">
@@ -768,62 +825,50 @@ function EpisodeDetail() {
                     <strong>声音正在准备中</strong>
                     <span>预计 {durationLabel(episode.durationSeconds)} · 先看本期摘要</span>
                   </div>
-                  <a href="#episode-content" className="round-link" aria-label="阅读本期摘要">
-                    <ArrowDown size={21} />
-                  </a>
+                  {hasWriting && (
+                    <a href="#episode-content" className="round-link" aria-label="阅读本期摘要">
+                      <ArrowDown size={21} />
+                    </a>
+                  )}
                 </div>
               )}
             </div>
-            <div className="detail-actions">
-              <button type="button" className="share-link" onClick={share}>
-                {copyState === '链接已复制' ? (
-                  <Check size={16} aria-hidden="true" />
-                ) : (
-                  <Copy size={16} aria-hidden="true" />
-                )}
-                {copyState || '分享这一期'}
-              </button>
-              <span className="sr-only" aria-live="polite">
-                {copyAnnouncement}
-              </span>
-            </div>
           </Reveal>
-          <div className="episode-writing" id="episode-content">
-            <h2 className="sr-only">本期内容</h2>
-            <div id="reading-panel">
-              {episode.topics.length > 0 && (
-                <ol className="episode-topics">
-                  {episode.topics.map((topic, index) => (
-                    <li key={topic.title} id={`topic-${index + 1}`}>
-                      <h3>{topic.title}</h3>
-                      {topic.detail.trim() && <p>{topic.detail}</p>}
-                      {topic.sourceUrls.length > 0 && (
-                        <ul className="topic-sources" aria-label="来源">
-                          {topic.sourceUrls.map((url) => (
-                            <li key={url}>
-                              <a href={url} target="_blank" rel="noopener noreferrer">
-                                {new URL(url).hostname.replace(/^www\./, '')}
-                              </a>
-                            </li>
-                          ))}
-                        </ul>
-                      )}
-                    </li>
-                  ))}
-                </ol>
-              )}
-              {episode.body.trim() && <ReadingText className="readable-text" text={episode.body} />}
-              {episode.researchNote.trim() && (
-                <ReadingText className="readable-text episode-research-note" text={episode.researchNote} />
-              )}
-              {episode.credits.trim() && (
-                <ReadingText className="readable-text episode-credits" text={episode.credits} />
-              )}
-              {!episode.lead.trim() && !episode.body.trim() && !episode.topics.length && (
-                <p className="readable-text">{episode.summary}</p>
-              )}
+          {hasWriting && (
+            <div className="episode-writing" id="episode-content">
+              <h2 className="sr-only">本期内容</h2>
+              <div id="reading-panel">
+                {episode.topics.length > 0 && (
+                  <ol className="episode-topics">
+                    {episode.topics.map((topic, index) => (
+                      <li key={topic.title} id={`topic-${index + 1}`}>
+                        <h3>{topic.title}</h3>
+                        {topic.detail.trim() && <p>{topic.detail}</p>}
+                        {topic.sourceUrls.length > 0 && (
+                          <ul className="topic-sources" aria-label="来源">
+                            {topic.sourceUrls.map((url) => (
+                              <li key={url}>
+                                <a href={url} target="_blank" rel="noopener noreferrer">
+                                  {new URL(url).hostname.replace(/^www\./, '')}
+                                </a>
+                              </li>
+                            ))}
+                          </ul>
+                        )}
+                      </li>
+                    ))}
+                  </ol>
+                )}
+                {episode.body.trim() && <ReadingText className="readable-text" text={episode.body} />}
+                {episode.researchNote.trim() && (
+                  <ReadingText className="readable-text episode-research-note" text={episode.researchNote} />
+                )}
+                {episode.credits.trim() && (
+                  <ReadingText className="readable-text episode-credits" text={episode.credits} />
+                )}
+              </div>
             </div>
-          </div>
+          )}
           <EpisodeMentions mentions={episode.mentions} />
           <p className="episode-license">
             文字内容采用{' '}
@@ -838,6 +883,22 @@ function EpisodeDetail() {
           </p>
         </div>
       </div>
+      {(previous || next) && (
+        <nav className="episode-pager-cards" aria-label="同栏目节目">
+          {previous && (
+            <Link to={episodePublicPath(previous.category, previous.slug)} rel="prev">
+              <span>← 上一期 · {formatEpisodeNumber(previous.episodeNumber)}</span>
+              <strong>{previous.title}</strong>
+            </Link>
+          )}
+          {next && (
+            <Link to={episodePublicPath(next.category, next.slug)} rel="next">
+              <span>下一期 · {formatEpisodeNumber(next.episodeNumber)} →</span>
+              <strong>{next.title}</strong>
+            </Link>
+          )}
+        </nav>
+      )}
       <section className="related-episodes">
         <div className="section-heading">
           <div>

@@ -870,33 +870,105 @@ html:has(.appearance-gate) body {
   row-gap: 48px;
 }
 .public-site .detail-page {
-  padding-block: 30px 68px;
+  padding-block: 16px 56px;
 }
-.public-site .back-link {
-  display: inline-flex;
+.public-site .episode-bar {
+  display: flex;
   align-items: center;
-  gap: 9px;
-  font-size: 12px;
-  margin-bottom: 28px;
-}
-.public-site .episode-column-link {
-  margin: -12px 0 18px;
-  font-size: 13px;
-}
-.public-site .episode-series-nav {
-  display: grid;
-  grid-template-columns: 1fr 1fr;
+  justify-content: space-between;
   gap: 12px;
-  margin-bottom: 24px;
+  margin-bottom: 20px;
+  min-height: 44px;
+}
+.public-site .episode-crumbs {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  list-style: none;
   font-size: 13px;
 }
-.public-site .episode-series-nav a {
+.public-site .episode-crumbs li {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+}
+.public-site .episode-crumbs li:first-child {
+  flex: none;
+}
+.public-site .episode-crumbs li + li::before {
+  content: "/";
+  color: var(--muted);
+  padding-inline: 2px;
+}
+.public-site .episode-crumbs a {
   display: inline-flex;
   align-items: center;
   gap: 6px;
+  min-height: 44px;
+  padding-inline: 6px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
-.public-site .episode-series-nav a:last-child {
-  justify-self: end;
+.public-site .episode-crumbs li:first-child a {
+  padding-left: 0;
+}
+.public-site .episode-crumbs li:last-child a {
+  color: var(--muted);
+}
+.public-site .episode-crumbs svg {
+  width: 16px;
+  height: 16px;
+  flex: none;
+}
+.public-site .episode-bar-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex: none;
+}
+.public-site .episode-bar-button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-width: 44px;
+  height: 44px;
+  padding-inline: 12px;
+  border: 1px solid var(--line);
+  border-radius: min(var(--radius), 22px);
+  background: transparent;
+  color: var(--ink);
+  font-size: 13px;
+  line-height: 1;
+}
+.public-site .episode-bar-button svg {
+  width: 18px;
+  height: 18px;
+  flex: none;
+}
+.public-site .episode-bar-button:hover {
+  background: color-mix(in srgb, var(--ink) 6%, transparent);
+}
+.public-site .episode-bar-pager {
+  display: inline-flex;
+  border: 1px solid var(--line);
+  border-radius: min(var(--radius), 22px);
+  overflow: hidden;
+}
+.public-site .episode-bar-pager .episode-bar-button {
+  border: 0;
+  border-radius: 0;
+}
+.public-site .episode-bar-pager .episode-bar-button + .episode-bar-button {
+  border-left: 1px solid var(--line);
+}
+.public-site .episode-bar-button[aria-disabled="true"] {
+  color: var(--muted);
+  opacity: 0.4;
+  pointer-events: none;
 }
 .public-site .catalogue-pagination {
   display: flex;
@@ -919,22 +991,19 @@ html:has(.appearance-gate) body {
 }
 .public-site .episode-main {
   min-width: 0;
+  max-width: 44em;
 }
 .public-site .detail-intro {
   min-width: 0;
   overflow-wrap: anywhere;
 }
+.public-site .detail-intro h1 {
+  font-size: clamp(28px, 2.4vw, 40px);
+  line-height: 1.3;
+  margin-top: 6px;
+}
 .public-site .detail-lead {
   min-width: 0;
-}
-.public-site .detail-actions {
-  display: flex;
-  align-items: center;
-  gap: 20px;
-  padding-top: 18px;
-}
-.public-site .detail-actions > .text-link {
-  flex: none;
 }
 .public-site .episode-topics {
   list-style: none;
@@ -945,7 +1014,7 @@ html:has(.appearance-gate) body {
 .public-site .episode-topics > li {
   counter-increment: topic;
   position: relative;
-  padding-block: 22px 22px;
+  padding-block: 18px;
   border-top: 1px solid var(--line);
   scroll-margin-top: 24px;
 }
@@ -956,7 +1025,7 @@ html:has(.appearance-gate) body {
 .public-site .episode-topics > li::before {
   content: counter(topic, decimal-leading-zero);
   position: absolute;
-  top: 26px;
+  top: 22px;
   left: 0;
   font-size: 11px;
   letter-spacing: 0.08em;
@@ -967,18 +1036,18 @@ html:has(.appearance-gate) body {
   top: 4px;
 }
 .public-site .episode-topics h3 {
-  margin: 0 0 10px;
+  margin: 0 0 6px;
   padding-left: 46px;
   font-size: clamp(18px, 1.5vw, 22px);
   font-weight: 500;
   letter-spacing: -0.02em;
-  line-height: 1.6;
+  line-height: 1.45;
 }
 .public-site .episode-topics p {
   margin: 0;
   padding-left: 46px;
   font-size: 15px;
-  line-height: 2;
+  line-height: 1.85;
 }
 .public-site .topic-sources {
   display: flex;
@@ -1010,17 +1079,36 @@ html:has(.appearance-gate) body {
   line-height: 1.95;
   color: var(--muted);
 }
-.public-site .episode-mentions {
-  margin-top: 56px;
-  padding-top: 26px;
+.public-site .episode-mentions-disclosure {
+  margin-top: 28px;
   border-top: 1px solid var(--line);
 }
-
-.public-site .episode-mentions h2 {
-  font-size: clamp(20px, 1.8vw, 26px);
+.public-site .episode-mentions-disclosure > summary {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  min-height: 52px;
+  cursor: pointer;
+  list-style: none;
+  font-size: 15px;
   font-weight: 500;
-  letter-spacing: -0.03em;
-  margin: 0 0 18px;
+}
+.public-site .episode-mentions-disclosure > summary::-webkit-details-marker {
+  display: none;
+}
+.public-site .episode-mentions-disclosure > summary span {
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 400;
+}
+.public-site .episode-mentions-disclosure > summary span::after {
+  content: " ▾";
+}
+.public-site .episode-mentions-disclosure[open] > summary span::after {
+  content: " ▴";
+}
+.public-site .episode-mentions {
+  padding-bottom: 12px;
 }
 
 .public-site .episode-mentions ul {
@@ -1057,7 +1145,7 @@ html:has(.appearance-gate) body {
 }
 
 .public-site .episode-license {
-  margin-top: 40px;
+  margin-top: 24px;
   padding-top: 18px;
   border-top: 1px solid var(--line);
   font-size: 0.92rem;
@@ -1083,13 +1171,13 @@ html:has(.appearance-gate) body {
   }
 }
 .public-site .detail-intro .episode-lead {
-  margin-block: 18px 0;
+  margin-block: 14px 0;
 }
 .public-site .detail-tags {
   display: flex;
   flex-wrap: wrap;
   gap: 8px;
-  margin-block: 21px;
+  margin-block: 14px 0;
 }
 .public-site .detail-tags > span {
   background: var(--well);
@@ -1109,8 +1197,9 @@ html:has(.appearance-gate) body {
 .public-site .recording-note {
   display: flex;
   align-items: center;
-  gap: 18px;
-  padding: 19px;
+  gap: 16px;
+  margin-top: 16px;
+  padding: 14px 16px;
   background: var(--well);
   border-radius: var(--radius);
 }
@@ -1127,20 +1216,10 @@ html:has(.appearance-gate) body {
   font-size: 11px;
   color: var(--muted);
 }
-.public-site .share-link {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  border: 0;
-  background: transparent;
-  font-size: 12px;
-  padding: 0;
-  margin-top: 22px;
-}
 .public-site .episode-writing {
   min-width: 0;
-  margin-top: 52px;
-  padding-top: 30px;
+  margin-top: 32px;
+  padding-top: 24px;
   border-top: 1px solid var(--line);
   scroll-margin-top: 25px;
 }
@@ -1162,7 +1241,7 @@ html:has(.appearance-gate) body {
 }
 .public-site .readable-text {
   font-size: 16px;
-  line-height: 2.05;
+  line-height: 1.85;
   overflow-wrap: anywhere;
 }
 .public-site .readable-text p,
@@ -1170,7 +1249,7 @@ html:has(.appearance-gate) body {
 .public-site .readable-text ol,
 .public-site .readable-text blockquote,
 .public-site .readable-text pre {
-  margin-block: 0 23px;
+  margin-block: 0 16px;
 }
 .public-site .readable-text p {
   white-space: pre-line;
@@ -1215,8 +1294,39 @@ html:has(.appearance-gate) body {
   border-top: 1px solid var(--line);
   margin-block: 30px;
 }
+.public-site .episode-pager-cards {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 12px;
+  margin-top: 40px;
+}
+.public-site .episode-pager-cards a {
+  display: grid;
+  gap: 4px;
+  min-height: 72px;
+  padding: 14px 16px;
+  border: 1px solid var(--line);
+  border-radius: min(var(--radius), 18px);
+}
+.public-site .episode-pager-cards a:hover {
+  background: color-mix(in srgb, var(--ink) 5%, transparent);
+}
+.public-site .episode-pager-cards a[rel="next"] {
+  grid-column: 2;
+  text-align: right;
+}
+.public-site .episode-pager-cards span {
+  font-size: 11px;
+  letter-spacing: 0.08em;
+  color: var(--muted);
+}
+.public-site .episode-pager-cards strong {
+  font-size: 15px;
+  font-weight: 500;
+  line-height: 1.45;
+}
 .public-site .related-episodes {
-  padding-top: 60px;
+  padding-top: 48px;
 }
 .public-site .about-opening {
   padding-block: 48px 38px;
@@ -1807,26 +1917,154 @@ html:has(.appearance-gate) body {
   .public-site .episode-search {
     flex-basis: 100%;
   }
+  .public-site .detail-page {
+    padding-top: 8px;
+  }
+  .public-site .episode-bar {
+    margin-bottom: 8px;
+  }
+  .public-site .episode-bar-label {
+    display: none;
+  }
+  .public-site .episode-bar-pager .episode-bar-button {
+    width: 48px;
+    padding: 0;
+  }
   .public-site .episode-layout {
     grid-template-columns: minmax(0, 1fr);
-    gap: 30px;
+    gap: 20px;
   }
   .public-site .detail-art {
-    width: 100%;
+    width: auto;
+    margin-inline: calc(var(--space) * -1);
     position: static;
   }
+  .public-site .detail-art .his-audio-player {
+    border-radius: 0;
+  }
+  .public-site .detail-art .his-audio-player .his-audio-body {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-items: center;
+    column-gap: 8px;
+    padding: 14px var(--space) 12px;
+  }
+  .public-site .detail-art .his-audio-player .his-audio-heading {
+    grid-column: 1 / -1;
+    margin-bottom: 8px;
+    gap: 2px;
+  }
+  .public-site .detail-art .his-audio-player .his-audio-kicker {
+    margin-bottom: 0;
+  }
+  .public-site .detail-art .his-audio-player .his-audio-title {
+    font-size: 15px;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .public-site .detail-art .his-audio-player .his-audio-main {
+    gap: 14px;
+  }
+  .public-site .detail-art .his-audio-player .his-audio-play {
+    width: 52px;
+    height: 52px;
+  }
+  .public-site .detail-art .his-audio-player .his-audio-toolbar {
+    margin: 0;
+  }
+  .public-site .detail-art .his-audio-player .his-audio-volume {
+    display: none;
+  }
+  .public-site .detail-art .his-audio-player .his-audio-status {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+  .public-site .detail-art .his-audio-player .his-audio-error {
+    grid-column: 1 / -1;
+  }
   .public-site .detail-intro h1 {
-    font-size: 33px;
+    font-size: 26px;
+    line-height: 1.35;
   }
   .public-site .episode-writing {
-    margin-top: 34px;
-    padding-top: 24px;
+    margin-top: 24px;
+    padding-top: 20px;
+  }
+  .public-site .episode-topics h3,
+  .public-site .episode-topics p,
+  .public-site .topic-sources {
+    padding-left: 32px;
+  }
+  .public-site .episode-topics h3 {
+    font-size: 18px;
   }
   .public-site .readable-text {
     font-size: 16px;
   }
+  .public-site .episode-pager-cards {
+    margin-top: 32px;
+    gap: 8px;
+  }
+  .public-site .episode-pager-cards a {
+    padding: 12px;
+  }
+  .public-site .episode-pager-cards strong {
+    font-size: 13px;
+    display: -webkit-box;
+    -webkit-line-clamp: 2;
+    -webkit-box-orient: vertical;
+    overflow: hidden;
+  }
   .public-site .related-episodes {
-    padding-top: 40px;
+    padding-top: 36px;
+  }
+  .public-site .related-episodes .section-heading {
+    margin-bottom: 8px;
+  }
+  .public-site .related-episodes .section-heading h2 {
+    font-size: 22px;
+    line-height: 1.4;
+    margin-top: 4px;
+  }
+  .public-site .related-episodes .episode-grid {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 0;
+  }
+  .public-site .related-episodes .episode-card {
+    display: grid;
+    grid-template-columns: 76px minmax(0, 1fr);
+    grid-template-rows: auto auto 1fr;
+    column-gap: 14px;
+    padding-block: 14px;
+    border-top: 1px solid var(--line);
+  }
+  .public-site .related-episodes .episode-art {
+    grid-column: 1;
+    grid-row: 1 / 4;
+    width: 76px;
+    height: 76px;
+    margin: 0;
+  }
+  .public-site .related-episodes .episode-art .framed-cover-copy,
+  .public-site .related-episodes .art-arrow,
+  .public-site .related-episodes .episode-card > p,
+  .public-site .related-episodes .episode-bottom {
+    display: none;
+  }
+  .public-site .related-episodes .episode-meta {
+    grid-column: 2;
+    margin: 0;
+  }
+  .public-site .related-episodes .episode-card h3 {
+    grid-column: 2;
+    font-size: 16px;
+    line-height: 1.45;
+    margin: 2px 0 0;
   }
   .public-site .about-opening {
     padding-block: 34px;

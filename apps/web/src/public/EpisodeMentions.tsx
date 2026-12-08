@@ -7,22 +7,30 @@ function mentionListKey(mention: Mention) {
 export function EpisodeMentions({ mentions }: { mentions: Mention[] }) {
   if (!mentions.length) return null;
   return (
-    <section className="episode-mentions" aria-labelledby="episode-mentions-heading">
-      <h2 id="episode-mentions-heading">本期提到</h2>
-      <ul>
-        {mentions.map((mention) => (
-          <li key={mentionListKey(mention)}>
-            {mention.url ? (
-              <a href={mention.url} target="_blank" rel="noopener noreferrer">
-                {mention.name}
-              </a>
-            ) : (
-              <strong>{mention.name}</strong>
-            )}
-            <span>{mention.description}</span>
-          </li>
-        ))}
-      </ul>
-    </section>
+    <details className="episode-mentions-disclosure">
+      <summary>
+        本期提到<span>{mentions.length} 个来源</span>
+      </summary>
+      <section className="episode-mentions" aria-label="本期提到">
+        <ul>
+          {mentions.map((mention) => {
+            const description = mention.description.trim();
+            const showDescription = description.length > 0 && description !== mention.name.trim();
+            return (
+              <li key={mentionListKey(mention)}>
+                {mention.url ? (
+                  <a href={mention.url} target="_blank" rel="noopener noreferrer">
+                    {mention.name}
+                  </a>
+                ) : (
+                  <strong>{mention.name}</strong>
+                )}
+                {showDescription && <span>{description}</span>}
+              </li>
+            );
+          })}
+        </ul>
+      </section>
+    </details>
   );
 }

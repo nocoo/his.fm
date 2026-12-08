@@ -213,11 +213,12 @@ for (const width of [375, 390, 430, 1440]) {
     const intro = await page.locator('.detail-intro').boundingBox();
     if (!player || !hero || !intro) throw new Error('Missing player layout');
     expect(Math.abs(player.y - hero.y)).toBeLessThan(1);
-    expect(Math.abs(player.x - hero.x)).toBeLessThan(1);
     if (width < 760) {
-      expect(Math.abs(player.width - hero.width)).toBeLessThan(1);
+      expect(Math.abs(player.x)).toBeLessThan(1);
+      expect(Math.abs(player.width - width)).toBeLessThan(1);
       expect(intro.y).toBeGreaterThan(player.y + player.height);
     } else {
+      expect(Math.abs(player.x - hero.x)).toBeLessThan(1);
       expect(Math.abs(player.y - intro.y)).toBeLessThan(1);
     }
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
@@ -361,7 +362,10 @@ test('native media metadata follows public playback, pauses and episode navigati
   await player.getByRole('button', { name: '播放', exact: true }).click();
   await expect.poll(async () => (await metadata())?.title).toBe('另一段测试音频');
   expect((await metadata())?.artwork[0].src).toBe(new URL('/episodes/second/art.jpg', page.url()).href);
-  await page.locator('.detail-page > .back-link').click();
+  await page
+    .getByRole('navigation', { name: '节目导航' })
+    .getByRole('link', { name: '全部播客', exact: true })
+    .click();
   await expect(player).toHaveCount(0);
   expect(await metadata()).toBeNull();
   expect(errors).toEqual([]);

@@ -23,13 +23,17 @@ for (const width of [375, 390, 430, 1440]) {
     const layout = await page.locator('.episode-layout').boundingBox();
     if (!art || !intro || !layout) throw new Error('Missing episode layout');
     expect(Math.abs(art.y - layout.y)).toBeLessThan(1);
-    expect(Math.abs(art.x - layout.x)).toBeLessThan(1);
+    const bar = await page.locator('.episode-bar').boundingBox();
+    if (!bar) throw new Error('Missing episode navigation bar');
+    expect(bar.height).toBeLessThanOrEqual(48);
     if (width < 760) {
-      expect(Math.abs(art.width - layout.width)).toBeLessThan(1);
+      expect(Math.abs(art.x)).toBeLessThan(1);
+      expect(Math.abs(art.width - width)).toBeLessThan(1);
       expect(intro.y - (art.y + art.height)).toBeGreaterThanOrEqual(20);
       expect(intro.y - (art.y + art.height)).toBeLessThanOrEqual(32);
       expect(await artwork.evaluate((element) => getComputedStyle(element).position)).toBe('static');
     } else {
+      expect(Math.abs(art.x - layout.x)).toBeLessThan(1);
       expect(Math.abs(art.y - intro.y)).toBeLessThan(1);
       expect(art.width).toBeLessThanOrEqual(430);
       expect(await artwork.evaluate((element) => getComputedStyle(element).position)).toBe('sticky');

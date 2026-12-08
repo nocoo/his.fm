@@ -189,6 +189,53 @@ html[data-public-theme] body {
   padding-block: 18px;
   margin-block: 32px 18px;
 }
+.public-site .detail-page {
+  padding-block: 16px 56px;
+}
+.public-site .episode-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 20px;
+  min-height: 44px;
+}
+.public-site .episode-crumbs {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  font-size: 13px;
+}
+.public-site .episode-bar-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex: none;
+}
+.public-site .episode-bar-button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-width: 44px;
+  height: 44px;
+  padding-inline: 12px;
+  border: 1px solid var(--line);
+  border-radius: min(var(--radius), 22px);
+  background: transparent;
+  color: var(--ink);
+  font-size: 13px;
+  line-height: 1;
+}
+.public-site .episode-bar-pager {
+  display: inline-flex;
+  border: 1px solid var(--line);
+  border-radius: min(var(--radius), 22px);
+  overflow: hidden;
+}
 .public-site .episode-layout {
   display: grid;
   grid-template-columns: minmax(280px, 430px) minmax(0, 1fr);

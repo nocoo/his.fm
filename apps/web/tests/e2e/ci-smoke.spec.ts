@@ -65,6 +65,9 @@ test('public SSR pages, navigation, search and health endpoints work against the
     '下班后，还要追多少个 AI？',
   );
   await expect(page.locator('#reading-panel .episode-topics > li')).toHaveCount(2);
+  const bar = await page.locator('.episode-bar').boundingBox();
+  if (!bar) throw new Error('Missing episode bar');
+  expect(bar.height).toBeLessThanOrEqual(48);
 
   const apiEpisode = await request.get('/api/episodes/how-many-ai-tools-after-work');
   expect(apiEpisode.ok()).toBe(true);
@@ -72,10 +75,15 @@ test('public SSR pages, navigation, search and health endpoints work against the
   expect(episodeBody.episode).not.toHaveProperty('transcript');
   expect(JSON.stringify(episodeBody.episode)).not.toMatch(/逐字稿|transcript/i);
 
+  await page.setViewportSize({ width: 390, height: 844 });
+  const mobileArt = await page.locator('.detail-art').boundingBox();
+  if (!mobileArt) throw new Error('Missing mobile detail art');
+  expect(Math.abs(mobileArt.x)).toBeLessThan(1);
+  expect(Math.abs(mobileArt.width - 390)).toBeLessThan(1);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+
   await page.goto('/about');
   await expect(page.getByRole('heading', { level: 1 })).toContainText('his.fm');
-
-  await page.setViewportSize({ width: 390, height: 844 });
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
   expect(errors).toEqual([]);
 });
