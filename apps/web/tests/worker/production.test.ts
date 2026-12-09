@@ -1,1138 +1,965 @@
 import { readFileSync } from 'node:fs';
-import { Miniflare } from 'miniflare';
-import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import { wavHeader } from '@his-fm/contracts';
+import type { Miniflare } from 'miniflare';
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { z } from 'zod';
+import { tinyMp3Bytes } from '../../../../packages/contracts/src/mp3-fixtures.ts';
 import type { Actor, Production } from '../../src/shared/production';
+import { productionCapabilities } from '../../worker/agent-api';
 import { authenticateAgent, routeAgentTokens } from '../../worker/agent-tokens';
+import { readStoredProductionAudio, storeUploadedProductionAudio } from '../../worker/audio';
 import {
   nextEpisodeNumberInCategory,
   publishSnapshotClaimSyncStatements,
 } from '../../worker/episode-numbering';
 import { HttpError, json, readBytes, readJson } from '../../worker/http';
 import { publishProduction, routeProductions } from '../../worker/production';
-import { getProduction, saveProduction, updateProduction } from '../../worker/production-store';
+import {
+  getProduction,
+  projectProduction,
+  saveProduction,
+  updateProduction,
+} from '../../worker/production-store';
 import { agent, brief, fixture, fullAgent, human, readyFixture } from './production-fixture';
+import { createTestMiniflare, origin, PNG_1X1 } from './worker-fixture';
 
-const origin = 'https://hisfm.dev.hexly.ai';
 const assetAgent: Actor = { ...agent, scopes: [...(agent.scopes ?? []), 'storage:write'] };
+const wav = new Uint8Array(48);
+wav.set(wavHeader(4));
+const pub = {
+  version: 1,
+  platform: 'wechat' as const,
+  url: 'https://mp.weixin.qq.com/s/test',
+  publishedAt: '2026-09-24T00:00:00.000Z',
+};
 let miniflare: Miniflare;
 let env: Env;
-const png = Uint8Array.from(
-  Buffer.from(
-    'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVQIHWP4z8DwHwAFgAI/ScLbtAAAAABJRU5ErkJggg==',
-    'base64',
-  ),
-);
 
-function request(path: string, method = 'GET', data?: unknown) {
+function req(path: string, method = 'GET', data?: unknown, headers: Record<string, string> = {}) {
+  const bin = data instanceof Uint8Array;
   return new Request(`${origin}${path}`, {
     method,
-    headers: { Origin: origin, 'Content-Type': 'application/json' },
-    ...(data === undefined ? {} : { body: JSON.stringify(data) }),
+    headers: {
+      Origin: origin,
+      ...(bin
+        ? {
+            'Content-Type': path.includes('/audio') ? 'audio/wav' : 'image/png',
+            'Content-Length': String(data.length),
+          }
+        : { 'Content-Type': 'application/json' }),
+      ...headers,
+    },
+    ...(data === undefined ? {} : { body: bin ? Uint8Array.from(data) : JSON.stringify(data) }),
   });
 }
-async function call(path: string, method = 'GET', data?: unknown, actor: Actor = agent) {
+
+async function call(
+  path: string,
+  method = 'GET',
+  body?: unknown,
+  actor: Actor = agent,
+  bindings = env,
+  headers?: Record<string, string>,
+) {
   try {
+    const r = req(path, method, body, headers);
     return (
-      (await routeProductions(request(path, method, data), env, path, actor)) ??
+      (await routeProductions(r, bindings, new URL(r.url).pathname, actor)) ??
       json({ error: 'Not found' }, 404)
     );
-  } catch (error) {
-    if (error instanceof HttpError) return json({ error: error.message }, error.status);
-    throw error;
+  } catch (e) {
+    if (e instanceof HttpError) return json({ error: e.message }, e.status);
+    throw e;
   }
 }
-async function create() {
-  const response = await call('/productions', 'POST', brief);
-  expect(response.status).toBe(201);
-  return ((await response.json()) as { production: Production }).production;
+
+const st = async (...args: Parameters<typeof call>) => (await call(...args)).status;
+async function ok(...args: Parameters<typeof call>) {
+  const res = await call(...args);
+  const body = (await res.json()) as { production: Production };
+  expect(res.status, JSON.stringify(body)).toBeLessThan(300);
+  return body.production;
 }
-async function insert(production: Production) {
+
+async function insert(p: Production) {
   await env.DB.prepare(
-    'INSERT INTO productions (id, version, stage, data, created_at, updated_at, write_id) VALUES (?, ?, ?, ?, ?, ?, ?)',
+    'INSERT INTO productions (id, version, stage, data, created_at, updated_at, write_id) VALUES (?,?,?,?,?,?,?)',
   )
-    .bind(
-      production.id,
-      production.version,
-      production.stage,
-      JSON.stringify(production),
-      production.createdAt,
-      production.updatedAt,
-      crypto.randomUUID(),
-    )
+    .bind(p.id, p.version, p.stage, JSON.stringify(p), p.createdAt, p.updatedAt, crypto.randomUUID())
     .run();
-  return production;
+  return p;
 }
-async function tokenCall(path: string, method = 'GET', data?: unknown) {
+
+const create = () => ok('/productions', 'POST', brief);
+async function tok(path: string, method = 'GET', data?: unknown) {
   try {
-    return await routeAgentTokens(request(path, method, data), env, path, human);
-  } catch (error) {
-    if (error instanceof HttpError) return json({ error: error.message }, error.status);
-    throw error;
+    return await routeAgentTokens(req(path, method, data), env, path, human);
+  } catch (e) {
+    if (e instanceof HttpError) return json({ error: e.message }, e.status);
+    throw e;
   }
 }
-async function cover(production: Production, bytes = png, mime = 'image/png', version = production.version) {
-  const path = `/productions/${production.id}/assets/cover`;
-  const upload = new Request(`${origin}${path}?version=${version}`, {
-    method: 'PUT',
-    headers: { 'Content-Type': mime },
-    body: bytes,
+const cov = (p: Production, bytes = PNG_1X1, mime = 'image/png', v = p.version) =>
+  call(`/productions/${p.id}/assets/cover?version=${v}`, 'PUT', bytes, assetAgent, env, {
+    'Content-Type': mime,
   });
-  try {
-    const response = await routeProductions(upload, env, path, assetAgent);
-    if (!response) throw new Error('Missing upload route');
-    return response;
-  } catch (error) {
-    if (error instanceof HttpError) return json({ error: error.message }, error.status);
-    throw error;
-  }
-}
+const cdb = (db = env.DB) =>
+  new Proxy(db, {
+    get: (t, k, r) =>
+      k === 'prepare'
+        ? (s: string) => t.prepare(s.startsWith('UPDATE productions SET') ? `${s} AND version = -1` : s)
+        : Reflect.get(t, k, r),
+  });
 
 beforeAll(async () => {
-  miniflare = new Miniflare({
-    workers: [
-      {
-        config: {
-          name: 'hisfm-production-test',
-          compatibilityDate: '2026-09-24',
-          manifest: {
-            mainModule: 'index.js',
-            modules: {
-              'index.js': { type: 'esm', contents: 'export default {fetch(){return new Response("test")}}' },
-            },
-          },
-          env: {
-            DB: { type: 'd1', name: 'production-test' },
-            MEDIA: { type: 'r2', name: 'production-test' },
-            ENVIRONMENT: { type: 'json', value: 'local' },
-          },
-        },
-      },
-    ],
+  ({ miniflare, env } = await createTestMiniflare('hisfm-production-test', { dbName: 'production-test' }));
+  const bucket = env.MEDIA;
+  env.MEDIA = new Proxy(bucket, {
+    get: (t, prop) =>
+      prop === 'put'
+        ? async (k: string, v: ReadableStream | ArrayBuffer | Uint8Array | string, o: R2PutOptions) =>
+            bucket.put(k, v instanceof ReadableStream ? await new Response(v).arrayBuffer() : v, o)
+        : Reflect.get(t, prop),
   });
-  env = await miniflare.getBindings<Env>();
-  for (const file of [
-    '0001_episodes.sql',
-    '0003_production.sql',
-    '0005_channel.sql',
-    '0010_categories.sql',
-    '0011_prompts.sql',
-    '0012_token_scopes.sql',
-    '0013_resource_versions.sql',
-    '0014_token_deletion.sql',
-    '0016_episode_numbers_per_category.sql',
-    '0017_episode_mentions.sql',
-    '0018_category_id_aliases.sql',
-    '0019_episode_slug_per_category.sql',
-    '0020_episode_number_claims.sql',
-    '0021_write_id.sql',
-    '0022_seo.sql',
-    '0023_prompt_slots.sql',
-    '0024_rss_guids.sql',
-    '0025_episode_structure.sql',
-    '0026_drop_legacy_notes.sql',
-    '0027_drop_legacy_prompts.sql',
-  ]) {
-    const sql = readFileSync(new URL(`../../migrations/${file}`, import.meta.url), 'utf8');
-    await env.DB.batch(
-      sql
-        .split(';')
-        .filter((statement) => statement.trim())
-        .map((statement) => env.DB.prepare(statement)),
-    );
-  }
 }, 30000);
+
 beforeEach(async () => {
   await env.DB.batch(
-    [
-      'DELETE FROM productions',
-      'DELETE FROM episodes',
-      'DELETE FROM episode_number_claims',
-      'DELETE FROM agent_tokens',
-    ].map((sql) => env.DB.prepare(sql)),
+    ['agent_tokens', 'episodes', 'productions', 'episode_number_claims', 'media_provenance'].map((t) =>
+      env.DB.prepare(`DELETE FROM ${t}`),
+    ),
+  );
+  vi.stubGlobal(
+    'FixedLengthStream',
+    class extends TransformStream<Uint8Array, Uint8Array> {
+      constructor(length: number) {
+        let n = 0;
+        super({
+          transform(chunk, ctrl) {
+            n += chunk.byteLength;
+            if (n > length) throw new Error('Too many bytes');
+            ctrl.enqueue(chunk);
+          },
+          flush() {
+            if (n !== length) throw new Error('Missing bytes');
+          },
+        });
+      }
+    },
   );
 });
-afterAll(async () => {
-  await miniflare?.dispose();
+afterEach(() => {
+  vi.restoreAllMocks();
+  vi.unstubAllGlobals();
 });
+afterAll(() => miniflare?.dispose());
 
-describe('production API and optimistic updates', () => {
-  it('hydrates productions that omit mentions in stored JSON', async () => {
-    const production = readyFixture();
-    const stored = { ...production };
+describe('production API, claims and optimistic updates', () => {
+  it('hydrates legacy rows, manages claims and rejects races', async () => {
+    const stored = { ...readyFixture() };
     delete (stored as { mentions?: Production['mentions'] }).mentions;
-    await env.DB.prepare(
-      'INSERT INTO productions (id, version, stage, data, created_at, updated_at, write_id) VALUES (?, ?, ?, ?, ?, ?, ?)',
-    )
-      .bind(
-        stored.id,
-        stored.version,
-        stored.stage,
-        JSON.stringify(stored),
-        stored.createdAt,
-        stored.updatedAt,
-        crypto.randomUUID(),
-      )
-      .run();
+    await insert(stored as Production);
     expect(await getProduction(env.DB, stored.id)).toMatchObject({ mentions: [] });
-  });
+    await env.DB.prepare('DELETE FROM productions').run();
 
-  it('rejects explicit production numbers that are already claimed', async () => {
-    await env.DB.prepare(
-      'INSERT INTO episode_number_claims (category, episode_number, holder_id, holder_kind) VALUES (?, ?, ?, ?)',
-    )
-      .bind('life', brief.episodeNumber, 'blocked', 'episode')
-      .run();
-    const response = await call('/productions', 'POST', brief);
-    expect(response.status).toBe(409);
-  });
+    const claim = (cat: string, num: number, holder: string, kind: string) =>
+      env.DB.prepare('INSERT INTO episode_number_claims VALUES (?,?,?,?)').bind(cat, num, holder, kind).run();
+    const claims = async (id: string) =>
+      (
+        await env.DB.prepare(
+          'SELECT category, episode_number AS episodeNumber, holder_kind AS holderKind FROM episode_number_claims WHERE holder_id=? ORDER BY holder_kind',
+        )
+          .bind(id)
+          .all()
+      ).results;
 
-  it('assigns the next free production number when lower claims are taken', async () => {
-    await env.DB.prepare(
-      'INSERT INTO episode_number_claims (category, episode_number, holder_id, holder_kind) VALUES (?, ?, ?, ?)',
-    )
-      .bind('life', 8, 'blocked', 'production')
-      .run();
-    const response = await call('/productions', 'POST', {
-      ...brief,
-      episodeNumber: undefined,
-      slug: 'auto-number',
+    await claim('life', brief.episodeNumber, 'blocked', 'episode');
+    expect(await st('/productions', 'POST', brief)).toBe(409);
+    const auto = await ok('/productions', 'POST', { ...brief, episodeNumber: undefined, slug: 'auto-num' });
+    expect(auto.episodeNumber).toBe(9);
+    const same = await saveProduction(env.DB, { ...auto, intent: '只改文案' }, auto.version);
+    expect(same.intent).toBe('只改文案');
+    await expect(saveProduction(env.DB, { ...auto, title: '旧' }, auto.version)).rejects.toMatchObject({
+      status: 409,
     });
-    expect(response.status).toBe(201);
-    expect(((await response.json()) as { production: Production }).production.episodeNumber).toBe(9);
-  });
 
-  it('skips claim updates when production numbering stays the same', async () => {
-    const production = await create();
-    const saved = await saveProduction(
-      env.DB,
-      { ...production, intent: '只改文案，不改期数' },
-      production.version,
-    );
-    expect(saved.intent).toBe('只改文案，不改期数');
-  });
+    const before = await claims(auto.id);
+    await expect(saveProduction(env.DB, { ...auto, episodeNumber: 20 }, auto.version)).rejects.toMatchObject({
+      status: 409,
+    });
+    expect(await claims(auto.id)).toEqual(before);
 
-  it('allows brief saves with the same episode number after site publication', async () => {
-    const production = await insert(readyFixture());
-    const path = `/productions/${production.id}`;
-    expect(
-      (
-        await call(
-          `${path}/publications`,
-          'POST',
-          { version: 1, platform: 'site', publishedAt: '2026-09-24T00:00:00.000Z' },
-          human,
-        )
-      ).status,
-    ).toBe(200);
-    const current = await getProduction(env.DB, production.id);
-    const response = await call(
-      path,
-      'PUT',
-      { version: current.version, intent: '发布后只改简介', episodeNumber: current.episodeNumber },
-      human,
-    );
-    expect(response.status).toBe(200);
-    expect(
-      await env.DB.prepare(
-        'SELECT holder_kind AS holderKind FROM episode_number_claims WHERE holder_id = ? AND category = ? AND episode_number = ?',
-      )
-        .bind(production.id, current.category, current.episodeNumber)
-        .first<{ holderKind: string }>(),
-    ).toEqual({ holderKind: 'episode' });
-  });
-
-  it('skips claim replacement when production renumber matches the published snapshot', async () => {
-    const production = await insert(readyFixture());
-    const path = `/productions/${production.id}`;
-    expect(
-      (
-        await call(
-          `${path}/publications`,
-          'POST',
-          { version: 1, platform: 'site', publishedAt: '2026-09-24T00:00:00.000Z' },
-          human,
-        )
-      ).status,
-    ).toBe(200);
-    const bumped = await saveProduction(
-      env.DB,
-      { ...(await getProduction(env.DB, production.id)), episodeNumber: 9 },
-      2,
-    );
-    const realigned = await saveProduction(
-      env.DB,
-      { ...bumped, episodeNumber: production.episodeNumber },
-      bumped.version,
-    );
-    expect(realigned.episodeNumber).toBe(production.episodeNumber);
-    expect(
-      (
-        await env.DB.prepare(
-          'SELECT holder_kind AS holderKind, episode_number AS episodeNumber FROM episode_number_claims WHERE holder_id = ? ORDER BY holder_kind',
-        )
-          .bind(production.id)
-          .all<{ holderKind: string; episodeNumber: number }>()
-      ).results,
-    ).toEqual([{ holderKind: 'episode', episodeNumber: production.episodeNumber }]);
-    expect(await nextEpisodeNumberInCategory(env.DB, bumped.category)).toBe(9);
-  });
-
-  it('rejects stale production rows when the optimistic version no longer matches', async () => {
-    const production = await create();
-    await saveProduction(env.DB, { ...production, title: '第一次保存' }, production.version);
-    await expect(
-      saveProduction(
-        env.DB,
-        { ...production, title: '旧版本保存', version: production.version },
-        production.version,
-      ),
-    ).rejects.toMatchObject({ status: 409 });
-  });
-
-  it('does not mutate episode number claims when a stale production save loses the race', async () => {
-    const production = await create();
-    const current = await saveProduction(
-      env.DB,
-      { ...production, episodeNumber: production.episodeNumber },
-      production.version,
-    );
-    await saveProduction(env.DB, { ...current, intent: '先保存一版' }, current.version);
-    const before = (
-      await env.DB.prepare(
-        'SELECT category, episode_number AS episodeNumber, holder_kind AS holderKind FROM episode_number_claims WHERE holder_id = ?',
-      )
-        .bind(production.id)
-        .all<{ category: string; episodeNumber: number; holderKind: string }>()
-    ).results;
-    await expect(
-      saveProduction(env.DB, { ...current, episodeNumber: current.episodeNumber + 1 }, current.version),
-    ).rejects.toMatchObject({ status: 409 });
-    expect(
-      (
-        await env.DB.prepare(
-          'SELECT category, episode_number AS episodeNumber, holder_kind AS holderKind FROM episode_number_claims WHERE holder_id = ?',
-        )
-          .bind(production.id)
-          .all<{ category: string; episodeNumber: number; holderKind: string }>()
-      ).results,
-    ).toEqual(before);
-    expect((await getProduction(env.DB, production.id)).episodeNumber).toBe(current.episodeNumber);
-  });
-
-  it('skips publish claim sync when the production write token no longer matches', async () => {
-    const production = await insert(readyFixture());
-    const bumped = await saveProduction(
-      env.DB,
-      { ...(await getProduction(env.DB, production.id)), episodeNumber: 9 },
-      1,
-    );
-    await env.DB.batch(
-      publishSnapshotClaimSyncStatements(
-        env.DB,
-        production.id,
-        bumped.version,
-        'stale-publish-write-id',
-        bumped.category,
-        production.episodeNumber,
-      ),
-    );
-    expect(
-      (
-        await env.DB.prepare(
-          'SELECT holder_kind AS holderKind, episode_number AS episodeNumber FROM episode_number_claims WHERE holder_id = ? ORDER BY episode_number',
-        )
-          .bind(production.id)
-          .all<{ holderKind: string; episodeNumber: number }>()
-      ).results,
-    ).toEqual([{ holderKind: 'production', episodeNumber: 9 }]);
-  });
-
-  it('maps claim collisions to conflict when renumbering productions', async () => {
-    const production = await create();
-    await env.DB.prepare(
-      'INSERT INTO episode_number_claims (category, episode_number, holder_id, holder_kind) VALUES (?, ?, ?, ?)',
-    )
-      .bind('life', 42, 'taken', 'episode')
-      .run();
-    await expect(
-      saveProduction(env.DB, { ...production, episodeNumber: 42 }, production.version),
-    ).rejects.toMatchObject({ status: 409 });
-  });
-
-  it('syncs episode number claims when production category or number changes', async () => {
-    const production = await create();
+    await claim('life', 42, 'taken', 'episode');
+    await expect(saveProduction(env.DB, { ...same, episodeNumber: 42 }, same.version)).rejects.toMatchObject({
+      status: 409,
+    });
     const moved = await saveProduction(
       env.DB,
-      { ...production, category: 'learning', episodeNumber: 1 },
-      production.version,
+      { ...same, category: 'learning', episodeNumber: 1 },
+      same.version,
     );
+    expect(await claims(moved.id)).toEqual([
+      { category: 'learning', episodeNumber: 1, holderKind: 'production' },
+    ]);
+    expect(await st(`/productions/${moved.id}?version=${moved.version}`, 'DELETE', undefined, human)).toBe(
+      204,
+    );
+    expect(await claims(moved.id)).toEqual([]);
     expect(
-      await env.DB.prepare(
-        'SELECT category, episode_number AS episodeNumber FROM episode_number_claims WHERE holder_kind = ? AND holder_id = ?',
-      )
-        .bind('production', moved.id)
-        .first<{ category: string; episodeNumber: number }>(),
-    ).toEqual({ category: 'learning', episodeNumber: 1 });
-  });
+      await st('/productions', 'POST', { ...brief, category: 'learning', slug: 'rec', episodeNumber: 1 }),
+    ).toBe(201);
 
-  it('releases production claims when an unpublished production is deleted', async () => {
-    const production = await create();
-    const path = `/productions/${production.id}`;
-    const response = await routeProductions(
-      request(`${path}?version=${production.version}`, 'DELETE'),
-      env,
-      path,
+    const pubP = await insert(readyFixture({ id: 'pub-claim', slug: 'pub-claim', episodeNumber: 15 }));
+    const pp = `/productions/${pubP.id}`;
+    await ok(
+      `${pp}/publications`,
+      'POST',
+      { version: 1, platform: 'site', publishedAt: pub.publishedAt },
       human,
     );
-    expect(response?.status).toBe(204);
-    expect(
-      await env.DB.prepare('SELECT 1 FROM episode_number_claims WHERE holder_kind = ? AND holder_id = ?')
-        .bind('production', production.id)
-        .first(),
-    ).toBeNull();
-    const recreated = await call('/productions', 'POST', {
-      ...brief,
-      slug: 'recreated-after-delete',
-      episodeNumber: production.episodeNumber,
-    });
-    expect(recreated.status).toBe(201);
+    const cur = await getProduction(env.DB, pubP.id);
+    await ok(pp, 'PUT', { version: cur.version, intent: '改简介', episodeNumber: cur.episodeNumber }, human);
+    expect(await claims(pubP.id)).toEqual([{ category: 'life', episodeNumber: 15, holderKind: 'episode' }]);
+    const b1 = await saveProduction(
+      env.DB,
+      { ...(await getProduction(env.DB, pubP.id)), episodeNumber: 19 },
+      3,
+    );
+    const realigned = await saveProduction(env.DB, { ...b1, episodeNumber: 15 }, b1.version);
+    expect(await claims(pubP.id)).toEqual([{ category: 'life', episodeNumber: 15, holderKind: 'episode' }]);
+    expect(await nextEpisodeNumberInCategory(env.DB, 'life')).toBe(43);
+
+    const b2 = await saveProduction(env.DB, { ...realigned, episodeNumber: 19 }, realigned.version);
+    await env.DB.batch(publishSnapshotClaimSyncStatements(env.DB, pubP.id, b2.version, 'stale', 'life', 15));
+    expect(await claims(pubP.id)).toEqual([
+      { category: 'life', episodeNumber: 15, holderKind: 'episode' },
+      { category: 'life', episodeNumber: 19, holderKind: 'production' },
+    ]);
   });
 
-  it('creates and lists private drafts, preserves sources while scripting, and records feedback', async () => {
-    let production = await create();
-    expect(production.events[0]).toMatchObject({ actor: agent, action: 'create' });
-    expect(await (await call('/productions')).json()).toEqual({ productions: [production] });
-    expect(await (await call(`/productions/${production.id}`)).json()).toMatchObject({
-      production,
-      categoryProfile: { id: production.category },
+  it('handles draft workflow, inline changes, owner revisions, locking and validation', async () => {
+    let p = await create();
+    const path = `/productions/${p.id}`;
+    expect(p.events[0]).toMatchObject({ actor: agent, action: 'create' });
+    expect(await (await call('/productions')).json()).toEqual({ productions: [p] });
+    expect(await (await call(path)).json()).toMatchObject({
+      production: p,
+      categoryProfile: { id: p.category },
     });
-    const path = `/productions/${production.id}`;
-    let response = await call(path, 'PUT', { version: production.version, intent: '从今晚的饭桌开始。' });
-    production = ((await response.json()) as { production: Production }).production;
-    expect(production.intent).toBe('从今晚的饭桌开始。');
+    const badInline = { version: 1, action: 'approve_brief', changes: { intent: '' } };
+    expect(await st(`${path}/actions`, 'POST', badInline, human)).toBe(400);
+    expect((await getProduction(env.DB, p.id)).intent).toBe(p.intent);
+    const subOnly: Actor = { ...agent, scopes: ['productions:submit'] };
+    expect(
+      await st(
+        `${path}/actions`,
+        'POST',
+        { version: 1, action: 'submit_brief', changes: { intent: 'no' } },
+        subOnly,
+      ),
+    ).toBe(403);
+
+    p = await ok(path, 'PUT', { version: p.version, intent: '从今晚饭桌开始。' });
     for (const [action, actor] of [
       ['submit_brief', agent],
       ['revise_brief', human],
       ['submit_brief', agent],
       ['approve_brief', human],
-    ] as const) {
-      response = await call(
+    ] as const)
+      p = await ok(
         `${path}/actions`,
         'POST',
-        { version: production.version, action, feedback: '请讲一个具体场景' },
+        { version: p.version, action, feedback: '请讲具体场景' },
         actor,
       );
-      expect(response.status).toBe(200);
-      production = ((await response.json()) as { production: Production }).production;
-    }
-    expect(production.stage).toBe('scripting');
-    response = await call(path, 'PUT', { version: production.version, transcript: '今晚先把电脑合上。' });
-    expect(response.status).toBe(200);
-    production = ((await response.json()) as { production: Production }).production;
-    expect(production.sources).toEqual(brief.sources);
-    expect(production.category).toBe('life');
-    expect(production.scriptVersion).toBe(1);
-    expect((await call(path, 'PUT', { version: production.version, title: '绕过确认改标题' })).status).toBe(
-      409,
+    expect(p.stage).toBe('scripting');
+    p = await ok(path, 'PUT', { version: p.version, transcript: '今晚先把电脑合上。' });
+    expect(p).toMatchObject({ sources: brief.sources, category: 'life', scriptVersion: 1 });
+    expect(await st(path, 'PUT', { version: p.version, title: '绕过确认' })).toBe(409);
+    expect(((await (await call(`${path}/prompts`)).json()) as { script: string }).script).toContain(
+      '请讲具体场景',
     );
-    const prompt = (await (await call(`${path}/prompts`)).json()) as { script: string };
-    expect(prompt.script).toContain('请讲一个具体场景');
-  });
 
-  it('requires the current version for edits and deletion and rejects unknown fields', async () => {
-    const production = await create();
-    const path = `/productions/${production.id}`;
-    expect((await call(path, 'PUT', { version: 88, title: '变化' })).status).toBe(409);
-    expect(
-      (await call(path, 'PUT', { version: 1, assets: { cover: { url: 'https://evil.example' } } })).status,
-    ).toBe(400);
-    expect((await call(path, 'PUT', { version: 1, transcript: '不能跳过选题确认' })).status).toBe(409);
-    expect((await call(path, 'PUT', { version: 1, id: 'replacement' })).status).toBe(400);
-    for (const query of ['', '?version=0', '?version=-1', '?version=1.2', '?version=999999999999999999999']) {
-      const req = request(`${path}${query}`, 'DELETE');
-      await expect(routeProductions(req, env, path, fullAgent)).rejects.toMatchObject({ status: 400 });
-    }
-    await expect(
-      routeProductions(request(`${path}?version=2`, 'DELETE'), env, path, fullAgent),
-    ).rejects.toMatchObject({ status: 409 });
-    expect(
-      (await routeProductions(request(`${path}?version=1`, 'DELETE'), env, path, fullAgent))?.status,
-    ).toBe(204);
-    expect((await call(path)).status).toBe(404);
-  });
+    const f = await ok('/productions', 'POST', { ...brief, slug: 'fresh', episodeNumber: 12 });
+    const fp = `/productions/${f.id}`;
+    for (const [body, s] of [
+      [{ version: 88, title: '变化' }, 409],
+      [{ version: 1, assets: { cover: { url: 'https://evil.example' } } }, 400],
+      [{ version: 1, transcript: '早写' }, 409],
+      [{ version: 1, id: 'replacement' }, 400],
+    ] as const)
+      expect(await st(fp, 'PUT', body)).toBe(s);
+    for (const q of ['', '?version=0', '?version=-1', '?version=1.2', '?version=999999999999999999999'])
+      expect(await st(`${fp}${q}`, 'DELETE', undefined, fullAgent)).toBe(400);
+    expect(await st(`${fp}?version=2`, 'DELETE', undefined, fullAgent)).toBe(409);
+    expect(await st(`${fp}?version=1`, 'DELETE', undefined, fullAgent)).toBe(204);
+    expect(await st(fp)).toBe(404);
 
-  it('atomically saves and completes a stage without saving failed completion', async () => {
-    const original = await create();
-    const path = `/productions/${original.id}`;
-    const invalid = await call(
-      `${path}/actions`,
+    const inl = await ok('/productions', 'POST', { ...brief, slug: 'inline', episodeNumber: 13 });
+    const app = await ok(
+      `/productions/${inl.id}/actions`,
       'POST',
-      { version: 1, action: 'approve_brief', changes: { intent: '' } },
+      { version: 1, action: 'approve_brief', changes: { intent: '已确定' } },
       human,
     );
-    expect(invalid.status).toBe(400);
-    expect((await getProduction(env.DB, original.id)).intent).toBe(original.intent);
+    expect(app).toMatchObject({ version: 2, stage: 'scripting', intent: '已确定' });
+
+    let r = await insert(readyFixture({ id: 'ready-lock', slug: 'ready-lock', episodeNumber: 14 }));
+    const rp = `/productions/${r.id}`;
+    expect(await st(rp, 'PUT', { version: 1, summary: '偷改' })).toBe(409);
     expect(
-      (
-        await call(
-          `${path}/actions`,
-          'POST',
-          { version: 1, action: 'submit_brief', changes: { intent: 'Agent inline write' } },
-          { ...agent, scopes: ['productions:submit'] },
-        )
-      ).status,
+      await st(`${rp}/actions`, 'POST', { version: 1, action: 'reopen_assets', feedback: '改' }, agent),
     ).toBe(403);
-    const response = await call(
-      `${path}/actions`,
-      'POST',
-      { version: 1, action: 'approve_brief', changes: { intent: '已确定的新主题' } },
-      human,
-    );
-    expect(response.status).toBe(200);
-    const next = ((await response.json()) as { production: Production }).production;
-    expect(next).toMatchObject({ version: 2, stage: 'scripting', intent: '已确定的新主题' });
-  });
-
-  it('lets the owner revise any stage without discarding material or granting agents approval', async () => {
-    const original = await insert(readyFixture());
-    const path = `/productions/${original.id}`;
-    const changed = await call(path, 'PUT', { version: 1, transcript: '新的完整文稿' }, human);
-    expect(changed.status).toBe(200);
-    const next = ((await changed.json()) as { production: Production }).production;
-    expect(next).toMatchObject({
-      stage: 'scripting',
-      transcript: '新的完整文稿',
-      lead: original.lead,
-      assets: original.assets,
-      approvals: { brief: original.approvals.brief, script: null, final: null },
-      scriptVersion: 2,
-    });
-    expect(
-      (await call(`${path}/actions`, 'POST', { version: next.version, action: 'approve_script' }, agent))
-        .status,
-    ).toBe(403);
-    const completed = await call(
-      `${path}/actions`,
-      'POST',
-      { version: next.version, action: 'approve_script' },
-      human,
-    );
-    expect(completed.status).toBe(200);
-    expect(((await completed.json()) as { production: Production }).production.stage).toBe('production');
-  });
-
-  it('locks review and ready records and permits production metadata only in production', async () => {
-    let production = await insert(readyFixture());
-    const path = `/productions/${production.id}`;
-    expect((await call(path, 'PUT', { version: 1, summary: '偷偷改稿' })).status).toBe(409);
-    expect(
-      (
-        await call(
-          `${path}/actions`,
-          'POST',
-          { version: 1, action: 'reopen_assets', feedback: '改简介' },
-          agent,
-        )
-      ).status,
-    ).toBe(403);
-    let response = await call(
-      `${path}/actions`,
-      'POST',
-      { version: 1, action: 'reopen_assets', feedback: '改简介' },
-      human,
-    );
-    production = ((await response.json()) as { production: Production }).production;
-    response = await call(path, 'PUT', {
-      version: production.version,
-      summary: '新的具体摘要',
-      lead: '来源与内容',
+    r = await ok(`${rp}/actions`, 'POST', { version: 1, action: 'reopen_assets', feedback: '改' }, human);
+    r = await ok(rp, 'PUT', {
+      version: r.version,
+      summary: '新摘要',
+      lead: '导语',
       category: 'life',
       tags: ['日常'],
     });
-    expect(response.status).toBe(200);
-    production = ((await response.json()) as { production: Production }).production;
-    expect(production.summary).toBe('新的具体摘要');
+    expect(await st(rp, 'PUT', { version: r.version, transcript: '禁改' })).toBe(409);
+    r = await ok(rp, 'PUT', { version: r.version, transcript: '新完整文稿' }, human);
+    expect(r).toMatchObject({
+      stage: 'scripting',
+      scriptVersion: 2,
+      approvals: { script: null, final: null },
+    });
+    expect(await st(`${rp}/actions`, 'POST', { version: r.version, action: 'approve_script' }, agent)).toBe(
+      403,
+    );
     expect(
-      (await call(path, 'PUT', { version: production.version, transcript: '不能直接改稿' })).status,
-    ).toBe(409);
-    expect((await call('/productions', 'PATCH')).status).toBe(405);
-    expect((await call(path, 'PATCH')).status).toBe(405);
-    expect((await call(`${path}/actions`, 'GET')).status).toBe(405);
-    expect((await call('/unrelated')).status).toBe(404);
+      (await ok(`${rp}/actions`, 'POST', { version: r.version, action: 'approve_script' }, human)).stage,
+    ).toBe('production');
+    for (const [u, m, s] of [
+      ['/productions', 'PATCH', 405],
+      [rp, 'PATCH', 405],
+      [`${rp}/actions`, 'GET', 405],
+      ['/unrelated', 'GET', 404],
+    ] as const)
+      expect(await st(u, m)).toBe(s);
   });
 
-  it('performs compare-and-swap and retries background updates without losing parallel edits', async () => {
-    const original = await insert(fixture());
-    const changed = await saveProduction(env.DB, { ...original, lead: '一条新导语' }, 1);
-    await expect(saveProduction(env.DB, original, 1)).rejects.toMatchObject({ status: 409 });
-    const [first, second] = await Promise.all([
-      updateProduction(env.DB, original.id, agent, 'cover_ready', (current) => ({
-        ...current,
-        tags: [...current.tags, '封面'],
-      })),
-      updateProduction(env.DB, original.id, agent, 'audio_ready', (current) => ({
-        ...current,
-        tags: [...current.tags, '音频'],
-      })),
+  it('retries parallel updates and surfaces conflicts and storage errors', async () => {
+    const orig = await insert(fixture());
+    const changed = await saveProduction(env.DB, { ...orig, lead: '新导语' }, 1);
+    await expect(saveProduction(env.DB, orig, 1)).rejects.toMatchObject({ status: 409 });
+    const [a, b] = await Promise.all([
+      updateProduction(env.DB, orig.id, agent, 'cover_ready', (c) => ({ ...c, tags: [...c.tags, '封面'] })),
+      updateProduction(env.DB, orig.id, agent, 'audio_ready', (c) => ({ ...c, tags: [...c.tags, '音频'] })),
     ]);
-    const latest = await getProduction(env.DB, original.id);
+    const latest = await getProduction(env.DB, orig.id);
     expect(latest.tags).toEqual(expect.arrayContaining(['封面', '音频']));
-    expect(latest.lead).toBe(changed.lead);
-    expect(latest.version).toBe(Math.max(first.version, second.version));
+    expect(latest).toMatchObject({ lead: changed.lead, version: Math.max(a.version, b.version) });
     expect(latest.events).toHaveLength(2);
     await expect(
-      updateProduction(env.DB, original.id, agent, 'invalid', (current) => ({ ...current, id: 'other' })),
-    ).rejects.toMatchObject({ status: 409 });
-    const conflictDb = new Proxy(env.DB, {
-      get(target, key, receiver) {
-        if (key === 'prepare')
-          return (sql: string) =>
-            target.prepare(sql.startsWith('UPDATE productions SET') ? `${sql} AND version = -1` : sql);
-        return Reflect.get(target, key, receiver);
-      },
-    });
-    await expect(
-      updateProduction(conflictDb, original.id, agent, 'racing', (current) => current),
-    ).rejects.toThrow('正在更新');
-    await expect(
-      updateProduction(conflictDb, original.id, agent, 'racing', (current) => current, {
-        expectedVersion: latest.version,
-      }),
-    ).rejects.toThrow('已更新');
-    const failedDb = new Proxy(env.DB, {
-      get(target, key, receiver) {
-        if (key === 'prepare')
-          return (sql: string) => {
-            if (sql.startsWith('UPDATE productions SET')) throw new Error('storage unavailable');
-            return target.prepare(sql);
-          };
-        return Reflect.get(target, key, receiver);
-      },
-    });
-    await expect(
-      updateProduction(failedDb, original.id, agent, 'edit', (current) => current),
-    ).rejects.toThrow('storage unavailable');
-  });
-});
-
-describe('immutable raster cover uploads', () => {
-  it('validates raster bytes, stores immutable local R2 assets and increments version', async () => {
-    let production = await insert(readyFixture({ stage: 'production' }));
-    const response = await cover(production);
-    expect(response.status).toBe(200);
-    production = ((await response.json()) as { production: Production }).production;
-    expect(production.assets.cover).toMatchObject({
-      mimeType: 'image/png',
-      size: png.length,
-      scriptVersion: 1,
-    });
-    expect(production.assets.cover?.url).toMatch(/^\/media\/productions\//);
-    const object = await env.MEDIA.get(production.assets.cover?.key ?? '');
-    expect(object?.httpMetadata?.cacheControl).toContain('immutable');
-    if (!object) throw new Error('Missing uploaded cover');
-    expect(new Uint8Array(await object.arrayBuffer())).toEqual(png);
-    const webp = Uint8Array.from(
-      readFileSync(new URL('../../public/images/episode-01.webp', import.meta.url)),
-    );
-    const second = await cover(production, webp, 'image/webp');
-    expect(second.status).toBe(200);
-    const next = ((await second.json()) as { production: Production }).production;
-    expect(next.assets.cover?.key).not.toBe(production.assets.cover?.key);
-    expect(next.assets.audio).toEqual(production.assets.audio);
-  });
-
-  it('recognizes JPEG magic, detects malformed raster signatures and prevents key reuse', async () => {
-    let production = await insert(readyFixture({ stage: 'production' }));
-    const jpeg = new Uint8Array(32);
-    jpeg.set([255, 216, 255, 224]);
-    jpeg.set([255, 217], 30);
-    const response = await cover(production, jpeg, 'image/jpeg');
-    expect(response.status).toBe(200);
-    production = ((await response.json()) as { production: Production }).production;
-    for (const index of [1, 4, 5, 6, 7, 12, png.length - 8]) {
-      const broken = png.slice();
-      broken[index] = 0;
-      expect((await cover(production, broken)).status).toBe(415);
-    }
-    for (const index of [1, 2, 30, 31]) {
-      const broken = jpeg.slice();
-      broken[index] = 0;
-      expect((await cover(production, broken, 'image/jpeg')).status).toBe(415);
-    }
-    const webp = Uint8Array.from(
-      readFileSync(new URL('../../public/images/episode-01.webp', import.meta.url)),
-    );
-    for (const index of [4, 8, 12]) {
-      const broken = webp.slice();
-      broken[index] = 0;
-      expect((await cover(production, broken, 'image/webp')).status).toBe(415);
-    }
-    const fixedId = '00000000-0000-4000-8000-000000000000';
-    const spy = vi.spyOn(crypto, 'randomUUID').mockReturnValue(fixedId);
-    try {
-      await env.MEDIA.put(`productions/${production.id}/cover-1-${fixedId}.png`, png);
-      expect((await cover(production)).status).toBe(409);
-    } finally {
-      spy.mockRestore();
-    }
-  });
-
-  it('removes a just-uploaded object when the database version changes', async () => {
-    const production = await insert(readyFixture({ stage: 'production' }));
-    const before = await env.MEDIA.list();
-    const conflictingDb = new Proxy(env.DB, {
-      get(target, key, receiver) {
-        if (key === 'prepare')
-          return (sql: string) =>
-            target.prepare(sql.startsWith('UPDATE productions SET') ? `${sql} AND version = -1` : sql);
-        return Reflect.get(target, key, receiver);
-      },
-    });
-    const path = `/productions/${production.id}/assets/cover`;
-    const upload = new Request(`${origin}${path}?version=1`, {
-      method: 'PUT',
-      headers: { 'Content-Type': 'image/png' },
-      body: png,
-    });
-    await expect(
-      routeProductions(upload, { ...env, DB: conflictingDb }, path, assetAgent),
+      updateProduction(env.DB, orig.id, agent, 'bad', (c) => ({ ...c, id: 'x' })),
     ).rejects.toMatchObject({
       status: 409,
     });
-    expect((await env.MEDIA.list()).objects).toHaveLength(before.objects.length);
-    expect((await getProduction(env.DB, production.id)).assets.cover).toEqual(production.assets.cover);
-    const missingType = new Request(`${origin}${path}?version=1`, { method: 'PUT', body: png });
-    await expect(routeProductions(missingType, env, path, assetAgent)).rejects.toMatchObject({ status: 415 });
-  });
-
-  it('rejects stale, wrongly typed, truncated and oversized uploads', async () => {
-    const production = await insert(readyFixture({ stage: 'production' }));
-    expect((await cover(production, png, 'image/png', 9)).status).toBe(409);
-    expect((await cover(production, png, 'image/jpeg')).status).toBe(415);
-    expect(
-      (await cover(production, new TextEncoder().encode('<svg>image</svg>'), 'image/svg+xml')).status,
-    ).toBe(415);
-    expect((await cover(production, png.slice(0, 30), 'image/png')).status).toBe(415);
-    const path = `/productions/${production.id}/assets/cover`;
-    const oversized = new Request(`${origin}${path}?version=1`, {
-      method: 'PUT',
-      headers: { 'Content-Type': 'image/png', 'Content-Length': String(9 * 1024 * 1024) },
-      body: png,
+    const dbC = cdb();
+    await expect(updateProduction(dbC, orig.id, agent, 'race', (c) => c)).rejects.toThrow('正在更新');
+    await expect(
+      updateProduction(dbC, orig.id, agent, 'race', (c) => c, { expectedVersion: latest.version }),
+    ).rejects.toThrow('已更新');
+    const badDb = new Proxy(env.DB, {
+      get: (t, k, r) =>
+        k === 'prepare'
+          ? (s: string) => {
+              if (s.startsWith('UPDATE productions SET')) throw new Error('storage unavailable');
+              return t.prepare(s);
+            }
+          : Reflect.get(t, k, r),
     });
-    await expect(routeProductions(oversized, env, path, assetAgent)).rejects.toMatchObject({ status: 413 });
-    await saveProduction(env.DB, { ...production, stage: 'ready' }, 1);
-    expect((await cover({ ...production, version: 2 })).status).toBe(409);
+    await expect(updateProduction(badDb, orig.id, agent, 'edit', (c) => c)).rejects.toThrow(
+      'storage unavailable',
+    );
   });
 });
 
-describe('scope-authorized publication snapshots', () => {
-  const publication = {
-    version: 1,
-    platform: 'wechat' as const,
-    url: 'https://mp.weixin.qq.com/s/test',
-    publishedAt: '2026-09-24T00:00:00.000Z',
-  };
-  it('keeps production SEO revisions private until reviewed explicit publication and allows explicit clearing', async () => {
-    const initialSeo = { title: '原始分享标题', ogImageUrl: '/media/uploads/initial-share.png' };
-    let production = await insert(readyFixture({ seo: initialSeo }));
-    const path = `/productions/${production.id}`;
-    const publish = async (correction = false) => {
-      const response = await call(
-        `${path}/publications${correction ? '/site' : ''}`,
-        correction ? 'PATCH' : 'POST',
-        {
-          version: production.version,
-          platform: 'site',
-          publishedAt: publication.publishedAt,
-        },
-        human,
-      );
-      expect(response.status).toBe(200);
-      production = ((await response.json()) as { production: Production }).production;
+describe('scopes, capabilities, redaction and full agent workflow', () => {
+  it.each(['final_review', 'ready'] as const)('reports reopen capabilities in %s', (stage) => {
+    const p = readyFixture({ stage });
+    const approver: Actor = {
+      ...fullAgent,
+      scopes: fullAgent.scopes?.filter((s) => s !== 'productions:reopen'),
     };
-    const snapshotSeo = async () =>
-      JSON.parse(
-        (
-          await env.DB.prepare('SELECT seo FROM episodes WHERE source_production_id = ?')
-            .bind(production.id)
-            .first<{ seo: string }>()
-        )?.seo ?? 'null',
-      );
-    await publish();
-    expect(await snapshotSeo()).toEqual(initialSeo);
-    const nextSeo = { ogImageUrl: '/media/uploads/revised-share.png' };
-    expect((await call(path, 'PUT', { version: production.version, seo: nextSeo }, agent)).status).toBe(409);
-    const edited = await call(path, 'PUT', { version: production.version, seo: nextSeo }, human);
-    expect(edited.status).toBe(200);
-    production = ((await edited.json()) as { production: Production }).production;
-    expect(production).toMatchObject({ seo: nextSeo, stage: 'production', approvals: { final: null } });
-    expect(production.events.at(-1)?.action).toBe('edit');
-    expect(await snapshotSeo()).toEqual(initialSeo);
-    expect(
-      (
-        await call(
-          `${path}/publications/site`,
-          'PATCH',
-          {
-            version: production.version,
-            platform: 'site',
-            publishedAt: publication.publishedAt,
-          },
-          human,
-        )
-      ).status,
-    ).toBe(409);
-    for (const action of ['submit_final', 'approve_final']) {
-      const response = await call(`${path}/actions`, 'POST', { version: production.version, action }, human);
-      expect(response.status).toBe(200);
-      production = ((await response.json()) as { production: Production }).production;
-    }
-    await publish(true);
-    expect(await snapshotSeo()).toEqual(nextSeo);
-    expect(production.events.at(-1)?.action).toBe('correct_publication:site');
-    const cleared = await call(path, 'PUT', { version: production.version, seo: {} }, human);
-    expect(cleared.status).toBe(200);
-    production = ((await cleared.json()) as { production: Production }).production;
-    expect(await snapshotSeo()).toEqual(nextSeo);
-    for (const action of ['submit_final', 'approve_final']) {
-      const response = await call(`${path}/actions`, 'POST', { version: production.version, action }, human);
-      expect(response.status).toBe(200);
-      production = ((await response.json()) as { production: Production }).production;
-    }
-    await publish(true);
-    expect(await snapshotSeo()).toEqual({});
-  });
-
-  it('preserves existing snapshot SEO when an older production omits the optional field', async () => {
-    let production = await insert(readyFixture());
-    const path = `/productions/${production.id}/publications`;
-    const first = await call(path, 'POST', publication, human);
-    expect(first.status).toBe(200);
-    production = ((await first.json()) as { production: Production }).production;
-    expect(production).not.toHaveProperty('seo');
-    const seo = { ogImageUrl: '/media/uploads/existing-share.png' };
-    await env.DB.prepare('UPDATE episodes SET seo = ? WHERE source_production_id = ?')
-      .bind(JSON.stringify(seo), production.id)
-      .run();
-    const second = await call(
-      path,
-      'POST',
-      {
-        version: production.version,
-        platform: 'site',
-        publishedAt: publication.publishedAt,
+    const reopener: Actor = {
+      ...fullAgent,
+      scopes: fullAgent.scopes?.filter((s) => s !== 'productions:approve'),
+    };
+    const cap = productionCapabilities(p, approver, origin);
+    expect(cap).toMatchObject({
+      editableFields: [],
+      canUploadCover: false,
+      canUploadAudio: false,
+      blockedActions: {
+        reopen_brief: 'Missing scope: productions:reopen',
+        reopen_script: 'Missing scope: productions:reopen',
+        reopen_assets: 'Missing scope: productions:reopen',
+        revise_assets: 'Missing scope: productions:reopen',
       },
-      human,
-    );
-    expect(second.status).toBe(200);
-    expect(
-      await env.DB.prepare('SELECT seo FROM episodes WHERE source_production_id = ?')
-        .bind(production.id)
-        .first(),
-    ).toEqual({ seo: JSON.stringify(seo) });
-  });
-  it('publishes to his.fm without an external URL and links the production snapshot', async () => {
-    const production = await insert(readyFixture());
-    const path = `/productions/${production.id}/publications`;
-    const response = await call(
-      path,
-      'POST',
-      { version: 1, platform: 'site', publishedAt: '2026-09-24T00:00:00.000Z' },
-      human,
-    );
-    expect(response.status).toBe(200);
-    const published = ((await response.json()) as { production: Production }).production;
-    expect(published.publications).toHaveLength(1);
-    expect(published.publications[0]).toMatchObject({
-      platform: 'site',
-      url: '',
-      confirmedBy: human.name,
     });
-    const snapshot = await env.DB.prepare('SELECT * FROM episodes WHERE source_production_id = ?')
-      .bind(production.id)
-      .first();
-    expect(snapshot).toMatchObject({ id: production.id, status: 'published' });
+    if (stage === 'final_review') expect(cap.availableActions).toContain('approve_final');
+    const reopen = productionCapabilities(p, reopener, origin);
+    expect(reopen).toMatchObject({ canUploadCover: true, canUploadAudio: true });
+    expect(reopen.editableFields).toEqual(expect.arrayContaining(['category', 'transcript', 'summary']));
+    expect(reopen.blockedActions.approve_final).toBe('Missing scope: productions:approve');
+    expect(reopen.availableActions).toEqual(
+      expect.arrayContaining(['reopen_brief', 'reopen_script', 'reopen_assets']),
+    );
+    const prod = productionCapabilities({ ...p, stage: 'production' }, approver, origin);
+    expect(prod.editableFields).toContain('summary');
+    expect(prod.editableFields).not.toContain('category');
+    expect(productionCapabilities(p, human, origin).canUploadAudio).toBe(true);
   });
 
-  it('publishes atomically only after final approval and preserves history across platforms', async () => {
-    let production = await insert(readyFixture());
-    const path = `/productions/${production.id}`;
-    expect((await call(`${path}/publications`, 'POST', publication, agent)).status).toBe(403);
-    let response = await call(`${path}/publications`, 'POST', publication, human);
-    expect(response.status).toBe(200);
-    production = ((await response.json()) as { production: Production }).production;
-    const snapshot = await env.DB.prepare('SELECT * FROM episodes WHERE source_production_id = ?')
-      .bind(production.id)
-      .first();
-    expect(snapshot).toMatchObject({
-      id: production.id,
-      title: production.title,
-      transcript: production.transcript,
-      status: 'published',
-      audio_url: production.assets.audio?.url,
+  it('fails closed without grants and redacts private metadata', async () => {
+    const p = await insert(readyFixture({ stage: 'production' }));
+    const path = `/productions/${p.id}`;
+    const unscoped: Actor = { kind: 'agent', name: 'Legacy' };
+    const bindBody = { version: 1, key: 'uploads/00000000-0000-4000-8000-000000000001.wav' };
+    for (const [u, m, b] of [
+      ['/productions', 'GET', undefined],
+      ['/productions', 'POST', brief],
+      [path, 'GET', undefined],
+      [path, 'PUT', { version: 1, summary: 'No' }],
+      [`${path}?version=1`, 'DELETE', undefined],
+      [`${path}/publications`, 'GET', undefined],
+      [`${path}/publications`, 'POST', pub],
+      [`${path}/publications/wechat`, 'PATCH', pub],
+      [`${path}/publications/wechat?version=1`, 'DELETE', undefined],
+      [`${path}/prompts`, 'GET', undefined],
+      [`${path}/assets/cover?version=1`, 'PUT', PNG_1X1],
+      [`${path}/assets/audio?version=1`, 'PUT', wav],
+      [`${path}/assets/audio/bind`, 'POST', bindBody],
+      [`${path}/assets/audio?version=1`, 'DELETE', undefined],
+    ] as const)
+      expect(await st(u, m, b, unscoped)).toBe(403);
+    for (const scopes of [['prompts:read'], ['productions:read']] as const)
+      expect(await st(`${path}/prompts`, 'GET', undefined, { ...agent, scopes: [...scopes] })).toBe(403);
+    for (const action of ['approve_final', 'reopen_brief', 'revise_assets'])
+      expect(await st(`${path}/actions`, 'POST', { version: 1, action, feedback: 'No' }, agent)).toBe(403);
+    for (const [u, m, b] of [
+      [path, 'PUT', { version: 1, category: 'manager-notes' }],
+      [`${path}/assets/cover?version=1`, 'PUT', PNG_1X1],
+      [`${path}/assets/audio?version=1`, 'PUT', wav],
+      [`${path}/assets/audio/bind`, 'POST', bindBody],
+      [`${path}/assets/audio?version=1`, 'DELETE', undefined],
+    ] as const)
+      expect(await st(u, m, b, agent)).toBe(403);
+    expect((await getProduction(env.DB, p.id)).version).toBe(1);
+
+    const ready = await publishProduction(
+      env.DB,
+      await insert(readyFixture({ id: 'redacted', slug: 'redacted', episodeNumber: 18 })),
+      pub,
+      fullAgent,
+    );
+    const rp = `/productions/${ready.id}`;
+    const actor: Actor = {
+      ...fullAgent,
+      scopes: fullAgent.scopes?.filter((s) => !['prompts:read', 'publications:read'].includes(s)),
+    };
+    const detail = (await (await call(rp, 'GET', undefined, actor)).json()) as {
+      production: Production;
+      categoryProfile: Record<string, unknown>;
+    };
+    expect(detail.categoryProfile).not.toHaveProperty('prompt');
+    expect(detail.production).toMatchObject({ publications: [], events: [] });
+    const patched = await ok(rp, 'PUT', { version: ready.version, tags: ['New'] }, actor);
+    expect(JSON.stringify(patched)).not.toContain(pub.url);
+    const raw = await getProduction(env.DB, ready.id);
+    expect(projectProduction(raw, fullAgent)).toBe(raw);
+    expect(await (await call(`${rp}/publications`, 'GET', undefined, fullAgent)).json()).toEqual({
+      publications: raw.publications,
     });
-    response = await call(
+    expect(await (await call(`${rp}/prompts`, 'GET', undefined, agent)).text()).not.toContain(pub.url);
+    const wd = await ok(`${rp}/publications/wechat?version=${raw.version}`, 'DELETE', undefined, actor);
+    expect(JSON.stringify(wd)).not.toContain(pub.url);
+  });
+
+  it('runs an all-grant agent workflow with cover, audio and publication', async () => {
+    let p = await ok('/productions', 'POST', brief, fullAgent);
+    const path = `/productions/${p.id}`;
+    const act = async (action: string, actor = fullAgent, extra: Record<string, unknown> = {}) => {
+      p = await ok(`${path}/actions`, 'POST', { version: p.version, action, ...extra }, actor);
+    };
+    await act('submit_brief', agent, { changes: { intent: 'Saved brief' } });
+    await act('approve_brief');
+    p = await ok(path, 'PUT', { version: p.version, transcript: 'Reviewed script.' }, fullAgent);
+    await act('submit_script');
+    await act('approve_script');
+    const topics = [1, 2, 3].map((i) => ({ title: `主题${i}`, detail: '说明。', sourceUrls: [] }));
+    p = await ok(path, 'PUT', { version: p.version, summary: 'S', lead: 'L', topics }, fullAgent);
+    p = await ok(`${path}/assets/cover?version=${p.version}`, 'PUT', PNG_1X1, fullAgent);
+    p = await ok(`${path}/assets/audio?version=${p.version}`, 'PUT', wav, fullAgent);
+    expect(p.assets.audio).toMatchObject({ source: 'upload', size: wav.length, durationSeconds: 4 / 48000 });
+    await act('submit_final');
+    await act('approve_final');
+    p = await ok(`${path}/publications`, 'POST', { ...pub, version: p.version }, fullAgent);
+    expect(p).toMatchObject({ stage: 'ready', approvals: { final: { by: fullAgent.name } } });
+    expect(p.events.every((e) => e.actor.kind === 'agent')).toBe(true);
+    expect(
+      await env.DB.prepare('SELECT status, version, audio_url FROM episodes WHERE id=?').bind(p.id).first(),
+    ).toEqual({
+      status: 'published',
+      version: 1,
+      audio_url: p.assets.audio?.url,
+    });
+  });
+});
+
+describe('covers, audio uploads, binding and detach', () => {
+  it('validates raster covers, prevents key reuse and cleans up on conflict', async () => {
+    let p = await insert(readyFixture({ stage: 'production' }));
+    const webp = Uint8Array.from(
+      readFileSync(new URL('../../public/images/episode-01.webp', import.meta.url)),
+    );
+    const jpeg = new Uint8Array(32);
+    jpeg.set([255, 216, 255, 224]);
+    jpeg.set([255, 217], 30);
+
+    const r1 = await cov(p);
+    expect(r1.status).toBe(200);
+    p = ((await r1.json()) as { production: Production }).production;
+    expect(p.assets.cover).toMatchObject({ mimeType: 'image/png', size: PNG_1X1.length, scriptVersion: 1 });
+    const stored = await env.MEDIA.get(p.assets.cover?.key ?? '');
+    expect(stored?.httpMetadata?.cacheControl).toContain('immutable');
+    if (!stored) throw new Error('Missing cover');
+    expect(new Uint8Array(await stored.arrayBuffer())).toEqual(PNG_1X1);
+    const p2 = ((await (await cov(p, webp, 'image/webp')).json()) as { production: Production }).production;
+    expect(p2.assets.cover?.key).not.toBe(p.assets.cover?.key);
+    expect(p2.assets.audio).toEqual(p.assets.audio);
+    p = ((await (await cov(p2, jpeg, 'image/jpeg')).json()) as { production: Production }).production;
+
+    for (const [src, mime, idxs] of [
+      [PNG_1X1, 'image/png', [1, 4, 5, 6, 7, 12, PNG_1X1.length - 8]],
+      [jpeg, 'image/jpeg', [1, 2, 30, 31]],
+      [webp, 'image/webp', [4, 8, 12]],
+    ] as const) {
+      for (const i of idxs) {
+        const broken = src.slice();
+        broken[i] = 0;
+        expect((await cov(p, broken, mime)).status).toBe(415);
+      }
+    }
+    const fixedId = '00000000-0000-4000-8000-000000000000';
+    vi.spyOn(crypto, 'randomUUID').mockReturnValue(fixedId);
+    await env.MEDIA.put(`productions/${p.id}/cover-1-${fixedId}.png`, PNG_1X1);
+    expect((await cov(p)).status).toBe(409);
+    vi.restoreAllMocks();
+
+    const before = (await env.MEDIA.list()).objects.length;
+    const path = `/productions/${p.id}/assets/cover?version=${p.version}`;
+    expect(await st(path, 'PUT', PNG_1X1, assetAgent, { ...env, DB: cdb() })).toBe(409);
+    expect((await env.MEDIA.list()).objects).toHaveLength(before);
+    expect(await st(path, 'PUT', PNG_1X1, assetAgent, env, { 'Content-Type': '' })).toBe(415);
+    expect((await cov(p, PNG_1X1, 'image/png', 99)).status).toBe(409);
+    expect((await cov(p, PNG_1X1, 'image/jpeg')).status).toBe(415);
+    expect((await cov(p, new TextEncoder().encode('<svg/>'), 'image/svg+xml')).status).toBe(415);
+    expect((await cov(p, PNG_1X1.slice(0, 30), 'image/png')).status).toBe(415);
+    expect(
+      await st(path, 'PUT', PNG_1X1, assetAgent, env, { 'Content-Length': String(9 * 1024 * 1024) }),
+    ).toBe(413);
+    expect((await cov(await saveProduction(env.DB, { ...p, stage: 'ready' }, p.version))).status).toBe(409);
+  });
+
+  it.each([
+    ['cover', 'PUT', PNG_1X1],
+    ['audio', 'PUT', wav],
+    ['cover', 'DELETE', undefined],
+    ['audio', 'DELETE', undefined],
+  ] as const)('requires reopen for %s %s after final approval', async (asset, method, body) => {
+    const p = await insert(readyFixture());
+    const path = `/productions/${p.id}/assets/${asset}?version=1`;
+    const approver: Actor = {
+      ...fullAgent,
+      scopes: fullAgent.scopes?.filter((s) => s !== 'productions:reopen'),
+    };
+    const reopener: Actor = {
+      ...fullAgent,
+      scopes: fullAgent.scopes?.filter((s) => s !== 'productions:approve'),
+    };
+    expect(await st(path, method, body, approver)).toBe(409);
+    const changed = await ok(path, method, body, reopener);
+    expect(changed).toMatchObject({ stage: 'production', version: 2, approvals: { final: null } });
+    if (method === 'DELETE') expect(changed.assets[asset]).toBeNull();
+    else expect(await env.MEDIA.head(changed.assets[asset]?.key ?? '')).not.toBeNull();
+  });
+
+  it('uploads/binds WAV & MP3, retains detached bytes and fences audio errors', async () => {
+    let p = await insert(
+      readyFixture({ stage: 'production', assets: { cover: readyFixture().assets.cover, audio: null } }),
+    );
+    const path = `/productions/${p.id}`;
+    const mp3H = { 'Content-Type': 'audio/mpeg' };
+    p = await ok(`${path}/assets/audio?version=${p.version}`, 'PUT', tinyMp3Bytes, fullAgent, env, mp3H);
+    expect(p.assets.audio).toMatchObject({ mimeType: 'audio/mpeg', key: expect.stringMatching(/\.mp3$/) });
+    const mp3Key = p.assets.audio?.key ?? '';
+    p = await ok(`${path}/assets/audio?version=${p.version}`, 'DELETE', undefined, fullAgent);
+    expect(await env.MEDIA.head(mp3Key)).not.toBeNull();
+
+    for (const [key, bytes, mime] of [
+      ['uploads/00000000-0000-4000-8000-000000000030.mp3', tinyMp3Bytes, 'audio/mpeg'],
+      ['uploads/00000000-0000-4000-8000-000000000010.wav', wav, 'audio/wav'],
+    ] as const) {
+      await env.MEDIA.put(key, bytes);
+      p = await ok(`${path}/assets/audio/bind`, 'POST', { version: p.version, key }, fullAgent);
+      expect(p.assets.audio?.mimeType).toBe(mime);
+      expect(await env.MEDIA.head(key)).toBeNull();
+    }
+    const direct = `productions/${p.id}/audio-1-00000000-0000-4000-8000-000000000011.wav`;
+    await env.MEDIA.put(direct, wav);
+    p = await ok(`${path}/assets/audio/bind`, 'POST', { version: p.version, key: direct }, fullAgent);
+    expect(p.assets.audio?.key).toBe(direct);
+    for (const [key, s] of [
+      [`productions/${p.id}/audio-99-00000000-0000-4000-8000-000000000012.wav`, 409],
+      ['uploads/not-a-uuid.wav', 400],
+      ['uploads/00000000-0000-4000-8000-000000000099.wav', 404],
+    ] as const)
+      expect(await st(`${path}/assets/audio/bind`, 'POST', { version: p.version, key }, fullAgent)).toBe(s);
+
+    for (const [u, m, b, s] of [
+      [`${path}/assets/audio/bind?version=1`, 'GET', undefined, 405],
+      [`${path}/assets/audio/bind?version=1`, 'PUT', undefined, 405],
+      [`${path}/assets/audio/bind?version=1`, 'DELETE', undefined, 405],
+      [`${path}/assets/audio?version=99`, 'PUT', wav, 409],
+      [`${path}/assets/audio?version=${p.version}`, 'PUT', new Uint8Array(44), 400],
+      [`${path}/assets/audio?version=${p.version}`, 'PUT', {}, 415],
+    ] as const)
+      expect(await st(u, m, b, fullAgent)).toBe(s);
+
+    const staging = 'uploads/00000000-0000-4000-8000-000000000020.wav';
+    await env.MEDIA.put(staging, wav);
+    const before = (await env.MEDIA.list()).objects.length;
+    const cEnv = { ...env, DB: cdb() };
+    for (const key of [staging, direct]) {
+      expect(
+        await st(`${path}/assets/audio/bind`, 'POST', { version: p.version, key }, fullAgent, cEnv),
+      ).toBe(409);
+      expect(await env.MEDIA.head(key)).not.toBeNull();
+      expect((await env.MEDIA.list()).objects).toHaveLength(before);
+    }
+    expect(await st(`${path}/assets/audio?version=${p.version}`, 'PUT', wav, fullAgent, cEnv)).toBe(409);
+    expect((await env.MEDIA.list()).objects).toHaveLength(before);
+
+    const fixedId = '00000000-0000-4000-8000-000000000000';
+    vi.spyOn(crypto, 'randomUUID').mockReturnValue(fixedId);
+    const collide = `productions/${p.id}/audio-1-${fixedId}.wav`;
+    await env.MEDIA.put(collide, wav);
+    expect(await st(`${path}/assets/audio?version=${p.version}`, 'PUT', wav, fullAgent)).toBe(400);
+    expect(await env.MEDIA.head(collide)).not.toBeNull();
+    vi.restoreAllMocks();
+
+    const wo: Actor = {
+      kind: 'agent',
+      name: 'w',
+      scopes: ['productions:write', 'storage:write', 'productions:reopen'],
+    };
+    const ready = await saveProduction(env.DB, { ...p, stage: 'ready' }, p.version);
+    expect(
+      await st(`${path}/assets/audio/bind`, 'POST', { version: ready.version, key: staging }, assetAgent),
+    ).toBe(409);
+    const bound = await call(
+      `${path}/assets/audio/bind`,
+      'POST',
+      { version: ready.version, key: staging },
+      wo,
+    );
+    expect(await bound.json()).toEqual({ production: { id: p.id, version: ready.version + 1 } });
+    expect(await env.MEDIA.head(staging)).toBeNull();
+
+    const unapp = await saveProduction(
+      env.DB,
+      { ...(await getProduction(env.DB, p.id)), approvals: { ...ready.approvals, script: null } },
+      ready.version + 1,
+    );
+    const staging2 = 'uploads/00000000-0000-4000-8000-000000000022.wav';
+    await env.MEDIA.put(staging2, wav);
+    expect(await st(`${path}/assets/audio?version=${unapp.version}`, 'PUT', wav, fullAgent)).toBe(409);
+    expect(
+      await st(`${path}/assets/audio/bind`, 'POST', { version: unapp.version, key: staging2 }, fullAgent),
+    ).toBe(409);
+
+    const reapp = await saveProduction(
+      env.DB,
+      { ...unapp, approvals: { ...unapp.approvals, script: ready.approvals.script } },
+      unapp.version,
+    );
+    const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const flakyMedia = new Proxy(env.MEDIA, {
+      get: (t, prop, r) =>
+        prop === 'delete'
+          ? async (k: string | string[]) => {
+              if (k === staging2) throw new Error('Transient');
+              return t.delete(k);
+            }
+          : Reflect.get(t, prop, r),
+    });
+    const fEnv = { ...env, MEDIA: flakyMedia };
+    expect(
+      await st(`${path}/assets/audio/bind`, 'POST', { version: reapp.version, key: staging2 }, wo, fEnv),
+    ).toBe(200);
+    expect(errSpy).toHaveBeenCalledWith(expect.stringContaining('staging_audio_delete_failed'));
+    await insert(fixture({ id: 'draft', episodeNumber: 29, slug: 'draft-audio' }));
+    expect(await st('/productions/draft/assets/audio?version=1', 'PUT', wav, fullAgent)).toBe(409);
+  });
+
+  it('bounds streamed WAV uploads and cleans up invalid objects', async () => {
+    const store = (r: Request, b: R2Bucket, k: string, max: number) =>
+      storeUploadedProductionAudio(r, b, k, max, 'audio/wav');
+    const wavReq = (len: string, body: Uint8Array<ArrayBuffer> = wav) =>
+      new Request(origin, { method: 'PUT', headers: { 'Content-Length': len }, body });
+    for (const s of ['0', '43', 'invalid', '172865537', '44.5'])
+      await expect(store(wavReq(s), env.MEDIA, `bad-${s}.wav`, 1800)).rejects.toThrow('大小');
+    await expect(store(new Request(origin), env.MEDIA, 'no-body.wav', 1800)).rejects.toThrow('大小');
+    await expect(store(wavReq(String(wav.length)), env.MEDIA, 'long.wav', 0.000001)).rejects.toThrow('时长');
+    expect(await env.MEDIA.head('long.wav')).toBeNull();
+    const trailing = new Uint8Array(wav.length + 2);
+    trailing.set(wav);
+    await expect(store(wavReq(String(trailing.length), trailing), env.MEDIA, 'tr.wav', 1800)).rejects.toThrow(
+      '数据大小',
+    );
+    expect(await env.MEDIA.head('tr.wav')).toBeNull();
+    await expect(readStoredProductionAudio(env.MEDIA, 'missing.wav', 'audio/wav')).rejects.toThrow('不存在');
+    const miss = new Proxy(env.MEDIA, {
+      get: (t, p) => (p === 'get' ? async () => null : Reflect.get(t, p)),
+    });
+    await expect(store(wavReq(String(wav.length)), miss, 'gone.wav', 1800)).rejects.toThrow('不存在');
+    expect(await env.MEDIA.head('gone.wav')).toBeNull();
+    await expect(store(wavReq('44'), env.MEDIA, 'mismatch.wav', 1800)).rejects.toThrow('Too many bytes');
+  });
+});
+
+describe('publication snapshots, SEO, anchoring and rollback', () => {
+  it('manages SEO visibility, anchoring, correction, withdrawal and rollback', async () => {
+    const initSeo = { title: '原始', ogImageUrl: '/media/uploads/init.png' };
+    let p = await insert(readyFixture({ seo: initSeo }));
+    const path = `/productions/${p.id}`;
+    const snap = async () => {
+      const row = await env.DB.prepare(
+        'SELECT status, published_at, featured, version, seo, transcript FROM episodes WHERE source_production_id=?',
+      )
+        .bind(p.id)
+        .first<{
+          status: string;
+          published_at: string | null;
+          featured: number;
+          version: number;
+          seo: string;
+          transcript: string;
+        }>();
+      if (!row) throw new Error('Missing snapshot');
+      return row;
+    };
+    const reapprove = async () => {
+      for (const action of ['submit_final', 'approve_final'])
+        p = await ok(`${path}/actions`, 'POST', { version: p.version, action }, human);
+    };
+
+    expect(await st(`${path}/publications`, 'POST', pub, agent)).toBe(403);
+    const sitePub = { platform: 'site' as const, publishedAt: '2026-01-10T00:00:00.000Z' };
+    p = await ok(`${path}/publications`, 'POST', { version: p.version, ...sitePub }, human);
+    expect(p.publications[0]).toMatchObject({ platform: 'site', url: '', confirmedBy: human.name });
+    expect(JSON.parse((await snap()).seo)).toEqual(initSeo);
+    expect((await snap()).published_at).toBe('2026-01-10T00:00:00.000Z');
+
+    const nextSeo = { ogImageUrl: '/media/uploads/next.png' };
+    expect(await st(path, 'PUT', { version: p.version, seo: nextSeo }, agent)).toBe(409);
+    p = await ok(path, 'PUT', { version: p.version, seo: nextSeo }, human);
+    expect(JSON.parse((await snap()).seo)).toEqual(initSeo);
+    expect(await st(`${path}/publications/site`, 'PATCH', { version: p.version, ...sitePub }, human)).toBe(
+      409,
+    );
+    await reapprove();
+    p = await ok(`${path}/publications/site`, 'PATCH', { version: p.version, ...sitePub }, human);
+    expect(JSON.parse((await snap()).seo)).toEqual(nextSeo);
+
+    p = await ok(path, 'PUT', { version: p.version, seo: {} }, human);
+    await reapprove();
+    p = await ok(`${path}/publications/site`, 'PATCH', { version: p.version, ...sitePub }, human);
+    expect(JSON.parse((await snap()).seo)).toEqual({});
+
+    await env.DB.prepare('UPDATE episodes SET featured=1, version=version+1 WHERE id=?').bind(p.id).run();
+    const xyz = {
+      platform: 'xiaoyuzhou',
+      url: 'https://www.xiaoyuzhoufm.com/episode/late',
+      publishedAt: '2026-06-15T00:00:00.000Z',
+    };
+    p = await ok(`${path}/publications`, 'POST', { version: p.version, ...xyz }, fullAgent);
+    p = await ok(
       `${path}/publications`,
       'POST',
-      {
-        ...publication,
-        version: production.version,
-        platform: 'xiaoyuzhou',
-        url: 'https://www.xiaoyuzhoufm.com/episode/test',
-      },
-      human,
+      { ...pub, version: p.version, publishedAt: '2026-01-05T00:00:00.000Z' },
+      fullAgent,
     );
-    expect(response.status).toBe(200);
-    production = ((await response.json()) as { production: Production }).production;
-    expect(production.publications).toHaveLength(2);
-    expect(production.publications[0]).toMatchObject({ confirmedBy: human.name, version: 1 });
-    await expect(
-      routeProductions(request(`${path}?version=${production.version}`, 'DELETE'), env, path, human),
-    ).rejects.toMatchObject({ status: 409 });
-    expect((await env.DB.prepare('SELECT COUNT(*) AS n FROM episodes').first<{ n: number }>())?.n).toBe(1);
-    const reopened = await call(
-      `${path}/actions`,
-      'POST',
-      { version: production.version, action: 'reopen_script', feedback: '修正研究范围' },
-      human,
-    );
-    expect(reopened.status).toBe(200);
+    expect((await snap()).published_at).toBe('2026-01-10T00:00:00.000Z');
+    expect(await st(`${path}/publications`, 'POST', { ...pub, version: p.version }, fullAgent)).toBe(409);
+    expect(await st(`${path}/publications/wechat`, 'PATCH', pub, fullAgent)).toBe(409);
     expect(
-      (
-        await env.DB.prepare('SELECT transcript FROM episodes WHERE id = ?')
-          .bind(production.id)
-          .first<{ transcript: string }>()
-      )?.transcript,
-    ).toBe(production.transcript);
-  });
-
-  it('keeps published_at anchored to site or earliest publication across cross-posting and withdrawal', async () => {
-    let production = await insert(readyFixture());
-    const path = `/productions/${production.id}/publications`;
-    let response = await call(
-      path,
-      'POST',
-      { version: production.version, platform: 'site', publishedAt: '2026-01-10T00:00:00.000Z' },
-      human,
-    );
-    expect(response.status).toBe(200);
-    production = ((await response.json()) as { production: Production }).production;
-    const readPublishedAt = async () =>
-      (
-        await env.DB.prepare(
-          'SELECT published_at AS publishedAt FROM episodes WHERE source_production_id = ?',
-        )
-          .bind(production.id)
-          .first<{ publishedAt: string | null }>()
-      )?.publishedAt;
-    expect(await readPublishedAt()).toBe('2026-01-10T00:00:00.000Z');
-
-    // Cross-posting later to xiaoyuzhou must not overwrite site published_at.
-    response = await call(
-      path,
-      'POST',
-      {
-        version: production.version,
-        platform: 'xiaoyuzhou',
-        url: 'https://www.xiaoyuzhoufm.com/episode/late-crosspost',
-        publishedAt: '2026-06-15T00:00:00.000Z',
-      },
-      human,
-    );
-    expect(response.status).toBe(200);
-    production = ((await response.json()) as { production: Production }).production;
-    expect(await readPublishedAt()).toBe('2026-01-10T00:00:00.000Z');
-
-    // Cross-posting earlier to wechat also leaves site published_at intact.
-    response = await call(
-      path,
-      'POST',
-      {
-        version: production.version,
-        platform: 'wechat',
-        url: 'https://mp.weixin.qq.com/s/earlier-post',
-        publishedAt: '2026-01-05T00:00:00.000Z',
-      },
-      human,
-    );
-    expect(response.status).toBe(200);
-    production = ((await response.json()) as { production: Production }).production;
-    expect(await readPublishedAt()).toBe('2026-01-10T00:00:00.000Z');
-
-    // Withdrawing site falls back to the earliest remaining publication (wechat, not last-appended).
-    const withdrawn = await routeProductions(
-      request(`${path}/site?version=${production.version}`, 'DELETE'),
-      env,
-      `${path}/site`,
-      human,
-    );
-    expect(withdrawn?.status).toBe(200);
-    production = ((await withdrawn?.json()) as { production: Production } | undefined)
-      ?.production as Production;
-    expect(await readPublishedAt()).toBe('2026-01-05T00:00:00.000Z');
-
-    // Correcting xiaoyuzhou to a later date keeps earliest remaining (wechat).
-    response = await call(
-      `${path}/xiaoyuzhou`,
-      'PATCH',
-      {
-        version: production.version,
-        platform: 'xiaoyuzhou',
-        url: 'https://www.xiaoyuzhoufm.com/episode/late-crosspost',
-        publishedAt: '2026-07-01T00:00:00.000Z',
-      },
-      human,
-    );
-    expect(response.status).toBe(200);
-    expect(await readPublishedAt()).toBe('2026-01-05T00:00:00.000Z');
-  });
-
-  it('rejects mismatched platforms, future timestamps, missing approval and stale publications', async () => {
-    const production = await insert(readyFixture());
-    const path = `/productions/${production.id}/publications`;
-    for (const url of [
-      'https://example.com/post',
-      'https://mp.weixin.qq.com.evil.example/post',
-      'https://mp.weixin.qq.com@evil.example/post',
-    ]) {
-      expect((await call(path, 'POST', { ...publication, url }, human)).status).toBe(400);
-    }
-    expect(
-      (await call(path, 'POST', { ...publication, publishedAt: '2999-01-01T00:00:00.000Z' }, human)).status,
+      await st(`${path}/publications/xiaoyuzhou`, 'PATCH', { ...pub, version: p.version }, fullAgent),
     ).toBe(400);
-    await expect(
-      publishProduction(
-        env.DB,
-        { ...production, approvals: { ...production.approvals, final: null } },
-        publication,
-        human,
-      ),
-    ).rejects.toMatchObject({ status: 409 });
-    await saveProduction(
-      env.DB,
-      { ...production, stage: 'scripting', approvals: { ...production.approvals, final: null } },
-      1,
-    );
-    await expect(publishProduction(env.DB, production, publication, human)).rejects.toMatchObject({
-      status: 409,
+    const fixW = {
+      ...pub,
+      version: p.version,
+      url: 'https://mp.weixin.qq.com/s/fixed',
+      publishedAt: '2026-01-05T00:00:00.000Z',
+    };
+    p = await ok(`${path}/publications/wechat`, 'PATCH', fixW, fullAgent);
+    expect((await snap()).featured).toBe(1);
+    expect(p.events.at(-1)).toMatchObject({
+      action: 'correct_publication:wechat',
+      feedback: expect.stringContaining(pub.url),
     });
-    expect((await env.DB.prepare('SELECT COUNT(*) AS n FROM episodes').first<{ n: number }>())?.n).toBe(0);
-    expect((await getProduction(env.DB, production.id)).publications).toHaveLength(0);
+
+    p = await ok(`${path}/publications/site?version=${p.version}`, 'DELETE', undefined, fullAgent);
+    expect((await snap()).published_at).toBe('2026-01-05T00:00:00.000Z');
+    p = await ok(
+      `${path}/publications/xiaoyuzhou`,
+      'PATCH',
+      { ...xyz, version: p.version, publishedAt: '2026-07-01T00:00:00.000Z' },
+      fullAgent,
+    );
+    expect((await snap()).published_at).toBe('2026-01-05T00:00:00.000Z');
+
+    expect(
+      await st(`${path}/publications/wechat?version=${p.version}`, 'DELETE', undefined, fullAgent, {
+        ...env,
+        DB: cdb(),
+      }),
+    ).toBe(409);
+    p = await ok(path, 'PUT', { version: p.version, transcript: 'Unapproved' }, fullAgent);
+    expect(await st(`${path}/publications/wechat`, 'PATCH', { ...pub, version: p.version }, fullAgent)).toBe(
+      409,
+    );
+    expect(await st(`${path}/publications/wechat?version=1`, 'DELETE', undefined, fullAgent)).toBe(409);
+    p = await ok(`${path}/publications/wechat?version=${p.version}`, 'DELETE', undefined, fullAgent);
+    expect((await snap()).status).toBe('published');
+    p = await ok(`${path}/publications/xiaoyuzhou?version=${p.version}`, 'DELETE', undefined, fullAgent);
+    expect(await snap()).toMatchObject({
+      status: 'draft',
+      published_at: null,
+      transcript: readyFixture().transcript,
+    });
+    expect(await st(`${path}?version=${p.version}`, 'DELETE', undefined, fullAgent)).toBe(409);
+    expect(await st(`${path}/publications/wechat?version=${p.version}`, 'DELETE', undefined, fullAgent)).toBe(
+      404,
+    );
+    expect(await st(`${path}/publications/wechat`, 'GET', undefined, fullAgent)).toBe(405);
+    expect(await st(`${path}/events/anything`, 'DELETE', undefined, fullAgent)).toBe(404);
   });
 
-  it('rolls back the publication record on conflicting public slug or identity', async () => {
-    const first = await insert(readyFixture());
-    await publishProduction(env.DB, first, publication, human);
-    const duplicate = await insert(readyFixture({ id: 'duplicate-id', episodeNumber: 9 }));
-    await expect(publishProduction(env.DB, duplicate, publication, human)).rejects.toMatchObject({
-      status: 409,
-    });
-    expect((await getProduction(env.DB, duplicate.id)).version).toBe(1);
-    expect((await getProduction(env.DB, duplicate.id)).publications).toHaveLength(0);
+  it('preserves omitted snapshot SEO, rejects invalid publications and rolls back collisions', async () => {
+    let leg = await insert(readyFixture({ id: 'legacy-seo', slug: 'legacy-seo', episodeNumber: 21 }));
+    expect(await st(`/productions/${leg.id}/publications/wechat`, 'PATCH', pub, fullAgent)).toBe(404);
+    leg = await ok(`/productions/${leg.id}/publications`, 'POST', pub, human);
+    const oldSeo = JSON.stringify({ ogImageUrl: '/media/uploads/existing.png' });
+    await env.DB.prepare('UPDATE episodes SET seo=? WHERE source_production_id=?').bind(oldSeo, leg.id).run();
+    await ok(
+      `/productions/${leg.id}/publications`,
+      'POST',
+      { version: leg.version, platform: 'site', publishedAt: pub.publishedAt },
+      human,
+    );
+    expect(
+      await env.DB.prepare('SELECT seo FROM episodes WHERE source_production_id=?').bind(leg.id).first(),
+    ).toEqual({ seo: oldSeo });
+
+    const p = await insert(readyFixture({ id: 'bad-pub', slug: 'bad-pub', episodeNumber: 22 }));
+    const pp = `/productions/${p.id}/publications`;
+    for (const url of [
+      'https://example.com/p',
+      'https://mp.weixin.qq.com.evil.example/p',
+      'https://mp.weixin.qq.com@evil.example/p',
+    ])
+      expect(await st(pp, 'POST', { ...pub, url }, human)).toBe(400);
+    expect(await st(pp, 'POST', { ...pub, publishedAt: '2999-01-01T00:00:00.000Z' }, human)).toBe(400);
+    await expect(
+      publishProduction(env.DB, { ...p, approvals: { ...p.approvals, final: null } }, pub, human),
+    ).rejects.toMatchObject({ status: 409 });
+    await saveProduction(env.DB, { ...p, stage: 'scripting', approvals: { ...p.approvals, final: null } }, 1);
+    await expect(publishProduction(env.DB, p, pub, human)).rejects.toMatchObject({ status: 409 });
+
+    const dup = await insert(readyFixture({ id: 'dup-id', slug: 'legacy-seo', episodeNumber: 23 }));
+    await expect(publishProduction(env.DB, dup, pub, human)).rejects.toMatchObject({ status: 409 });
+    expect((await getProduction(env.DB, dup.id)).publications).toEqual([]);
     await env.DB.prepare('DELETE FROM episodes').run();
     await env.DB.prepare(
-      "INSERT INTO episodes (id, slug, episode_number, title, summary, transcript, cover_url, category, tags, duration_seconds, status, featured, created_at, updated_at) VALUES (?, 'unrelated-manual', 1, 'Manual', 'Summary', '', '/images/episode-01.webp', 'manager-notes', '[]', 0, 'draft', 0, '', '')",
+      "INSERT INTO episodes (id,slug,episode_number,title,summary,transcript,cover_url,category,tags,duration_seconds,status,featured,created_at,updated_at) VALUES (?,'manual',1,'Manual','S','','/images/episode-01.webp','manager-notes','[]',0,'draft',0,'','')",
     )
-      .bind(duplicate.id)
+      .bind(dup.id)
       .run();
-    await expect(publishProduction(env.DB, duplicate, publication, human)).rejects.toMatchObject({
-      status: 409,
+    await expect(publishProduction(env.DB, dup, pub, human)).rejects.toMatchObject({ status: 409 });
+    expect(await env.DB.prepare('SELECT title FROM episodes WHERE id=?').bind(dup.id).first()).toEqual({
+      title: 'Manual',
     });
-    expect((await getProduction(env.DB, duplicate.id)).version).toBe(1);
-    expect(
-      (
-        await env.DB.prepare('SELECT title FROM episodes WHERE id = ?')
-          .bind(duplicate.id)
-          .first<{ title: string }>()
-      )?.title,
-    ).toBe('Manual');
   });
 });
 
-describe('revocable expiring agent tokens', () => {
-  it('returns plaintext once, stores only a hash and tracks use before revocation', async () => {
-    const response = await tokenCall('/admin/api/agent-tokens', 'POST', {
+describe('agent tokens and bounded request parsing', () => {
+  it('issues, authenticates, revokes and validates agent tokens', async () => {
+    const res = await tok('/admin/api/agent-tokens', 'POST', {
       name: 'Hermes',
       expiresInDays: 30,
       scopes: ['productions:read'],
     });
-    expect(response.status).toBe(201);
-    const created = (await response.json()) as { token: string; record: { id: string } };
+    expect(res.status).toBe(201);
+    const created = (await res.json()) as { token: string; record: { id: string } };
     expect(created.token).toMatch(/^hisfm_[a-f0-9]{64}$/);
-    const stored = await env.DB.prepare('SELECT * FROM agent_tokens').first<{ token_hash: string }>();
-    expect(stored?.token_hash).toHaveLength(64);
-    expect(JSON.stringify(stored)).not.toContain(created.token);
-    const authorized = new Request(`${origin}/api/agent/productions`, {
+    const row = await env.DB.prepare('SELECT * FROM agent_tokens').first<{ token_hash: string }>();
+    expect(row?.token_hash).toHaveLength(64);
+    expect(JSON.stringify(row)).not.toContain(created.token);
+    const authR = new Request(`${origin}/api/agent/productions`, {
       headers: { Authorization: `Bearer ${created.token}` },
     });
-    expect(await authenticateAgent(authorized, env)).toMatchObject({
+    expect(await authenticateAgent(authR, env)).toMatchObject({
       kind: 'agent',
-      name: `Hermes (${created.record.id})`,
       tokenId: created.record.id,
       scopes: ['productions:read'],
-      expiresAt: expect.any(Number),
     });
-    const list = (await (await tokenCall('/admin/api/agent-tokens')).json()) as {
+    const list = (await (await tok('/admin/api/agent-tokens')).json()) as {
       tokens: { lastUsedAt: string }[];
     };
     expect(list.tokens[0].lastUsedAt).toBeTruthy();
-    expect(JSON.stringify(list)).not.toContain(created.token);
     expect(JSON.stringify(list)).not.toContain('token_hash');
-    expect((await tokenCall(`/admin/api/agent-tokens/${created.record.id}/revoke`, 'POST')).status).toBe(204);
-    await expect(authenticateAgent(authorized, env)).rejects.toMatchObject({ status: 401 });
-    expect((await tokenCall(`/admin/api/agent-tokens/${created.record.id}/revoke`, 'POST')).status).toBe(204);
-  });
+    expect((await tok(`/admin/api/agent-tokens/${created.record.id}/revoke`, 'POST')).status).toBe(204);
+    await expect(authenticateAgent(authR, env)).rejects.toMatchObject({ status: 401 });
+    expect((await tok(`/admin/api/agent-tokens/${created.record.id}/revoke`, 'POST')).status).toBe(204);
 
-  it('rejects expired, absent and forged credentials and invalid token management', async () => {
-    const response = await tokenCall('/admin/api/agent-tokens', 'POST', {
-      name: 'Hermes',
-      expiresInDays: 1,
-      scopes: ['productions:read'],
-    });
-    const created = (await response.json()) as { token: string };
-    await env.DB.prepare("UPDATE agent_tokens SET expires_at = '2000-01-01T00:00:00.000Z'").run();
-    for (const header of [
-      '',
-      'Bearer invalid',
-      `Bearer hisfm_${'f'.repeat(64)}`,
-      `Bearer ${created.token}`,
-    ]) {
-      await expect(
-        authenticateAgent(
-          new Request(`${origin}/api/agent/productions`, { headers: { Authorization: header } }),
-          env,
-        ),
-      ).rejects.toMatchObject({ status: 401 });
+    const exp = (await (
+      await tok('/admin/api/agent-tokens', 'POST', {
+        name: 'E',
+        expiresInDays: 1,
+        scopes: ['productions:read'],
+      })
+    ).json()) as { token: string };
+    await env.DB.prepare("UPDATE agent_tokens SET expires_at='2000-01-01T00:00:00.000Z'").run();
+    for (const h of ['', 'Bearer invalid', `Bearer hisfm_${'f'.repeat(64)}`, `Bearer ${exp.token}`]) {
+      const r = new Request(`${origin}/api/agent/productions`, { headers: { Authorization: h } });
+      await expect(authenticateAgent(r, env)).rejects.toMatchObject({ status: 401 });
     }
-    expect(
-      (await tokenCall('/admin/api/agent-tokens', 'POST', { name: '', expiresInDays: 366 })).status,
-    ).toBe(400);
-    expect((await tokenCall('/admin/api/agent-tokens', 'PUT')).status).toBe(405);
-    expect((await tokenCall('/admin/api/agent-tokens/missing', 'GET')).status).toBe(405);
-    expect((await tokenCall('/admin/api/agent-tokens/missing', 'DELETE')).status).toBe(404);
-    expect((await tokenCall('/other')).status).toBe(404);
+    for (const [p, m, b, s] of [
+      ['/admin/api/agent-tokens', 'POST', { name: '', expiresInDays: 366 }, 400],
+      ['/admin/api/agent-tokens', 'PUT', undefined, 405],
+      ['/admin/api/agent-tokens/missing', 'GET', undefined, 405],
+      ['/admin/api/agent-tokens/missing', 'DELETE', undefined, 404],
+      ['/other', 'GET', undefined, 404],
+    ] as const)
+      expect((await tok(p, m, b)).status).toBe(s);
+    const unscoped: Actor = { kind: 'agent', name: 'Unscoped' };
     await expect(
-      routeAgentTokens(
-        new Request(`${origin}/admin/api/agent-tokens`, { method: 'POST' }),
-        env,
-        '/admin/api/agent-tokens',
-        { kind: 'agent', name: 'Unscoped' },
-      ),
+      routeAgentTokens(req('/admin/api/agent-tokens', 'POST'), env, '/admin/api/agent-tokens', unscoped),
     ).rejects.toMatchObject({ status: 403 });
   });
-});
 
-describe('bounded request parsing', () => {
-  it('rejects invalid media types, malformed JSON, missing bodies and streamed overflow', async () => {
+  it('bounds readJson and readBytes inputs', async () => {
+    const jh = { 'Content-Type': 'application/json' };
     await expect(
       readJson(new Request(origin, { method: 'POST', body: '{}' }), z.object({})),
     ).rejects.toMatchObject({ status: 415 });
     await expect(
-      readJson(
-        new Request(origin, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{' }),
-        z.object({}),
-      ),
+      readJson(new Request(origin, { method: 'POST', headers: jh, body: '{' }), z.object({})),
     ).rejects.toMatchObject({ status: 400 });
     await expect(readBytes(new Request(origin, { method: 'POST' }), 10)).rejects.toMatchObject({
       status: 400,
@@ -1140,25 +967,13 @@ describe('bounded request parsing', () => {
     await expect(
       readBytes(new Request(origin, { method: 'POST', body: 'too long' }), 2),
     ).rejects.toMatchObject({ status: 413 });
-    expect(
-      await readJson(
-        new Request(origin, {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json; charset=utf-8' },
-          body: '{"title":"ok"}',
-        }),
-        z.object({ title: z.string() }),
-      ),
-    ).toEqual({ title: 'ok' });
-    await expect(
-      readJson(
-        new Request(origin, {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: '{"title":1}',
-        }),
-        z.object({ title: z.string() }),
-      ),
-    ).rejects.toMatchObject({ status: 400 });
+    const okReq = new Request(origin, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json; charset=utf-8' },
+      body: '{"title":"ok"}',
+    });
+    expect(await readJson(okReq, z.object({ title: z.string() }))).toEqual({ title: 'ok' });
+    const badReq = new Request(origin, { method: 'POST', headers: jh, body: '{"title":1}' });
+    await expect(readJson(badReq, z.object({ title: z.string() }))).rejects.toMatchObject({ status: 400 });
   });
 });

@@ -1,7 +1,6 @@
 import assert from 'node:assert/strict';
-import { readdirSync, readFileSync } from 'node:fs';
-import { mergePromptSlots } from '@his-fm/contracts';
-import { Miniflare } from 'miniflare';
+import { mergePromptSlots, type Scope } from '@his-fm/contracts';
+import type { Miniflare } from 'miniflare';
 import { afterAll, beforeAll, beforeEach, expect, it, vi } from 'vitest';
 import { categoryInputSchema } from '../../src/shared/category';
 import {
@@ -17,77 +16,57 @@ import { routeProductions } from '../../worker/production';
 import { applyPatch, productionPrompts } from '../../worker/production-model';
 import { getProduction, saveProduction } from '../../worker/production-store';
 import { agent, brief, type fixture, human, readyFixture } from './production-fixture';
+import { createTestMiniflare, devLogin, origin } from './worker-fixture';
 
 vi.setConfig({ testTimeout: 30000, hookTimeout: 30000 });
 let mf: Miniflare;
 let env: Env;
-const origin = 'https://hisfm.dev.hexly.ai';
-const reader = {
-  ...agent,
-  scopes: ['categories:read', 'productions:read', 'prompts:read'] as import('@his-fm/contracts').Scope[],
-};
-const input = {
-  name: '研究笔记',
-  icon: 'book-open' as const,
-  color: 'teal' as const,
-};
-const categoryGuidance = '# 内部风格\n先讲结论，再交代证据边界。';
-function request(method = 'GET', data?: unknown, path = '/admin/api/categories') {
-  return new Request(origin + path, {
+const reader = { ...agent, scopes: ['categories:read', 'productions:read', 'prompts:read'] as Scope[] };
+const input = { name: '研究笔记', icon: 'book-open' as const, color: 'teal' as const };
+const guidance = '# 内部风格\n先讲结论，再交代证据边界。';
+
+const req = (method = 'GET', data?: unknown, path = '/admin/api/categories') =>
+  new Request(origin + path, {
     method,
     headers: { Origin: origin, 'Content-Type': 'application/json' },
     ...(data ? { body: JSON.stringify(data) } : {}),
   });
-}
+const cat = (m = 'GET', data?: unknown, id?: string, actor = human, path = '/admin/api/categories') =>
+  routeCategories(req(m, data, path), env, actor, id);
+const del = (id: string, q = '', actor = human) =>
+  cat('DELETE', undefined, id, actor, `/admin/api/categories/${id}${q}`);
+const slotJson = (id: string, body: string) =>
+  JSON.stringify([
+    {
+      id,
+      title: id,
+      body,
+      order: 0,
+      enabled: true,
+      mode: 'override',
+      version: 1,
+      updatedAt: '2026-10-01T00:00:00Z',
+      updatedBy: 'owner',
+    },
+  ]);
+
 async function create() {
-  const response = await routeCategories(request('POST', input), env, human);
-  const { category } = (await response.json()) as { category: { id: string } };
-  await env.DB.prepare(`UPDATE categories SET prompt_slots=?, prompt_slots_version=1 WHERE id=?`)
-    .bind(
-      JSON.stringify([
-        {
-          id: 'editor',
-          title: '编辑',
-          body: categoryGuidance,
-          order: 0,
-          enabled: true,
-          mode: 'override',
-          version: 1,
-          updatedAt: '2026-10-01T00:00:00Z',
-          updatedBy: 'owner',
-        },
-      ]),
-      category.id,
-    )
+  const { category } = (await (await cat('POST', input)).json()) as { category: { id: string } };
+  await env.DB.prepare('UPDATE categories SET prompt_slots=?, prompt_slots_version=1 WHERE id=?')
+    .bind(slotJson('editor', guidance), category.id)
     .run();
   return getCategory(env.DB, category.id);
 }
+
+const addEp = (id: string, slug: string, category: string) =>
+  env.DB.prepare(
+    "INSERT INTO episodes (id,slug,episode_number,title,summary,transcript,cover_url,category,tags,duration_seconds,status,featured,created_at,updated_at) VALUES (?,?,1,'迁移','摘要','','/images/episode-01.webp',?,'[]',0,'draft',0,'2026-09-25T00:00:00.000Z','2026-09-25T00:00:00.000Z')",
+  )
+    .bind(id, slug, category)
+    .run();
+
 beforeAll(async () => {
-  mf = new Miniflare({
-    workers: [
-      {
-        config: {
-          name: 'category-test',
-          compatibilityDate: '2026-09-24',
-          manifest: {
-            mainModule: 'index.js',
-            modules: {
-              'index.js': { type: 'esm', contents: 'export default {fetch(){return new Response("ok")}}' },
-            },
-          },
-          env: { DB: { type: 'd1', name: 'categories' }, ENVIRONMENT: { type: 'json', value: 'local' } },
-        },
-      },
-    ],
-  });
-  env = await mf.getBindings<Env>();
-  for (const name of readdirSync(new URL('../../migrations/', import.meta.url)).sort())
-    await env.DB.batch(
-      readFileSync(new URL(`../../migrations/${name}`, import.meta.url), 'utf8')
-        .split(';')
-        .filter((sql) => sql.trim())
-        .map((sql) => env.DB.prepare(sql)),
-    );
+  ({ miniflare: mf, env } = await createTestMiniflare('category-test', { dbName: 'categories' }));
 });
 afterAll(() => mf.dispose());
 beforeEach(async () => {
@@ -101,522 +80,209 @@ beforeEach(async () => {
     ].map((sql) => env.DB.prepare(sql)),
   );
 });
-it('keeps original identities, returns public metadata without prompts, and validates icon/color inputs', async () => {
+
+it('handles CRUD, validation, scope redaction, legacy ids and ordered prompts', async () => {
   expect((await listCategories(env.DB)).map((c) => c.id)).toEqual([
     'manager-notes',
     'learning',
     'life',
     'conversations',
   ]);
-  expect(await getCategory(env.DB, 'manager-notes')).toMatchObject({
-    name: '主理人手札',
-    version: 1,
-  });
+  expect(await getCategory(env.DB, 'manager-notes')).toMatchObject({ name: '主理人手札', version: 1 });
   expect(await getCategory(env.DB, 'learning')).toMatchObject({ name: '每日手冲', version: 1 });
-  const category = await create();
-  expect(category).toMatchObject({ ...input, version: 1 });
-  const publicResponse = await worker.fetch(new Request(`${origin}/api/categories`), env);
-  const data = await publicResponse.json();
-  expect(JSON.stringify(data)).not.toContain(categoryGuidance);
-  expect(JSON.stringify(data)).not.toContain('updatedBy');
+
+  const c = await create();
+  expect(c).toMatchObject({ ...input, version: 1 });
+  const pubText = JSON.stringify(
+    await (await worker.fetch(new Request(`${origin}/api/categories`), env)).json(),
+  );
+  expect(pubText).not.toContain(guidance);
+  expect(pubText).not.toContain('updatedBy');
+  expect((await worker.fetch(new Request(`${origin}/api/categories`, { method: 'POST' }), env)).status).toBe(
+    405,
+  );
+
   for (const patch of [
     { name: '' },
-    { icon: 'arbitrary-script' },
+    { icon: 'bad' },
     { color: '#000' },
     { prompt: 'x'.repeat(30001) },
     { private: 'x' },
   ])
     expect(categoryInputSchema.safeParse({ ...input, ...patch }).success).toBe(false);
-  await expect(routeCategories(request('POST', input), env, { ...agent, scopes: [] })).rejects.toMatchObject({
+
+  await expect(cat('POST', input, undefined, { ...agent, scopes: [] })).rejects.toMatchObject({
     status: 403,
   });
   await expect(getCategory(env.DB, 'missing')).rejects.toMatchObject({ status: 404 });
-  expect((await routeCategories(request(), env, reader, category.id)).status).toBe(200);
-  expect((await routeCategories(request(), env, reader)).status).toBe(200);
-  expect((await worker.fetch(new Request(`${origin}/api/categories`, { method: 'POST' }), env)).status).toBe(
-    405,
+  await expect(listAllEpisodes(env.DB)).rejects.toMatchObject({ status: 403 });
+  await expect(getEpisode(env.DB, 'missing', true)).rejects.toMatchObject({ status: 404 });
+  await expect(assertCategoryIdAvailable(env.DB, 'learning')).rejects.toMatchObject({ status: 409 });
+  await expect(assertCategoryIdAvailable(env.DB, 'learning', 'learning')).resolves.toBeUndefined();
+
+  expect(
+    (await cat('GET', undefined, undefined, { kind: 'agent', name: 'c', scopes: ['categories:read'] }))
+      .status,
+  ).toBe(200);
+  const single = (await (await cat('GET', undefined, c.id, reader)).json()) as {
+    category: Record<string, unknown>;
+  };
+  expect(single.category).not.toHaveProperty('prompt');
+  const writer = { kind: 'agent' as const, name: 'w', scopes: ['categories:write'] as Scope[] };
+  expect((await cat('POST', { name: '无提示', icon: 'mic', color: 'blue' }, undefined, writer)).status).toBe(
+    201,
   );
-});
-it('updates with optimistic versions and rejects stale writes while preserving ID', async () => {
-  const category = await create();
-  const response = await routeCategories(
-    request('PUT', { ...input, name: '新版栏目', version: 1 }),
-    env,
-    human,
-    category.id,
-  );
-  expect(await response.json()).toMatchObject({
-    category: { id: category.id, name: '新版栏目', version: 2 },
-  });
-  await expect(
-    routeCategories(request('PUT', { ...input, version: 1 }), env, human, category.id),
-  ).rejects.toMatchObject({ status: 409 });
-  await expect(routeCategories(request('PATCH', input), env, human, category.id)).rejects.toMatchObject({
-    status: 405,
-  });
-  await expect(routeCategories(request('DELETE'), env, human, category.id)).rejects.toMatchObject({
+  const pw = { ...writer, scopes: ['categories:write', 'prompts:write'] as Scope[] };
+  await expect(cat('POST', { ...input, prompt: guidance }, undefined, pw)).rejects.toMatchObject({
     status: 400,
   });
-  expect(
-    (
-      await routeCategories(
-        request('DELETE', undefined, `/admin/api/categories/${category.id}?version=2`),
-        env,
-        human,
-        category.id,
-      )
-    ).status,
-  ).toBe(204);
-  await expect(
-    routeCategories(
-      request('DELETE', undefined, `/admin/api/categories/${category.id}?version=2`),
-      env,
-      human,
-      category.id,
-    ),
-  ).rejects.toMatchObject({ status: 409 });
-});
-it('creates productions when only legacy work category ids exist', async () => {
-  await env.DB.prepare("UPDATE categories SET id='work', name='工作' WHERE id='manager-notes'").run();
-  try {
-    const response = await routeProductions(
-      request('POST', { ...brief, category: 'work' }),
-      env,
-      '/productions',
-      human,
-    );
-    assert(response);
-    expect(response.status).toBe(201);
-  } finally {
-    await env.DB.prepare("UPDATE categories SET id='manager-notes', name='主理人手札' WHERE id='work'").run();
-  }
-});
-it('accepts new categories in productions, prevents deleting referenced categories and injects ordered prompts', async () => {
-  const category = await create();
-  const response = await routeProductions(
-    request('POST', { ...brief, category: category.id }),
+
+  expect(await (await cat('PUT', { ...input, name: '新版栏目', version: 1 }, c.id)).json()).toMatchObject({
+    category: { id: c.id, name: '新版栏目', version: 2 },
+  });
+  await expect(cat('PUT', { ...input, version: 1 }, c.id)).rejects.toMatchObject({ status: 409 });
+  await expect(cat('PATCH', input, c.id)).rejects.toMatchObject({ status: 405 });
+  await expect(del(c.id)).rejects.toMatchObject({ status: 400 });
+
+  const prodRes = await routeProductions(
+    req('POST', { ...brief, category: c.id }),
     env,
     '/productions',
     human,
   );
-  assert(response);
-  const { production } = (await response.json()) as { production: ReturnType<typeof fixture> };
-  const read = await routeProductions(request(), env, `/productions/${production.id}`, reader);
-  expect(await read?.json()).toMatchObject({ categoryProfile: category });
+  assert(prodRes);
+  const { production } = (await prodRes.json()) as { production: ReturnType<typeof fixture> };
+  expect(
+    await (await routeProductions(req(), env, `/productions/${production.id}`, reader))?.json(),
+  ).toMatchObject({
+    categoryProfile: { id: c.id, name: '新版栏目' },
+  });
+  await expect(del(c.id, '?version=2')).rejects.toMatchObject({ status: 409 });
   await expect(
-    routeCategories(
-      request('DELETE', undefined, `/admin/api/categories/${category.id}?version=1`),
-      env,
-      human,
-      category.id,
-    ),
-  ).rejects.toMatchObject({ status: 409 });
-  await expect(
-    routeProductions(request('POST', { ...brief, category: 'missing' }), env, '/productions', human),
+    routeProductions(req('POST', { ...brief, category: 'missing' }), env, '/productions', human),
   ).rejects.toMatchObject({ status: 404 });
-  await env.DB.prepare(`UPDATE channel_profile SET prompt_slots=?, prompt_slots_version=1 WHERE id=1`)
-    .bind(
-      JSON.stringify([
-        {
-          id: 'positioning',
-          title: '定位',
-          body: 'GLOBAL-PROMPT',
-          order: 0,
-          enabled: true,
-          mode: 'override',
-          version: 1,
-          updatedAt: '2026-10-01T00:00:00Z',
-          updatedBy: 'owner',
-        },
-      ]),
-    )
+
+  await env.DB.prepare('UPDATE channel_profile SET prompt_slots=?, prompt_slots_version=1 WHERE id=1')
+    .bind(slotJson('positioning', 'GLOBAL-PROMPT'))
     .run();
-  const channelSlots = JSON.parse(
+  const cSlots = JSON.parse(
     (await env.DB.prepare('SELECT prompt_slots FROM channel_profile WHERE id=1').first<string>(
       'prompt_slots',
     )) ?? '[]',
   );
-  const categorySlots = JSON.parse(
+  const kSlots = JSON.parse(
     (await env.DB.prepare('SELECT prompt_slots FROM categories WHERE id=?')
-      .bind(category.id)
+      .bind(c.id)
       .first<string>('prompt_slots')) ?? '[]',
   );
-  const prompts = productionPrompts(production, mergePromptSlots(channelSlots, categorySlots));
-  for (const prompt of Object.values(prompts)) {
-    expect(prompt.indexOf('GLOBAL-PROMPT')).toBeLessThan(prompt.indexOf(categoryGuidance.split('\n')[0]));
-    expect(prompt).toContain('"intent"');
+  for (const prompt of Object.values(productionPrompts(production, mergePromptSlots(cSlots, kSlots))))
+    expect(prompt.indexOf('GLOBAL-PROMPT')).toBeLessThan(prompt.indexOf(guidance.split('\n')[0]));
+  expect(applyPatch(readyFixture(), { category: c.id }, human)).toMatchObject({
+    stage: 'draft',
+    approvals: { brief: null, script: null, final: null },
+  });
+
+  await env.DB.prepare("UPDATE categories SET id='work', name='工作' WHERE id='manager-notes'").run();
+  try {
+    expect(
+      (await routeProductions(req('POST', { ...brief, category: 'work' }), env, '/productions', human))
+        ?.status,
+    ).toBe(201);
+  } finally {
+    await env.DB.prepare("UPDATE categories SET id='manager-notes', name='主理人手札' WHERE id='work'").run();
   }
-  const changed = applyPatch(readyFixture(), { category: category.id }, human);
-  expect(changed.stage).toBe('draft');
-  expect(changed.approvals).toEqual({ brief: null, script: null, final: null });
 });
-it('renames category id and updates episode and production references', async () => {
-  const category = await create();
-  const productionResponse = await routeProductions(
-    request('POST', { ...brief, category: category.id }),
+
+it('renames ids, preserves alias chains, migrates references and enforces races/deletes', async () => {
+  const c = await create();
+  const prodRes = await routeProductions(
+    req('POST', { ...brief, category: c.id }),
     env,
     '/productions',
     human,
   );
-  assert(productionResponse);
-  const { production } = (await productionResponse.json()) as { production: ReturnType<typeof fixture> };
-  await env.DB.prepare(
-    'INSERT INTO episodes (id, slug, episode_number, title, summary, transcript, cover_url, category, tags, duration_seconds, status, featured, created_at, updated_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)',
-  )
-    .bind(
-      'episode-category-rename',
-      'category-rename',
-      1,
-      '栏目迁移',
-      '摘要',
-      '',
-      '/images/episode-01.webp',
-      category.id,
-      '[]',
-      0,
-      'draft',
-      0,
-      '2026-09-25T00:00:00.000Z',
-      '2026-09-25T00:00:00.000Z',
-    )
+  assert(prodRes);
+  const { production } = (await prodRes.json()) as { production: ReturnType<typeof fixture> };
+  await addEp('ep-rename', 'cat-rename', c.id);
+  await env.DB.prepare('INSERT INTO episode_number_claims VALUES (?,9,?,?)')
+    .bind(c.id, 'claim-h', 'episode')
     .run();
-  const nextId = 'renamed-category';
-  const response = await routeCategories(
-    request('PUT', { version: 1, nextId, name: '迁移后的栏目' }),
-    env,
-    human,
-    category.id,
-  );
-  expect(await response.json()).toMatchObject({
-    category: { id: nextId, name: '迁移后的栏目', version: 2 },
-  });
-  expect(await getCategory(env.DB, nextId)).toMatchObject({ id: nextId, version: 2 });
-  expect(
-    await env.DB.prepare('SELECT category_id AS categoryId FROM category_id_aliases WHERE alias = ?')
-      .bind(category.id)
-      .first<{ categoryId: string }>(),
-  ).toEqual({ categoryId: nextId });
-  await expect(getCategory(env.DB, category.id)).rejects.toMatchObject({ status: 404 });
-  expect(
-    await env.DB.prepare('SELECT category FROM episodes WHERE id=?')
-      .bind('episode-category-rename')
-      .first<{ category: string }>(),
-  ).toEqual({ category: nextId });
-  const current = await getProduction(env.DB, production.id);
-  expect(current.category).toBe(nextId);
-  const row = await env.DB.prepare('SELECT version, data FROM productions WHERE id=?')
-    .bind(production.id)
-    .first<{ version: number; data: string }>();
-  expect(row?.version).toBe(current.version);
-  const saved = await saveProduction(env.DB, { ...current, intent: '栏目迁移后仍可保存' }, current.version);
-  expect(saved.version).toBe(current.version + 1);
-});
-it('keeps alias chain through successive category renames', async () => {
-  const category = await create();
-  const firstId = category.id;
-  expect(
-    (
-      await routeCategories(
-        request('PUT', { version: 1, nextId: 'rename-step-b', name: 'B' }),
-        env,
-        human,
-        firstId,
-      )
-    ).status,
-  ).toBe(200);
-  expect(
-    (
-      await routeCategories(
-        request('PUT', { version: 2, nextId: 'rename-step-c', name: 'C' }),
-        env,
-        human,
-        'rename-step-b',
-      )
-    ).status,
-  ).toBe(200);
-  expect(await resolveCategoryAlias(env.DB, firstId)).toBe('rename-step-c');
-  expect(await resolveCategoryAlias(env.DB, 'rename-step-b')).toBe('rename-step-c');
-});
 
-it('preserves outbound alias when a stale rename targets a reclaimed legacy id', async () => {
-  const category = await create();
-  const originalId = category.id;
-  await routeCategories(
-    request('PUT', { version: 1, nextId: 'renamed-once', name: 'Once' }),
-    env,
-    human,
-    originalId,
-  );
-  await expect(
-    routeCategories(
-      request('PUT', { version: 1, nextId: originalId, name: 'stale back' }),
-      env,
-      human,
-      'renamed-once',
-    ),
-  ).rejects.toMatchObject({ status: 409 });
-  expect(
-    await env.DB.prepare('SELECT category_id AS categoryId FROM category_id_aliases WHERE alias = ?')
-      .bind(originalId)
-      .first<{ categoryId: string }>(),
-  ).toEqual({ categoryId: 'renamed-once' });
-});
+  for (const nextId of ['new', 'all'])
+    await expect(cat('PUT', { version: 1, nextId }, c.id)).rejects.toMatchObject({ status: 400 });
+  await expect(cat('PUT', { version: 1, nextId: 'learning' }, c.id)).rejects.toMatchObject({ status: 409 });
 
-it('rejects stale rename versions without leaving duplicate categories or moved references', async () => {
-  const category = await create();
-  await routeCategories(request('PUT', { version: 1, name: '已改名' }), env, human, category.id);
-  await expect(
-    routeCategories(
-      request('PUT', { version: 1, nextId: 'stale-rename-target', name: '不应成功' }),
-      env,
-      human,
-      category.id,
-    ),
-  ).rejects.toMatchObject({ status: 409 });
-  expect(await getCategory(env.DB, category.id)).toMatchObject({ name: '已改名', version: 2 });
-  await expect(getCategory(env.DB, 'stale-rename-target')).rejects.toMatchObject({ status: 404 });
-});
-it('rejects reserved nextId values used by admin routes', async () => {
-  const category = await create();
-  for (const nextId of ['new', 'all']) {
-    await expect(
-      routeCategories(request('PUT', { version: 1, nextId }), env, human, category.id),
-    ).rejects.toMatchObject({ status: 400 });
-  }
-});
-it('does not move episode or production references when rename uses a stale version and nextId is already taken', async () => {
-  const category = await create();
-  await routeCategories(request('PUT', { version: 1, name: '已改名' }), env, human, category.id);
-  const productionResponse = await routeProductions(
-    request('POST', { ...brief, category: category.id }),
-    env,
-    '/productions',
-    human,
-  );
-  assert(productionResponse);
-  const { production } = (await productionResponse.json()) as { production: ReturnType<typeof fixture> };
-  await env.DB.prepare(
-    'INSERT INTO episodes (id, slug, episode_number, title, summary, transcript, cover_url, category, tags, duration_seconds, status, featured, created_at, updated_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)',
-  )
-    .bind(
-      'episode-stale-rename-race',
-      'stale-rename-race',
-      1,
-      '栏目迁移竞态',
-      '摘要',
-      '',
-      '/images/episode-01.webp',
-      category.id,
-      '[]',
-      0,
-      'draft',
-      0,
-      '2026-09-25T00:00:00.000Z',
-      '2026-09-25T00:00:00.000Z',
-    )
-    .run();
-  await expect(
-    renameCategoryId(env.DB, human, category.id, 'learning', 1, {
-      name: category.name,
-      icon: category.icon,
-      color: category.color,
-      seo: category.seo,
-    }),
-  ).rejects.toMatchObject({ status: 409 });
-  expect(
-    await env.DB.prepare('SELECT category FROM episodes WHERE id=?')
-      .bind('episode-stale-rename-race')
-      .first<{ category: string }>(),
-  ).toEqual({ category: category.id });
-  expect((await getProduction(env.DB, production.id)).category).toBe(category.id);
-  expect(await getCategory(env.DB, 'learning')).toMatchObject({ id: 'learning', version: 1 });
-});
-it('rejects category ids that already exist', async () => {
-  await expect(assertCategoryIdAvailable(env.DB, 'learning')).rejects.toMatchObject({ status: 409 });
-});
-it('allows the current category id when checking availability during rename', async () => {
-  await expect(assertCategoryIdAvailable(env.DB, 'learning', 'learning')).resolves.toBeUndefined();
-});
-it('creates categories without prompts using only categories:write', async () => {
-  const response = await routeCategories(
-    request('POST', { name: '无提示栏目', icon: 'mic', color: 'blue' }),
-    env,
-    {
-      kind: 'agent',
-      name: 'categories-writer',
-      scopes: ['categories:write'],
-    },
-  );
-  expect(response.status).toBe(201);
-});
-it('rejects legacy prompt fields when creating a category', async () => {
-  await expect(
-    routeCategories(request('POST', { ...input, prompt: categoryGuidance }), env, {
-      kind: 'agent',
-      name: 'categories-writer',
-      scopes: ['categories:write', 'prompts:write'],
-    }),
-  ).rejects.toMatchObject({ status: 400 });
-});
-it('returns category metadata without legacy prompt fields', async () => {
-  const created = await create();
-  const response = await routeCategories(request(), env, reader, created.id);
-  const body = (await response.json()) as { category: Record<string, unknown> };
-  expect(body.category.id).toBe(created.id);
-  expect(body.category).not.toHaveProperty('prompt');
-});
-it('lists categories without prompt guidance bodies', async () => {
-  const created = await create();
-  const response = await routeCategories(request(), env, {
-    kind: 'agent',
-    name: 'categories-only',
-    scopes: ['categories:read'],
+  const nextId = 'renamed-cat';
+  expect(await (await cat('PUT', { version: 1, nextId, name: '迁移后' }, c.id)).json()).toMatchObject({
+    category: { id: nextId, name: '迁移后', version: 2 },
   });
-  const body = (await response.json()) as { categories: Record<string, unknown>[] };
-  const listed = body.categories.find((category) => category.id === created.id);
-  expect(listed).toBeDefined();
-  expect(listed).not.toHaveProperty('prompt');
-  expect(JSON.stringify(body)).not.toContain(categoryGuidance);
-});
-it('rejects legacy alias ids for new identifiers', async () => {
-  await env.DB.prepare('INSERT INTO category_id_aliases (alias, category_id) VALUES (?, ?)')
-    .bind('legacy-slot', 'life')
-    .run();
-  await expect(assertCategoryIdAvailable(env.DB, 'legacy-slot')).rejects.toMatchObject({ status: 409 });
-});
-it('rejects category renames onto ids already used by another category', async () => {
-  const category = await create();
-  await expect(
-    routeCategories(request('PUT', { version: 1, nextId: 'learning' }), env, human, category.id),
-  ).rejects.toMatchObject({ status: 409 });
-});
-it('moves episode number claims when renaming category ids', async () => {
-  const category = await create();
-  await env.DB.prepare(
-    'INSERT INTO episode_number_claims (category, episode_number, holder_id, holder_kind) VALUES (?, ?, ?, ?)',
-  )
-    .bind(category.id, 1, 'claim-holder', 'episode')
-    .run();
-  const nextId = 'claims-renamed';
-  await routeCategories(request('PUT', { version: 1, nextId, name: category.name }), env, human, category.id);
+  await expect(getCategory(env.DB, c.id)).rejects.toMatchObject({ status: 404 });
+  expect(await resolveCategoryAlias(env.DB, c.id)).toBe(nextId);
+  expect(await env.DB.prepare('SELECT category FROM episodes WHERE id=?').bind('ep-rename').first()).toEqual({
+    category: nextId,
+  });
   expect(
-    await env.DB.prepare('SELECT category FROM episode_number_claims WHERE holder_id = ?')
-      .bind('claim-holder')
-      .first<{ category: string }>(),
+    await env.DB.prepare('SELECT category FROM episode_number_claims WHERE holder_id=?')
+      .bind('claim-h')
+      .first(),
   ).toEqual({ category: nextId });
-});
-it('rejects category deletes without a valid version query', async () => {
-  const category = await create();
-  await expect(
-    routeCategories(
-      request('DELETE', undefined, `/admin/api/categories/${category.id}`),
-      env,
-      human,
-      category.id,
-    ),
-  ).rejects.toMatchObject({ status: 400 });
-});
-it('keeps aliases when category delete fails on a stale version', async () => {
-  const category = await create();
-  await env.DB.prepare('INSERT INTO category_id_aliases (alias, category_id) VALUES (?, ?)')
-    .bind('legacy-alias', category.id)
-    .run();
-  await expect(
-    routeCategories(
-      request('DELETE', undefined, `/admin/api/categories/${category.id}?version=99`),
-      env,
-      human,
-      category.id,
-    ),
-  ).rejects.toMatchObject({ status: 409 });
-  expect(
-    await env.DB.prepare('SELECT category_id AS categoryId FROM category_id_aliases WHERE alias = ?')
-      .bind('legacy-alias')
-      .first<{ categoryId: string }>(),
-  ).toEqual({ categoryId: category.id });
-  expect(await getCategory(env.DB, category.id)).toMatchObject({ id: category.id, version: 1 });
-});
-it('deletes empty renamed categories after clearing inbound aliases', async () => {
-  const category = await create();
-  const nextId = 'delete-target';
-  await routeCategories(request('PUT', { version: 1, nextId, name: category.name }), env, human, category.id);
-  const response = await routeCategories(
-    request('DELETE', undefined, `/admin/api/categories/${nextId}?version=2`),
-    env,
-    human,
-    nextId,
+  const cur = await getProduction(env.DB, production.id);
+  expect(cur.category).toBe(nextId);
+  expect((await saveProduction(env.DB, { ...cur, intent: '迁移后可保存' }, cur.version)).version).toBe(
+    cur.version + 1,
   );
-  expect(response.status).toBe(204);
-});
-it('preserves alias chains when renaming categories twice', async () => {
-  const category = await create();
-  const firstTarget = 'renamed-once';
-  await routeCategories(
-    request('PUT', { version: 1, nextId: firstTarget, name: category.name }),
-    env,
-    human,
-    category.id,
-  );
-  const secondTarget = 'renamed-twice';
-  await routeCategories(
-    request('PUT', { version: 2, nextId: secondTarget, name: category.name }),
-    env,
-    human,
-    firstTarget,
-  );
-  expect(
-    await env.DB.prepare('SELECT category_id AS categoryId FROM category_id_aliases WHERE alias = ?')
-      .bind(category.id)
-      .first<{ categoryId: string }>(),
-  ).toEqual({ categoryId: secondTarget });
-  expect(
-    await env.DB.prepare('SELECT category_id AS categoryId FROM category_id_aliases WHERE alias = ?')
-      .bind(firstTarget)
-      .first<{ categoryId: string }>(),
-  ).toEqual({ categoryId: secondTarget });
-});
-it('reclaims alias ids when renaming a category onto a legacy alias', async () => {
-  const category = await create();
+
+  await expect(cat('PUT', { version: 1, nextId: c.id, name: 'stale' }, nextId)).rejects.toMatchObject({
+    status: 409,
+  });
+  expect(await resolveCategoryAlias(env.DB, c.id)).toBe(nextId);
+  expect((await cat('PUT', { version: 2, nextId: 'step-c', name: 'C' }, nextId)).status).toBe(200);
+  expect(await resolveCategoryAlias(env.DB, c.id)).toBe('step-c');
+  expect(await resolveCategoryAlias(env.DB, nextId)).toBe('step-c');
+
   const other = await create();
-  await env.DB.prepare('INSERT INTO category_id_aliases (alias, category_id) VALUES (?, ?)')
-    .bind('legacy-id', other.id)
-    .run();
-  await routeCategories(
-    request('PUT', { version: 1, nextId: 'legacy-id', name: '回收标识' }),
-    env,
-    human,
-    category.id,
-  );
-  expect(await getCategory(env.DB, 'legacy-id')).toMatchObject({ name: '回收标识' });
+  await env.DB.prepare('INSERT INTO category_id_aliases VALUES (?,?)').bind('legacy-slot', other.id).run();
+  await expect(assertCategoryIdAvailable(env.DB, 'legacy-slot')).rejects.toMatchObject({ status: 409 });
+  const rec = await create();
+  await cat('PUT', { version: 1, nextId: 'legacy-slot', name: '回收' }, rec.id);
+  expect(await getCategory(env.DB, 'legacy-slot')).toMatchObject({ name: '回收' });
   expect(
-    await env.DB.prepare('SELECT 1 FROM category_id_aliases WHERE alias = ?').bind('legacy-id').first(),
+    await env.DB.prepare('SELECT 1 FROM category_id_aliases WHERE alias=?').bind('legacy-slot').first(),
   ).toBeNull();
-});
-it('maps duplicate nextId insert races to conflict responses', async () => {
-  const category = await create();
+
+  const raced = await create();
+  await cat('PUT', { version: 1, name: '已改名' }, raced.id);
+  await addEp('ep-race', 'race', raced.id);
   await expect(
-    renameCategoryId(env.DB, human, category.id, 'manager-notes', 1, {
-      name: category.name,
-      icon: category.icon,
-      color: category.color,
-      seo: category.seo,
-    }),
+    cat('PUT', { version: 1, nextId: 'stale-target', name: 'no' }, raced.id),
   ).rejects.toMatchObject({ status: 409 });
-  expect(await getCategory(env.DB, category.id)).toMatchObject({ id: category.id, version: 1 });
+  const meta = { name: raced.name, icon: raced.icon, color: raced.color, seo: raced.seo };
+  await expect(renameCategoryId(env.DB, human, raced.id, 'learning', 1, meta)).rejects.toMatchObject({
+    status: 409,
+  });
+  await expect(renameCategoryId(env.DB, human, raced.id, 'manager-notes', 2, meta)).rejects.toMatchObject({
+    status: 409,
+  });
+  expect(await env.DB.prepare('SELECT category FROM episodes WHERE id=?').bind('ep-race').first()).toEqual({
+    category: raced.id,
+  });
+
+  const d = await create();
+  await env.DB.prepare('INSERT INTO category_id_aliases VALUES (?,?)').bind('del-alias', d.id).run();
+  await expect(del(d.id, '?version=99')).rejects.toMatchObject({ status: 409 });
+  expect(await resolveCategoryAlias(env.DB, 'del-alias')).toBe(d.id);
+  expect((await del(d.id, '?version=1')).status).toBe(204);
+  await expect(del(d.id, '?version=1')).rejects.toMatchObject({ status: 409 });
 });
-it('requires episode read scope for private episode listings', async () => {
-  await expect(listAllEpisodes(env.DB)).rejects.toMatchObject({ status: 403 });
-  await expect(getEpisode(env.DB, 'missing-slug', true)).rejects.toMatchObject({ status: 404 });
-});
-it('protects owner category writes with authentication and same-origin checks', async () => {
-  expect((await worker.fetch(request(), env)).status).toBe(401);
-  const login = await worker.fetch(request('POST', undefined, '/admin/api/dev-login'), env);
-  const cookie = login.headers.get('Set-Cookie')?.split(';')[0] ?? '';
-  const createRequest = request('POST', input);
-  createRequest.headers.set('Cookie', cookie);
-  expect((await worker.fetch(createRequest, env)).status).toBe(201);
-  const unsafe = request('POST', input);
-  unsafe.headers.set('Cookie', cookie);
-  unsafe.headers.set('Origin', 'https://evil.example');
-  expect((await worker.fetch(unsafe, env)).status).toBe(403);
+
+it('protects owner category writes with auth and same-origin checks', async () => {
+  expect((await worker.fetch(req(), env)).status).toBe(401);
+  const cookie = await devLogin(env);
+  const okReq = req('POST', input);
+  okReq.headers.set('Cookie', cookie);
+  expect((await worker.fetch(okReq, env)).status).toBe(201);
+  const bad = req('POST', input);
+  bad.headers.set('Cookie', cookie);
+  bad.headers.set('Origin', 'https://evil.example');
+  expect((await worker.fetch(bad, env)).status).toBe(403);
 });

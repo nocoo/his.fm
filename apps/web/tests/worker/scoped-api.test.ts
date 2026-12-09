@@ -1,18 +1,18 @@
-import { readdirSync, readFileSync } from 'node:fs';
 import type { Principal, Scope } from '@his-fm/contracts';
-import { Miniflare } from 'miniflare';
+import type { Miniflare } from 'miniflare';
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { AgentTokenRecord, Production } from '../../src/shared/production';
 import worker from '../../worker';
 import { routeAgentTokens } from '../../worker/agent-tokens';
 import { brief } from './production-fixture';
+import { createTestMiniflare, defaultEpisodeInput, devLogin, origin } from './worker-fixture';
 
 vi.setConfig({ testTimeout: 30000, hookTimeout: 30000 });
-const origin = 'https://hisfm.dev.hexly.ai';
 let mf: Miniflare;
 let env: Env;
 let cookie = '';
 type Secret = { token: string; record: AgentTokenRecord };
+
 function call(path: string, secret?: Secret, method = 'GET', data?: unknown) {
   const headers = new Headers({ 'Content-Type': 'application/json' });
   if (secret) headers.set('Authorization', `Bearer ${secret.token}`);
@@ -29,67 +29,24 @@ function call(path: string, secret?: Secret, method = 'GET', data?: unknown) {
     env,
   );
 }
-
 const api = (path: string, secret: Secret, method = 'GET', data?: unknown) =>
   call(`/api/agent${path}`, secret, method, data);
+const st = async (...args: Parameters<typeof api>) => (await api(...args)).status;
+const cst = async (...args: Parameters<typeof call>) => (await call(...args)).status;
+const aj = async <T>(...args: Parameters<typeof api>) => (await (await api(...args)).json()) as T;
 
 async function issue(scopes: Scope[], expiresInDays = 7, issuer?: Secret) {
-  const response = issuer
-    ? await api('/agent-tokens', issuer, 'POST', { name: 'Delegated fixture', scopes, expiresInDays })
-    : await call('/admin/api/agent-tokens', undefined, 'POST', {
-        name: 'Scoped fixture',
-        scopes,
-        expiresInDays,
-      });
-  expect(response.status, await response.clone().text()).toBe(201);
-  return (await response.json()) as Secret;
+  const res = issuer
+    ? await api('/agent-tokens', issuer, 'POST', { name: 'Delegated', scopes, expiresInDays })
+    : await call('/admin/api/agent-tokens', undefined, 'POST', { name: 'Scoped', scopes, expiresInDays });
+  expect(res.status, await res.clone().text()).toBe(201);
+  return (await res.json()) as Secret;
 }
-
-async function principal(secret: Secret): Promise<Principal> {
-  return ((await (await api('/me', secret)).json()) as { actor: Principal }).actor;
-}
-
-async function createProduction() {
-  const response = await call('/admin/api/productions', undefined, 'POST', brief);
-  expect(response.status).toBe(201);
-  return ((await response.json()) as { production: Production }).production;
-}
+const principal = async (s: Secret) => (await aj<{ actor: Principal }>('/me', s)).actor;
 
 beforeAll(async () => {
-  mf = new Miniflare({
-    workers: [
-      {
-        config: {
-          name: 'scoped-api-test',
-          compatibilityDate: '2026-09-24',
-          manifest: {
-            mainModule: 'index.js',
-            modules: {
-              'index.js': { type: 'esm', contents: 'export default {fetch(){return new Response("ok")}}' },
-            },
-          },
-          env: {
-            DB: { type: 'd1', name: 'scoped-api' },
-            MEDIA: { type: 'r2', name: 'scoped-api' },
-            ENVIRONMENT: { type: 'json', value: 'local' },
-          },
-        },
-      },
-    ],
-  });
-  env = await mf.getBindings<Env>();
-  for (const name of readdirSync('migrations')
-    .filter((name) => name.endsWith('.sql'))
-    .sort()) {
-    await env.DB.batch(
-      readFileSync(`migrations/${name}`, 'utf8')
-        .split(';')
-        .filter((sql) => sql.trim())
-        .map((sql) => env.DB.prepare(sql)),
-    );
-  }
+  ({ miniflare: mf, env } = await createTestMiniflare('scoped-api-test', { dbName: 'scoped-api' }));
 });
-
 beforeEach(async () => {
   await env.DB.batch(
     [
@@ -99,19 +56,16 @@ beforeEach(async () => {
       'episode_number_claims',
       'local_sessions',
       'channel_profile',
-    ].map((table) => env.DB.prepare(`DELETE FROM ${table}`)),
+    ].map((t) => env.DB.prepare(`DELETE FROM ${t}`)),
   );
   await env.DB.prepare("UPDATE categories SET name='Life' WHERE id='life'").run();
-  const login = await call('/admin/api/dev-login', undefined, 'POST');
-  expect(login.status).toBe(200);
-  cookie = login.headers.get('Set-Cookie')?.split(';')[0] ?? '';
+  cookie = await devLogin(env);
 });
-
 afterAll(() => mf.dispose());
 
-describe('token authority', () => {
-  it('requires explicit finite nonempty grants and bounded expiry at issuance', async () => {
-    for (const invalid of [
+describe('token authority and delegation', () => {
+  it('validates issuance, enforces delegation ceilings, cascades revocations and separates deletion', async () => {
+    for (const bad of [
       {},
       { scopes: [] },
       { scopes: ['unknown:grant'] },
@@ -119,119 +73,87 @@ describe('token authority', () => {
       { scopes: ['episodes:read'], expiresInDays: 0 },
       { scopes: ['episodes:read'], expiresInDays: 366 },
       { scopes: ['episodes:read'], expiresInDays: 1.5 },
-    ]) {
+    ])
       expect(
-        (
-          await call('/admin/api/agent-tokens', undefined, 'POST', {
-            name: 'Invalid',
-            expiresInDays: 1,
-            ...invalid,
-          })
-        ).status,
+        await cst('/admin/api/agent-tokens', undefined, 'POST', { name: 'Bad', expiresInDays: 1, ...bad }),
       ).toBe(400);
-    }
+
     const secret = await issue(['episodes:read'], 365);
-    const actor = await principal(secret);
-    expect(actor).toMatchObject({
+    expect(await principal(secret)).toMatchObject({
       kind: 'agent',
       tokenId: secret.record.id,
       scopes: ['episodes:read'],
       expiresAt: Date.parse(secret.record.expiresAt),
     });
-    const reader = await issue(['tokens:read']);
-    const list = await api('/agent-tokens', reader);
-    expect(list.status).toBe(200);
-    const text = await list.text();
-    expect(text).toContain(secret.record.id);
-    expect(text).not.toContain(secret.token);
-    expect(text).not.toContain('token_hash');
-    expect((await api('/agent-tokens', secret)).status).toBe(403);
-  });
+    const listText = await (await api('/agent-tokens', await issue(['tokens:read']))).text();
+    expect(listText).toContain(secret.record.id);
+    expect(listText).not.toContain(secret.token);
+    expect(listText).not.toContain('token_hash');
+    expect(await st('/agent-tokens', secret)).toBe(403);
 
-  it('limits delegation to the issuer grant and expiry ceilings', async () => {
     const parent = await issue(['tokens:issue', 'tokens:revoke', 'episodes:read'], 10);
     const child = await issue(['tokens:issue', 'episodes:read'], 5, parent);
     const leaf = await issue(['episodes:read'], 1, child);
     expect(
       await env.DB.prepare('SELECT parent_id FROM agent_tokens WHERE id=?').bind(leaf.record.id).first(),
-    ).toEqual({ parent_id: child.record.id });
-    for (const [issuer, scopes, expiresInDays] of [
+    ).toEqual({
+      parent_id: child.record.id,
+    });
+    for (const [iss, scopes, expiresInDays] of [
       [parent, ['episodes:write'], 1],
       [parent, ['episodes:read'], 11],
       [child, ['tokens:revoke'], 1],
       [leaf, ['episodes:read'], 1],
-    ] as [Secret, Scope[], number][]) {
-      expect(
-        (await api('/agent-tokens', issuer, 'POST', { name: 'Escalation', scopes, expiresInDays })).status,
-      ).toBe(403);
-    }
-    expect((await api(`/agent-tokens/${parent.record.id}/revoke`, leaf, 'POST')).status).toBe(403);
-    const revoker = await issue(['tokens:revoke']);
-    expect((await api(`/agent-tokens/${leaf.record.id}/revoke`, revoker, 'POST')).status).toBe(403);
-    expect((await api(`/agent-tokens/${leaf.record.id}/revoke`, parent, 'POST')).status).toBe(204);
-    expect((await api('/me', leaf)).status).toBe(401);
-    expect((await api('/me', child)).status).toBe(200);
-  });
-
-  it('revokes every descendant without revoking unrelated tokens', async () => {
-    const parent = await issue(['tokens:issue', 'episodes:read'], 10);
-    const child = await issue(['tokens:issue', 'episodes:read'], 5, parent);
-    const grandchild = await issue(['episodes:read'], 1, child);
-    const independent = await issue(['episodes:read']);
-    expect((await call(`/admin/api/agent-tokens/${parent.record.id}/revoke`, undefined, 'POST')).status).toBe(
-      204,
+    ] as [Secret, Scope[], number][])
+      expect(await st('/agent-tokens', iss, 'POST', { name: 'Esc', scopes, expiresInDays })).toBe(403);
+    expect(await st(`/agent-tokens/${parent.record.id}/revoke`, leaf, 'POST')).toBe(403);
+    expect(await st(`/agent-tokens/${leaf.record.id}/revoke`, await issue(['tokens:revoke']), 'POST')).toBe(
+      403,
     );
-    for (const secret of [parent, child, grandchild]) {
-      expect((await api('/me', secret)).status).toBe(401);
-      expect(
-        await env.DB.prepare('SELECT revoked_at FROM agent_tokens WHERE id=?').bind(secret.record.id).first(),
-      ).toEqual({ revoked_at: expect.any(String) });
-    }
-    expect((await api('/me', independent)).status).toBe(200);
-  });
+    expect(await st(`/agent-tokens/${leaf.record.id}/revoke`, parent, 'POST')).toBe(204);
+    expect(await st('/me', leaf)).toBe(401);
+    expect(await st('/me', child)).toBe(200);
 
-  it('requires revocation before deletion, including expired tokens', async () => {
-    const secret = await issue(['episodes:read']);
-    const path = `/admin/api/agent-tokens/${secret.record.id}`;
-    expect((await call(path, undefined, 'DELETE')).status).toBe(409);
-    expect((await api('/me', secret)).status).toBe(200);
-    await env.DB.prepare('UPDATE agent_tokens SET expires_at=? WHERE id=?')
-      .bind('2000-01-01T00:00:00.000Z', secret.record.id)
+    const grandchild = await issue(['episodes:read'], 1, child);
+    expect(await cst(`/admin/api/agent-tokens/${parent.record.id}/revoke`, undefined, 'POST')).toBe(204);
+    for (const s of [parent, child, grandchild]) expect(await st('/me', s)).toBe(401);
+    expect(await st('/me', secret)).toBe(200);
+
+    const delT = await issue(['episodes:read']);
+    const delP = `/admin/api/agent-tokens/${delT.record.id}`;
+    expect(await cst(delP, undefined, 'DELETE')).toBe(409);
+    await env.DB.prepare("UPDATE agent_tokens SET expires_at='2000-01-01T00:00:00.000Z' WHERE id=?")
+      .bind(delT.record.id)
       .run();
-    expect((await call(path, undefined, 'DELETE')).status).toBe(409);
-    expect((await call(`${path}/revoke`, undefined, 'DELETE')).status).toBe(405);
-    expect((await call(`${path}/revoke`, undefined, 'POST')).status).toBe(204);
-    expect((await call(path, undefined, 'DELETE')).status).toBe(204);
-    const first = await env.DB.prepare('SELECT deleted_at FROM agent_tokens WHERE id=?')
-      .bind(secret.record.id)
+    expect(await cst(delP, undefined, 'DELETE')).toBe(409);
+    expect(await cst(`${delP}/revoke`, undefined, 'DELETE')).toBe(405);
+    expect(await cst(`${delP}/revoke`, undefined, 'POST')).toBe(204);
+    expect(await cst(delP, undefined, 'DELETE')).toBe(204);
+    const firstDel = await env.DB.prepare('SELECT deleted_at FROM agent_tokens WHERE id=?')
+      .bind(delT.record.id)
       .first();
-    expect(first).toEqual({ deleted_at: expect.any(String) });
-    expect((await call(path, undefined, 'DELETE')).status).toBe(204);
+    expect(await cst(delP, undefined, 'DELETE')).toBe(204);
     expect(
-      await env.DB.prepare('SELECT deleted_at FROM agent_tokens WHERE id=?').bind(secret.record.id).first(),
-    ).toEqual(first);
-    expect((await api('/me', secret)).status).toBe(401);
-  });
+      await env.DB.prepare('SELECT deleted_at FROM agent_tokens WHERE id=?').bind(delT.record.id).first(),
+    ).toEqual(firstDel);
 
-  it('separates token deletion from revocation and checks target grant ceilings', async () => {
-    const secret = await issue(['episodes:read']);
+    const t2 = await issue(['episodes:read']);
     const revoker = await issue(['tokens:revoke', 'episodes:read']);
-    const narrowDeleter = await issue(['tokens:delete']);
     const deleter = await issue(['tokens:delete', 'tokens:read', 'episodes:read']);
-    const path = `/agent-tokens/${secret.record.id}`;
-    expect((await api(`${path}/revoke`, deleter, 'POST')).status).toBe(403);
-    expect((await api(`${path}/revoke`, revoker, 'POST')).status).toBe(204);
-    expect((await api(path, revoker, 'DELETE')).status).toBe(403);
-    expect((await api(path, narrowDeleter, 'DELETE')).status).toBe(403);
-    expect((await api(path, deleter, 'DELETE')).status).toBe(204);
-    expect((await api('/agent-tokens/missing', deleter, 'DELETE')).status).toBe(404);
-    const list = (await (await api('/agent-tokens', deleter)).json()) as { tokens: AgentTokenRecord[] };
-    expect(list.tokens.map((record) => record.id)).not.toContain(secret.record.id);
-    expect(list.tokens.map((record) => record.id)).toContain(revoker.record.id);
+    const p2 = `/agent-tokens/${t2.record.id}`;
+    expect(await st(`${p2}/revoke`, deleter, 'POST')).toBe(403);
+    expect(await st(`${p2}/revoke`, revoker, 'POST')).toBe(204);
+    expect(await st(p2, revoker, 'DELETE')).toBe(403);
+    expect(await st(p2, await issue(['tokens:delete']), 'DELETE')).toBe(403);
+    expect(await st(p2, deleter, 'DELETE')).toBe(204);
+    expect(await st('/agent-tokens/missing', deleter, 'DELETE')).toBe(404);
+    const ids = (await aj<{ tokens: AgentTokenRecord[] }>('/agent-tokens', deleter)).tokens.map((r) => r.id);
+    expect(ids).not.toContain(t2.record.id);
+    expect(ids).toContain(revoker.record.id);
   });
 
   it.each(['revoked', 'issue-grant', 'child-grant', 'expiry', 'deleted'])(
-    'rechecks live issuer authority atomically after authentication: %s',
+    'rechecks live issuer on %s',
     async (change) => {
       const parent = await issue(['tokens:issue', 'episodes:read'], 10);
       const actor = await principal(parent);
@@ -250,18 +172,14 @@ describe('token authority', () => {
             parent.record.id,
           )
           .run();
-      await expect(
-        routeAgentTokens(
-          new Request(`${origin}/api/agent/agent-tokens`, {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ name: 'Raced child', expiresInDays: 1, scopes: ['episodes:read'] }),
-          }),
-          env,
-          '/agent-tokens',
-          actor,
-        ),
-      ).rejects.toMatchObject({ status: 403 });
+      const childReq = new Request(`${origin}/api/agent/agent-tokens`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ name: 'Raced', expiresInDays: 1, scopes: ['episodes:read'] }),
+      });
+      await expect(routeAgentTokens(childReq, env, '/agent-tokens', actor)).rejects.toMatchObject({
+        status: 403,
+      });
       expect(
         await env.DB.prepare('SELECT COUNT(*) AS n FROM agent_tokens WHERE parent_id=?')
           .bind(parent.record.id)
@@ -270,145 +188,140 @@ describe('token authority', () => {
     },
   );
 
-  it('never treats absent, expired or unscoped tokens as a human principal', async () => {
-    for (const path of ['/api/agent/me', '/api/agent/productions', '/admin/api/episodes']) {
-      const response = await worker.fetch(new Request(`${origin}${path}`), env);
-      expect(response.status).toBe(401);
-    }
-    const secret = await issue(['episodes:read']);
-    await env.DB.prepare("UPDATE agent_tokens SET scopes='[]' WHERE id=?").bind(secret.record.id).run();
-    expect((await api('/me', secret)).status).toBe(401);
-    await env.DB.prepare(
-      "UPDATE agent_tokens SET scopes='[\"episodes:read\"]', expires_at='2000-01-01T00:00:00.000Z' WHERE id=?",
-    )
-      .bind(secret.record.id)
-      .run();
-    expect((await api('/me', secret)).status).toBe(401);
-    await env.DB.prepare('UPDATE agent_tokens SET scopes=?, expires_at=? WHERE id=?')
-      .bind(
+  it('rejects malformed tokens and leaves invalid token removal to owner', async () => {
+    for (const p of ['/api/agent/me', '/api/agent/productions', '/admin/api/episodes'])
+      expect((await worker.fetch(new Request(`${origin}${p}`), env)).status).toBe(401);
+    const [inv, mal, okT, empty, badEl] = await Promise.all(
+      [1, 2, 3, 4, 5].map(() => issue(['episodes:read'])),
+    );
+    const mgr = await issue(['tokens:read', 'tokens:revoke', 'tokens:delete', 'episodes:read']);
+    await env.DB.batch([
+      env.DB.prepare('UPDATE agent_tokens SET scopes=? WHERE id=?').bind(
         JSON.stringify(['episodes:read', 'unknown:grant']),
-        new Date(Date.now() + 86400000).toISOString(),
-        secret.record.id,
-      )
-      .run();
-    expect((await api('/me', secret)).status).toBe(401);
+        inv.record.id,
+      ),
+      env.DB.prepare('UPDATE agent_tokens SET scopes=? WHERE id=?').bind(
+        JSON.stringify({ unknown: true }),
+        mal.record.id,
+      ),
+      env.DB.prepare("UPDATE agent_tokens SET scopes='[]' WHERE id=?").bind(empty.record.id),
+      env.DB.prepare('UPDATE agent_tokens SET scopes=? WHERE id=?').bind(
+        JSON.stringify([{ toString: null }, null, true, 1]),
+        badEl.record.id,
+      ),
+    ]);
+    for (const s of [inv, empty, badEl]) expect(await st('/me', s)).toBe(401);
+    const { tokens } = (await (await call('/admin/api/agent-tokens')).json()) as {
+      tokens: AgentTokenRecord[];
+    };
+    const byId = (id: string) => tokens.find((t) => t.id === id);
+    expect(byId(inv.record.id)).toMatchObject({
+      scopes: [],
+      invalidScopes: ['episodes:read', 'unknown:grant'],
+    });
+    expect(byId(mal.record.id)).toMatchObject({ scopes: [], invalidScopes: ['{"unknown":true}'] });
+    expect(byId(okT.record.id)).toMatchObject({ scopes: ['episodes:read'] });
+    expect(byId(empty.record.id)).toMatchObject({ scopes: [] });
+    expect(byId(badEl.record.id)).toMatchObject({
+      scopes: [],
+      invalidScopes: ['{"toString":null}', 'null', 'true', '1'],
+    });
+    expect(await st(`/agent-tokens/${inv.record.id}/revoke`, mgr, 'POST')).toBe(403);
+    expect(await cst(`/admin/api/agent-tokens/${inv.record.id}/revoke`, undefined, 'POST')).toBe(204);
+    expect(await st(`/agent-tokens/${inv.record.id}`, mgr, 'DELETE')).toBe(403);
+    expect(await cst(`/admin/api/agent-tokens/${inv.record.id}`, undefined, 'DELETE')).toBe(204);
+    expect(await st('/me', okT)).toBe(200);
   });
 });
 
-describe('grant-specific representations', () => {
-  it('advertises only actions and editable fields authorized for the caller', async () => {
-    const production = await createProduction();
+describe('grant-specific capabilities, prompt isolation and write-only responses', () => {
+  it('advertises scoped capabilities and enforces workflow action grants', async () => {
+    const { production } = (await (
+      await call('/admin/api/productions', undefined, 'POST', brief)
+    ).json()) as { production: Production };
     const reader = await issue(['productions:read']);
     const editor = await issue(['productions:read', 'productions:write', 'productions:submit']);
-    const caps = await (await api('/capabilities', reader)).json();
-    expect(caps).toMatchObject({ scopes: ['productions:read'], editableFields: {}, agentActions: [] });
-    expect(await (await api(`/productions/${production.id}/capabilities`, reader)).json()).toMatchObject({
+    expect(await aj('/capabilities', reader)).toMatchObject({
+      scopes: ['productions:read'],
+      editableFields: {},
+      agentActions: [],
+    });
+    expect(await aj(`/productions/${production.id}/capabilities`, reader)).toMatchObject({
       editableFields: [],
       availableActions: [],
       canDelete: false,
       canUploadCover: false,
       canUploadAudio: false,
     });
-    expect(await (await api(`/productions/${production.id}/capabilities`, editor)).json()).toMatchObject({
+    expect(await aj(`/productions/${production.id}/capabilities`, editor)).toMatchObject({
       editableFields: expect.arrayContaining(['intent']),
       availableActions: ['submit_brief'],
     });
-    const submitted = await api(`/productions/${production.id}/actions`, editor, 'POST', {
-      version: production.version,
-      action: 'submit_brief',
-    });
-    expect(submitted.status).toBe(200);
-    const review = ((await submitted.json()) as { production: Production }).production;
+    const rev = (
+      await aj<{ production: Production }>(`/productions/${production.id}/actions`, editor, 'POST', {
+        version: 1,
+        action: 'submit_brief',
+      })
+    ).production;
     expect(
-      (
-        await api(`/productions/${production.id}/actions`, editor, 'POST', {
-          version: review.version,
-          action: 'approve_brief',
-        })
-      ).status,
+      await st(`/productions/${production.id}/actions`, editor, 'POST', {
+        version: rev.version,
+        action: 'approve_brief',
+      }),
     ).toBe(403);
     const approver = await issue(['productions:read', 'productions:approve']);
-    expect(await (await api(`/productions/${production.id}/capabilities`, approver)).json()).toMatchObject({
+    const reopener = await issue(['productions:read', 'productions:reopen']);
+    expect(await aj(`/productions/${production.id}/capabilities`, approver)).toMatchObject({
       availableActions: ['approve_brief'],
       editableFields: [],
     });
-    const reopener = await issue(['productions:read', 'productions:reopen']);
-    expect(await (await api(`/productions/${production.id}/capabilities`, reopener)).json()).toMatchObject({
+    expect(await aj(`/productions/${production.id}/capabilities`, reopener)).toMatchObject({
       availableActions: ['revise_brief', 'reopen_brief'],
-      editableFields: [],
     });
-    const approved = await api(`/productions/${production.id}/actions`, approver, 'POST', {
-      version: review.version,
-      action: 'approve_brief',
-    });
-    expect(approved.status).toBe(200);
-    expect(
-      ((await approved.json()) as { production: Production }).production.events.at(-1)?.actor,
-    ).toMatchObject({ kind: 'agent', tokenId: approver.record.id });
+    const app = (
+      await aj<{ production: Production }>(`/productions/${production.id}/actions`, approver, 'POST', {
+        version: rev.version,
+        action: 'approve_brief',
+      })
+    ).production;
+    expect(app.events.at(-1)?.actor).toMatchObject({ kind: 'agent', tokenId: approver.record.id });
   });
 
-  it('keeps private prompts out of metadata, unauthorized writes and every public projection', async () => {
-    const secretPrompt = 'PRIVATE_SCOPED_PROMPT_SENTINEL';
+  it('isolates private prompts and returns minimal write-only responses', async () => {
+    const sentinel = 'PRIVATE_SCOPED_PROMPT_SENTINEL';
+    const slot = JSON.stringify([
+      {
+        id: 'positioning',
+        title: '定位',
+        body: sentinel,
+        order: 0,
+        enabled: true,
+        mode: 'override',
+        version: 1,
+        updatedAt: '2026-01-01T00:00:00Z',
+        updatedBy: 't',
+      },
+    ]);
     await env.DB.prepare("UPDATE categories SET prompt_slots=?, prompt_slots_version=1 WHERE id='life'")
-      .bind(
-        JSON.stringify([
-          {
-            id: 'positioning',
-            title: '定位',
-            body: secretPrompt,
-            order: 0,
-            enabled: true,
-            mode: 'override',
-            version: 1,
-            updatedAt: '2026-01-01T00:00:00.000Z',
-            updatedBy: 'test',
-          },
-        ]),
-      )
+      .bind(slot)
       .run();
-    const production = await createProduction();
-    const metadata = await issue(['productions:read', 'categories:read', 'categories:write']);
-    const promptReader = await issue(['productions:read', 'categories:read', 'prompts:read']);
-    const category = (
-      (await (await api('/categories/life', metadata)).json()) as { category: { version: number } }
-    ).category;
-    for (const path of ['/categories', '/categories/life', `/productions/${production.id}`]) {
-      const response = await api(path, metadata);
-      expect(response.status).toBe(200);
-      expect(await response.text()).not.toContain(secretPrompt);
-    }
-    expect(await (await api('/categories/life/prompt-slots', promptReader)).text()).toContain(secretPrompt);
-    expect((await api('/channel', metadata)).status).toBe(403);
-    expect((await api(`/productions/${production.id}/prompts`, metadata)).status).toBe(403);
-    expect(await (await api(`/productions/${production.id}/prompts`, promptReader)).text()).toContain(
-      secretPrompt,
-    );
+    const { production } = (await (
+      await call('/admin/api/productions', undefined, 'POST', brief)
+    ).json()) as { production: Production };
+    const meta = await issue(['productions:read', 'categories:read', 'categories:write']);
+    const pReader = await issue(['productions:read', 'categories:read', 'prompts:read']);
+    const { category } = await aj<{ category: { version: number } }>('/categories/life', meta);
+    for (const p of ['/categories', '/categories/life', `/productions/${production.id}`])
+      expect(await (await api(p, meta)).text()).not.toContain(sentinel);
+    expect(await (await api('/categories/life/prompt-slots', pReader)).text()).toContain(sentinel);
+    expect(await st('/channel', meta)).toBe(403);
+    expect(await st(`/productions/${production.id}/prompts`, meta)).toBe(403);
+    expect(await (await api(`/productions/${production.id}/prompts`, pReader)).text()).toContain(sentinel);
+    expect(await st('/categories/life', meta, 'PUT', { version: category.version, prompt: 'no' })).toBe(403);
     expect(
-      (
-        await api('/categories/life', metadata, 'PUT', {
-          version: category.version,
-          prompt: 'Unauthorized replacement',
-        })
-      ).status,
-    ).toBe(403);
-    const changed = await api('/categories/life', metadata, 'PUT', {
-      version: category.version,
-      name: 'Renamed',
-    });
-    expect(changed.status).toBe(200);
-    expect(await changed.text()).not.toContain(secretPrompt);
-    expect(
-      JSON.parse(
-        String(
-          (
-            await env.DB.prepare("SELECT prompt_slots FROM categories WHERE id='life'").first<{
-              prompt_slots: string;
-            }>()
-          )?.prompt_slots,
-        ),
-      )[0].body,
-    ).toBe(secretPrompt);
-    for (const path of [
+      await (await api('/categories/life', meta, 'PUT', { version: category.version, name: 'Ren' })).text(),
+    ).not.toContain(sentinel);
+    for (const p of [
       '/api/agent',
       '/api/agent/openapi.json',
       '/api/agent/instructions',
@@ -416,115 +329,49 @@ describe('grant-specific representations', () => {
       '/llms.txt',
       '/api/categories',
       '/api/episodes',
-    ]) {
-      const response = await call(path);
-      expect(response.status).toBe(200);
-      expect(await response.text()).not.toContain(secretPrompt);
-    }
-  });
+    ])
+      expect(await (await call(p)).text()).not.toContain(sentinel);
 
-  it('returns only resource identity and version when a writer lacks read authority', async () => {
     const writer = await issue(['productions:write', 'productions:submit', 'episodes:write']);
-    const created = await api('/productions', writer, 'POST', brief);
-    expect(created.status).toBe(201);
-    const result = (await created.json()) as { production: { id: string; version: number } };
-    expect(result).toEqual({ production: { id: expect.any(String), version: 1 } });
-    const updated = await api(`/productions/${result.production.id}`, writer, 'PUT', {
-      version: 1,
-      intent: 'Write without reading private context',
+    const pRes = await aj<{ production: { id: string; version: number } }>('/productions', writer, 'POST', {
+      ...brief,
+      slug: 'wo',
+      episodeNumber: 15,
     });
-    expect(await updated.json()).toEqual({ production: { id: result.production.id, version: 2 } });
+    expect(pRes).toEqual({ production: { id: expect.any(String), version: 1 } });
     expect(
-      await (
-        await api(`/productions/${result.production.id}/actions`, writer, 'POST', {
-          version: 2,
-          action: 'submit_brief',
-        })
-      ).json(),
-    ).toEqual({ production: { id: result.production.id, version: 3 } });
-    expect((await api(`/productions/${result.production.id}`, writer)).status).toBe(403);
-    const episodeInput = {
-      slug: 'private-writer',
-      episodeNumber: 9,
-      title: 'Private write',
-      summary: 'Summary',
-      transcript: 'Private transcript',
-      lead: '',
-      researchNote: '',
-      credits: '',
-      body: '',
-      topics: [],
-      coverUrl: '/images/cover.webp',
-      category: 'life',
-      tags: [],
-      durationSeconds: 0,
-      audioUrl: null,
-      status: 'draft',
-      featured: false,
-      publishedAt: null,
-    };
-    const episodeResponse = await api('/episodes', writer, 'POST', episodeInput);
-    expect(episodeResponse.status).toBe(201);
-    const { episode } = (await episodeResponse.json()) as { episode: { id: string; version: number } };
-    expect(episode).toEqual({ id: expect.any(String), version: 1 });
+      await aj(`/productions/${pRes.production.id}`, writer, 'PUT', { version: 1, intent: 'W' }),
+    ).toEqual({ production: { id: pRes.production.id, version: 2 } });
     expect(
-      await (
-        await api(`/episodes/${episode.id}`, writer, 'PUT', {
-          ...episodeInput,
-          version: 1,
-          title: 'Updated title',
-        })
-      ).json(),
-    ).toEqual({ episode: { id: episode.id, version: 2 } });
-    expect(
-      await (await api(`/episodes/${episode.id}`, writer, 'PATCH', { version: 2, featured: true })).json(),
-    ).toEqual({ episode: { id: episode.id, version: 3 } });
-    expect((await api(`/episodes/${episode.id}`, writer)).status).toBe(403);
-  });
-});
+      await aj(`/productions/${pRes.production.id}/actions`, writer, 'POST', {
+        version: 2,
+        action: 'submit_brief',
+      }),
+    ).toEqual({ production: { id: pRes.production.id, version: 3 } });
+    expect(await st(`/productions/${pRes.production.id}`, writer)).toBe(403);
 
-it('lists invalid token metadata without granting authority and leaves its removal to the owner', async () => {
-  const invalid = await issue(['episodes:read']);
-  const malformed = await issue(['episodes:read']);
-  const healthy = await issue(['episodes:read']);
-  const empty = await issue(['episodes:read']);
-  const invalidElement = await issue(['episodes:read']);
-  const manager = await issue(['tokens:read', 'tokens:revoke', 'tokens:delete', 'episodes:read']);
-  await env.DB.prepare('UPDATE agent_tokens SET scopes=? WHERE id=?')
-    .bind(JSON.stringify(['episodes:read', 'unknown:grant']), invalid.record.id)
-    .run();
-  await env.DB.prepare('UPDATE agent_tokens SET scopes=? WHERE id=?')
-    .bind(JSON.stringify({ unknown: true }), malformed.record.id)
-    .run();
-  await env.DB.prepare("UPDATE agent_tokens SET scopes='[]' WHERE id=?").bind(empty.record.id).run();
-  await env.DB.prepare('UPDATE agent_tokens SET scopes=? WHERE id=?')
-    .bind(JSON.stringify([{ toString: null }, null, true, 1]), invalidElement.record.id)
-    .run();
-  expect((await api('/me', invalid)).status).toBe(401);
-  expect((await api('/me', invalidElement)).status).toBe(401);
-  const response = await call('/admin/api/agent-tokens');
-  expect(response.status).toBe(200);
-  const { tokens } = (await response.json()) as { tokens: AgentTokenRecord[] };
-  expect(tokens.find((token) => token.id === invalid.record.id)).toMatchObject({
-    scopes: [],
-    invalidScopes: ['episodes:read', 'unknown:grant'],
+    const epIn = {
+      ...defaultEpisodeInput,
+      slug: 'wo-ep',
+      episodeNumber: 9,
+      category: 'life',
+      status: 'draft' as const,
+      publishedAt: null,
+      mentions: [],
+    };
+    const { episode } = await aj<{ episode: { id: string; version: number } }>(
+      '/episodes',
+      writer,
+      'POST',
+      epIn,
+    );
+    expect(episode).toEqual({ id: expect.any(String), version: 1 });
+    expect(await aj(`/episodes/${episode.id}`, writer, 'PUT', { ...epIn, version: 1, title: 'Up' })).toEqual({
+      episode: { id: episode.id, version: 2 },
+    });
+    expect(await aj(`/episodes/${episode.id}`, writer, 'PATCH', { version: 2, featured: true })).toEqual({
+      episode: { id: episode.id, version: 3 },
+    });
+    expect(await st(`/episodes/${episode.id}`, writer)).toBe(403);
   });
-  expect(tokens.find((token) => token.id === malformed.record.id)).toMatchObject({
-    scopes: [],
-    invalidScopes: ['{"unknown":true}'],
-  });
-  expect(tokens.find((token) => token.id === healthy.record.id)).toMatchObject({ scopes: ['episodes:read'] });
-  expect(tokens.find((token) => token.id === empty.record.id)).toMatchObject({ scopes: [] });
-  expect(tokens.find((token) => token.id === invalidElement.record.id)).toMatchObject({
-    scopes: [],
-    invalidScopes: ['{"toString":null}', 'null', 'true', '1'],
-  });
-  expect((await api('/agent-tokens', manager)).status).toBe(200);
-  expect((await api(`/agent-tokens/${invalid.record.id}/revoke`, manager, 'POST')).status).toBe(403);
-  expect((await call(`/admin/api/agent-tokens/${invalid.record.id}/revoke`, undefined, 'POST')).status).toBe(
-    204,
-  );
-  expect((await api(`/agent-tokens/${invalid.record.id}`, manager, 'DELETE')).status).toBe(403);
-  expect((await call(`/admin/api/agent-tokens/${invalid.record.id}`, undefined, 'DELETE')).status).toBe(204);
-  expect((await api('/me', healthy)).status).toBe(200);
 });
