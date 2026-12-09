@@ -98,8 +98,8 @@ describe('SEO schemas and podcast metadata', () => {
       expect(siteSeoSchema.safeParse({ podcastOwnerEmail: bad }).success).toBe(false);
     }
     const contract = agentOpenApi(origin);
-    expect(contract.paths['/seo'].get['x-required-scopes']).toEqual(['prompts:read']);
-    expect(contract.paths['/seo'].put['x-required-scopes']).toEqual(['prompts:write']);
+    expect(contract.paths['/seo'].get?.['x-required-scopes']).toEqual(['prompts:read']);
+    expect(contract.paths['/seo'].put?.['x-required-scopes']).toEqual(['prompts:write']);
     expect(contract.components.schemas.SiteSeo.properties).toHaveProperty('podcastCoverUrl');
   });
 });

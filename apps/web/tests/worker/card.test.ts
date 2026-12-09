@@ -4,7 +4,7 @@ import { type Episode, projectPublicEpisode } from '../../src/shared/episode';
 import { getAppearance } from '../../worker/appearance';
 import { buildEpisodeCard, parseEpisodePageUrl, routeEpisodeCard } from '../../worker/card';
 import { getCategory } from '../../worker/categories';
-import { findPublishedEpisodeByCategorySlug, resolveCategoryAlias } from '../../worker/episode-public';
+import { resolveCategoryAlias } from '../../worker/episode-public';
 import { getEpisode } from '../../worker/episodes';
 import { enclosureForEpisode } from '../../worker/feed';
 import { HttpError } from '../../worker/http';
@@ -12,10 +12,7 @@ import { HttpError } from '../../worker/http';
 vi.mock('../../worker/episodes', () => ({ getEpisode: vi.fn() }));
 vi.mock('../../worker/appearance', () => ({ getAppearance: vi.fn() }));
 vi.mock('../../worker/categories', () => ({ getCategory: vi.fn() }));
-vi.mock('../../worker/episode-public', () => ({
-  findPublishedEpisodeByCategorySlug: vi.fn(),
-  resolveCategoryAlias: vi.fn(),
-}));
+vi.mock('../../worker/episode-public', () => ({ resolveCategoryAlias: vi.fn() }));
 vi.mock('../../worker/feed', async (importOriginal) => {
   const actual = await importOriginal<typeof import('../../worker/feed')>();
   return { ...actual, enclosureForEpisode: vi.fn() };
@@ -61,7 +58,6 @@ function env(bucket?: R2Bucket) {
 beforeEach(() => {
   vi.resetAllMocks();
   vi.mocked(resolveCategoryAlias).mockImplementation(async (_db, id) => id);
-  vi.mocked(findPublishedEpisodeByCategorySlug).mockResolvedValue(true);
   vi.mocked(getAppearance).mockResolvedValue({
     theme: 'interval',
     version: 1,
@@ -155,9 +151,6 @@ describe('buildEpisodeCard', () => {
   });
 
   it('returns null for missing published episodes', async () => {
-    vi.mocked(findPublishedEpisodeByCategorySlug).mockResolvedValue(false);
-    expect(await buildEpisodeCard(env({} as R2Bucket), origin, 'manager-notes', 'missing')).toBeNull();
-    vi.mocked(findPublishedEpisodeByCategorySlug).mockResolvedValue(true);
     vi.mocked(getEpisode).mockRejectedValue(new HttpError(404, '这期节目不存在'));
     expect(await buildEpisodeCard(env({} as R2Bucket), origin, 'manager-notes', 'missing')).toBeNull();
   });
@@ -199,7 +192,7 @@ describe('routeEpisodeCard', () => {
     expect(bad.status).toBe(400);
     expect(await bad.json()).toEqual({ error: '节目页面链接无效' });
 
-    vi.mocked(findPublishedEpisodeByCategorySlug).mockResolvedValue(false);
+    vi.mocked(getEpisode).mockRejectedValue(new HttpError(404, '这期节目不存在'));
     const missing = await routeEpisodeCard(
       new Request('https://his.fm/api/card?url=https://his.fm/episodes/manager-notes/missing'),
       env(),

@@ -33,7 +33,7 @@ describe('production approvals and revision state machine', () => {
     const contract = agentOpenApi('https://his.fm');
     for (const name of ['CreateProduction', 'UpdateProduction', 'Production'] as const)
       expect(contract.components.schemas[name].properties).toHaveProperty('seo');
-    expect(contract.paths['/productions/{id}'].put['x-required-scopes']).toEqual(['productions:write']);
+    expect(contract.paths['/productions/{id}'].put?.['x-required-scopes']).toEqual(['productions:write']);
   });
   it('advances only through the required reviews', () => {
     let production = fixture();

@@ -21,27 +21,15 @@ import { mediaUrl } from './production-store';
 
 export const STORAGE_RETENTION_MS = 24 * 60 * 60 * 1000;
 export const STORAGE_GC_GRACE_MS = 7 * 24 * 60 * 60 * 1000;
-const maxScheduledDeletesPerRun = 50;
-const gcDeleteChunkSize = 10;
-const gcSqlBatchSize = 50;
-const immutableUploadCacheControl = 'public, max-age=31536000, immutable';
-const voicePreviewReferenceCacheControl = 'public, max-age=300, must-revalidate';
-
-const protectedBrandAssetKeys = new Set<string>(['images/episode-01.webp']);
-for (const theme of Object.values(brandAssets)) {
-  for (const value of Object.values(theme)) {
-    if (typeof value !== 'string') continue;
-    for (const key of collectReferenceKeys(value)) protectedBrandAssetKeys.add(key);
-  }
-}
-
+const protectedBrandAssetKeys = new Set<string>([
+  'images/episode-01.webp',
+  ...Object.values(brandAssets).flatMap((t) =>
+    Object.values(t).flatMap((v) => (typeof v === 'string' ? collectReferenceKeys(v) : [])),
+  ),
+]);
 const protectedVoicePreviewKeys = new Set<string>(voicePreviewEntries.map((entry) => entry.objectKey));
 
-type References = {
-  keys: Map<string, Set<string>>;
-  artPrefixes: string[];
-  gcQueue: Map<string, string>;
-};
+type References = { keys: Map<string, Set<string>>; artPrefixes: string[]; gcQueue: Map<string, string> };
 
 export type StorageGcSummary = {
   scanned: number;
@@ -70,98 +58,77 @@ function collect(value: unknown, label: string, keys: References['keys'], proper
 }
 
 async function runBatched(db: D1Database, statements: D1PreparedStatement[]) {
-  for (let start = 0; start < statements.length; start += gcSqlBatchSize) {
-    await db.batch(statements.slice(start, start + gcSqlBatchSize));
-  }
+  for (let start = 0; start < statements.length; start += 50)
+    await db.batch(statements.slice(start, start + 50));
 }
 
 async function references(db: D1Database): Promise<References> {
+  const rows = await db.batch<Record<string, unknown>>([
+    db.prepare('SELECT data FROM productions'),
+    db.prepare(
+      'SELECT title, cover_url, audio_url, transcript, summary, seo, lead, research_note, credits, body FROM episodes',
+    ),
+    db.prepare('SELECT data FROM media_provenance'),
+    db.prepare('SELECT prompt_slots FROM channel_profile'),
+    db.prepare('SELECT name, data FROM bumpers'),
+    db.prepare('SELECT name, prompt_slots, seo FROM categories'),
+    db.prepare('SELECT data FROM site_seo WHERE id = 1'),
+    db.prepare('SELECT episode_id, title, detail, source_urls FROM episode_topics'),
+    db.prepare('SELECT episode_id, name, description, url FROM episode_mentions'),
+    db.prepare('SELECT key, first_unreferenced_at FROM storage_gc_queue'),
+  ]);
+  if (rows.some((result) => !result.success)) throw new HttpError(503, '资源引用暂时无法读取，请重试');
   const [productions, episodes, provenance, channel, bumpers, categories, siteSeo, topics, mentions, gcRows] =
-    await db.batch<Record<string, unknown>>([
-      db.prepare('SELECT data FROM productions'),
-      db.prepare(
-        `SELECT title, cover_url, audio_url, transcript, summary, seo, lead, research_note,
-      credits, body FROM episodes`,
-      ),
-      db.prepare('SELECT data FROM media_provenance'),
-      db.prepare('SELECT prompt_slots FROM channel_profile'),
-      db.prepare('SELECT name, data FROM bumpers'),
-      db.prepare('SELECT name, prompt_slots, seo FROM categories'),
-      db.prepare('SELECT data FROM site_seo WHERE id = 1'),
-      db.prepare('SELECT episode_id, title, detail, source_urls FROM episode_topics'),
-      db.prepare('SELECT episode_id, name, description, url FROM episode_mentions'),
-      db.prepare('SELECT key, first_unreferenced_at FROM storage_gc_queue'),
-    ]);
-  if (
-    [productions, episodes, provenance, channel, bumpers, categories, siteSeo, topics, mentions, gcRows].some(
-      (result) => !result.success,
-    )
-  )
-    throw new HttpError(503, '资源引用暂时无法读取，请重试');
-  const gcQueue = new Map<string, string>();
-  for (const row of gcRows.results) {
-    gcQueue.set(String(row.key), String(row.first_unreferenced_at));
+    rows;
+  const gcQueue = new Map(gcRows.results.map((r) => [String(r.key), String(r.first_unreferenced_at)]));
+  const keys = new Map<string, Set<string>>();
+  for (const r of productions.results) {
+    const data = JSON.parse(String(r.data));
+    collect(data, `制作：${data.title}`, keys);
   }
-  const refs: References = { keys: new Map(), artPrefixes: await currentArtPrefixes(db), gcQueue };
-  for (const row of productions.results) {
-    const data = JSON.parse(String(row.data));
-    collect(data, `制作：${data.title}`, refs.keys);
+  for (const { seo, ...r } of episodes.results) {
+    collect(r, `节目：${r.title}`, keys);
+    collect(JSON.parse(String(seo)), `节目 SEO：${r.title}`, keys);
   }
-  for (const { seo, ...row } of episodes.results) {
-    collect(row, `节目：${row.title}`, refs.keys);
-    collect(JSON.parse(String(seo)), `节目 SEO：${row.title}`, refs.keys);
+  for (const r of provenance.results) collect(JSON.parse(String(r.data)), '历史音频素材', keys);
+  for (const r of bumpers.results) collect(JSON.parse(String(r.data)), `贴片：${r.name}`, keys);
+  for (const r of channel.results) collect(JSON.parse(String(r.prompt_slots)), '频道定位', keys);
+  for (const r of categories.results) {
+    collect(JSON.parse(String(r.prompt_slots)), `栏目：${r.name}`, keys);
+    collect(JSON.parse(String(r.seo)), `栏目 SEO：${r.name}`, keys);
   }
-  for (const row of provenance.results) collect(JSON.parse(String(row.data)), '历史音频素材', refs.keys);
-  for (const row of bumpers.results) collect(JSON.parse(String(row.data)), `贴片：${row.name}`, refs.keys);
-  for (const row of channel.results) collect(JSON.parse(String(row.prompt_slots)), '频道定位', refs.keys);
-  for (const row of categories.results) {
-    collect(JSON.parse(String(row.prompt_slots)), `栏目：${row.name}`, refs.keys);
-    collect(JSON.parse(String(row.seo)), `栏目 SEO：${row.name}`, refs.keys);
-  }
-  for (const row of siteSeo.results) collect(JSON.parse(String(row.data)), '站点 SEO', refs.keys);
-  for (const row of topics.results)
+  for (const r of siteSeo.results) collect(JSON.parse(String(r.data)), '站点 SEO', keys);
+  for (const r of topics.results)
     collect(
-      { title: row.title, detail: row.detail, source_urls: JSON.parse(String(row.source_urls)) },
-      `听点：${row.title}`,
-      refs.keys,
+      { title: r.title, detail: r.detail, source_urls: JSON.parse(String(r.source_urls)) },
+      `听点：${r.title}`,
+      keys,
     );
-  for (const row of mentions.results)
-    collect({ name: row.name, description: row.description, url: row.url }, `来源：${row.name}`, refs.keys);
-  return refs;
-}
-
-function isStagingUploadKey(key: string) {
-  return key.startsWith('uploads/');
+  for (const r of mentions.results)
+    collect({ name: r.name, description: r.description, url: r.url }, `来源：${r.name}`, keys);
+  return { keys, artPrefixes: await currentArtPrefixes(db), gcQueue };
 }
 
 function purgeTimestamp(object: R2Object, gcQueue: Map<string, string>): string | null {
-  if (isStagingUploadKey(object.key)) {
+  if (object.key.startsWith('uploads/'))
     return new Date(object.uploaded.getTime() + STORAGE_RETENTION_MS).toISOString();
-  }
   const queuedAt = gcQueue.get(object.key);
   return queuedAt ? new Date(Date.parse(queuedAt) + STORAGE_GC_GRACE_MS).toISOString() : null;
 }
 
 function describe(object: R2Object, refs: References, nowMs = Date.now()): StorageObject {
-  let state: StorageObject['state'] = 'unused';
-  let reasons = ['未检测到站内引用'];
   const labels = refs.keys.get(object.key);
-  if (labels) {
-    state = 'referenced';
-    reasons = [...labels];
-  } else if (refs.artPrefixes.some((prefix) => object.key.startsWith(prefix))) {
-    state = 'referenced';
-    reasons = ['当前节目合成图片'];
-  } else if (protectedVoicePreviewKeys.has(object.key)) {
-    state = 'protected';
-    reasons = ['音色预览参考样片'];
-  } else if (protectedBrandAssetKeys.has(object.key)) {
-    state = 'protected';
-    reasons = ['品牌与主题运行期资源'];
-  } else if (nowMs - object.uploaded.getTime() < STORAGE_RETENTION_MS) {
-    state = 'recent';
-    reasons = ['上传未满 24 小时'];
-  }
+  const [state, reasons]: [StorageObject['state'], string[]] = labels
+    ? ['referenced', [...labels]]
+    : refs.artPrefixes.some((prefix) => object.key.startsWith(prefix))
+      ? ['referenced', ['当前节目合成图片']]
+      : protectedVoicePreviewKeys.has(object.key)
+        ? ['protected', ['音色预览参考样片']]
+        : protectedBrandAssetKeys.has(object.key)
+          ? ['protected', ['品牌与主题运行期资源']]
+          : nowMs - object.uploaded.getTime() < STORAGE_RETENTION_MS
+            ? ['recent', ['上传未满 24 小时']]
+            : ['unused', ['未检测到站内引用']];
   const contentType = object.httpMetadata?.contentType ?? 'application/octet-stream';
   return {
     key: object.key,
@@ -181,9 +148,7 @@ export async function runStorageGc(
   options: { nowMs?: number; maxDeletes?: number } = {},
 ): Promise<StorageGcSummary> {
   const nowMs = options.nowMs ?? Date.now();
-  const maxDeletes = options.maxDeletes ?? maxScheduledDeletesPerRun;
   const nowIso = new Date(nowMs).toISOString();
-
   const objects: R2Object[] = [];
   let cursor: string | undefined;
   do {
@@ -196,60 +161,52 @@ export async function runStorageGc(
   const seenKeys = new Set<string>();
   const toEnqueue: string[] = [];
   const toDequeue: string[] = [];
-  const due: { key: string; version: string; size: number }[] = [];
+  const due: { key: string; version: string }[] = [];
 
   for (const object of objects) {
     seenKeys.add(object.key);
     const info = describe(object, refs, nowMs);
     if (info.state !== 'unused') {
       if (refs.gcQueue.has(object.key)) toDequeue.push(object.key);
-      continue;
-    }
-    if (isStagingUploadKey(object.key)) {
-      due.push({ key: object.key, version: object.version, size: object.size });
-      continue;
-    }
-    const queuedAt = refs.gcQueue.get(object.key);
-    if (!queuedAt) {
-      toEnqueue.push(object.key);
-    } else if (Date.parse(queuedAt) + STORAGE_GC_GRACE_MS <= nowMs) {
-      due.push({ key: object.key, version: object.version, size: object.size });
+    } else if (object.key.startsWith('uploads/')) {
+      due.push({ key: object.key, version: object.version });
+    } else {
+      const queuedAt = refs.gcQueue.get(object.key);
+      if (!queuedAt) toEnqueue.push(object.key);
+      else if (Date.parse(queuedAt) + STORAGE_GC_GRACE_MS <= nowMs)
+        due.push({ key: object.key, version: object.version });
     }
   }
-  for (const queuedKey of refs.gcQueue.keys()) {
-    if (!seenKeys.has(queuedKey)) toDequeue.push(queuedKey);
-  }
+  for (const key of refs.gcQueue.keys()) if (!seenKeys.has(key)) toDequeue.push(key);
 
-  const syncStatements: D1PreparedStatement[] = [
+  await runBatched(env.DB, [
     ...toEnqueue.map((key) =>
       env.DB.prepare(
         'INSERT OR IGNORE INTO storage_gc_queue (key, first_unreferenced_at) VALUES (?, ?)',
       ).bind(key, nowIso),
     ),
     ...toDequeue.map((key) => env.DB.prepare('DELETE FROM storage_gc_queue WHERE key = ?').bind(key)),
-  ];
-  await runBatched(env.DB, syncStatements);
+  ]);
 
   let deleted = 0;
   let deletedBytes = 0;
   let skipped = 0;
   let failed = 0;
   const deletedKeys: string[] = [];
-  const candidates = due.slice(0, maxDeletes);
+  const candidates = due.slice(0, options.maxDeletes ?? 50);
 
-  for (let start = 0; start < candidates.length; start += gcDeleteChunkSize) {
-    const chunk = candidates.slice(start, start + gcDeleteChunkSize);
+  for (let start = 0; start < candidates.length; start += 10) {
     const freshRefs = await references(env.DB);
-    for (const item of chunk) {
+    for (const item of candidates.slice(start, start + 10)) {
       try {
         const object = await env.MEDIA.head(item.key);
         const current = object ? describe(object, freshRefs, nowMs) : null;
-        const stillDue =
-          current?.state === 'unused' &&
-          current.version === item.version &&
-          current.purgeAfter != null &&
-          Date.parse(current.purgeAfter) <= nowMs;
-        if (!stillDue) {
+        if (
+          current?.state !== 'unused' ||
+          current.version !== item.version ||
+          !current.purgeAfter ||
+          Date.parse(current.purgeAfter) > nowMs
+        ) {
           skipped++;
           continue;
         }
@@ -267,7 +224,6 @@ export async function runStorageGc(
     env.DB,
     deletedKeys.map((key) => env.DB.prepare('DELETE FROM storage_gc_queue WHERE key = ?').bind(key)),
   );
-
   const summary: StorageGcSummary = {
     scanned: objects.length,
     enqueued: toEnqueue.length,
@@ -282,9 +238,10 @@ export async function runStorageGc(
 }
 
 async function cleanup(env: Env, items: { key: string; version: string }[]) {
+  // Preflight ensures D1/reference read outages fail closed with 503 before per-item processing.
   await references(env.DB);
   const results: StorageCleanupResult['results'] = [];
-  for (const item of new Map(items.map((item) => [item.key, item])).values()) {
+  for (const item of new Map(items.map((i) => [i.key, i])).values()) {
     try {
       const refs = await references(env.DB);
       const object = await env.MEDIA.head(item.key);
@@ -375,7 +332,7 @@ async function upload(request: Request, env: Env) {
   const object = await env.MEDIA.put(key, bytes, {
     httpMetadata: {
       contentType: type.mime,
-      cacheControl: namedKey ? voicePreviewReferenceCacheControl : immutableUploadCacheControl,
+      cacheControl: namedKey ? 'public, max-age=300, must-revalidate' : 'public, max-age=31536000, immutable',
     },
     ...(namedKey ? {} : { onlyIf: { etagDoesNotMatch: '*' } }),
   });

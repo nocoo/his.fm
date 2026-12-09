@@ -351,7 +351,7 @@ describe('podcast feeds', () => {
   );
 
   it('points the category channel at its landing page', async () => {
-    catalogue(episode());
+    catalogue(episode({ category: 'learning' }));
     const xml = await buildCategoryRssFeed(db, origin, mediaBase, 'learning', 'Learning', media().bucket);
     expect(xml).toContain('<link>https://his.fm/episodes?category=learning</link>');
   });
@@ -381,7 +381,11 @@ describe('podcast feeds', () => {
   });
 
   it('keeps Chinese category identity outside the iTunes taxonomy and applies the same item filtering', async () => {
-    catalogue(episode(), episode({ id: 'no-audio', slug: 'no-audio', audioUrl: null }));
+    catalogue(
+      episode(),
+      episode({ id: 'other-cat', category: 'learning', slug: 'other-cat', title: 'Other Category' }),
+      episode({ id: 'no-audio', slug: 'no-audio', audioUrl: null }),
+    );
     const xml = await buildCategoryRssFeed(
       db,
       origin,
@@ -402,9 +406,7 @@ describe('podcast feeds', () => {
     expect(xml).toContain('<itunes:image href="https://his.fm/brand/podcast.jpg" />');
     expect(xml).toContain(`<itunes:image href="${origin}${await artUrl()}" />`);
     expect(xml).not.toContain('/episodes/no-audio/art.jpg');
-    expect(query.mock.calls.find(([sql]) => sql.includes('AND e.category = ?'))?.[1]?.[1]).toBe(
-      'manager-notes',
-    );
+    expect(xml).not.toContain('Other Category');
   });
 
   it('shares in-flight R2 lookups for the same trusted key', async () => {
@@ -485,14 +487,39 @@ describe('RSS identity and interoperability', () => {
   });
 
   it('orders the site feed by published_at DESC and category feeds by episode_number DESC', async () => {
-    await buildRssFeed(db, origin, mediaBase, media().bucket);
+    catalogue(
+      episode({
+        id: 'ep-newer',
+        slug: 'newer',
+        category: 'learning',
+        title: 'Newer Lower Number',
+        episodeNumber: 1,
+        publishedAt: '2026-04-20T08:00:00.000Z',
+      }),
+      episode({
+        id: 'ep-higher',
+        slug: 'higher',
+        category: 'learning',
+        title: 'Older Higher Number',
+        episodeNumber: 2,
+        publishedAt: '2026-04-10T08:00:00.000Z',
+      }),
+    );
+    const siteXml = await buildRssFeed(db, origin, mediaBase, media().bucket);
     const siteQuery = query.mock.calls.find(([sql]) => String(sql).includes('FROM episodes e'))?.[0] ?? '';
     expect(String(siteQuery)).toContain('ORDER BY e.published_at DESC, e.episode_number DESC');
-    query.mockClear();
-    await buildCategoryRssFeed(db, origin, mediaBase, 'learning', '每日手冲', media().bucket);
-    const categoryQuery =
-      query.mock.calls.find(([sql]) => String(sql).includes('AND e.category = ?'))?.[0] ?? '';
-    expect(String(categoryQuery)).toContain('ORDER BY e.episode_number DESC, e.published_at DESC');
+    expect(siteXml.indexOf('Newer Lower Number')).toBeLessThan(siteXml.indexOf('Older Higher Number'));
+    const categoryXml = await buildCategoryRssFeed(
+      db,
+      origin,
+      mediaBase,
+      'learning',
+      '每日手冲',
+      media().bucket,
+    );
+    expect(categoryXml.indexOf('Older Higher Number')).toBeLessThan(
+      categoryXml.indexOf('Newer Lower Number'),
+    );
   });
 
   it('fails closed when the feed query fails', async () => {

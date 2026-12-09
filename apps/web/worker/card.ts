@@ -6,13 +6,10 @@ import { episodeThumbnailKey, episodeThumbnailWidths } from '../src/shared/episo
 import { episodeCanonicalUrl } from '../src/shared/episode-url';
 import { getAppearance } from './appearance';
 import { getCategory } from './categories';
-import { findPublishedEpisodeByCategorySlug, resolveCategoryAlias } from './episode-public';
+import { resolveCategoryAlias } from './episode-public';
 import { getEpisode } from './episodes';
 import { absoluteMedia, enclosureForEpisode } from './feed';
 import { HttpError } from './http';
-
-const cardCacheControl = 'public, max-age=300, stale-while-revalidate=3600';
-const cardNotFoundCacheControl = 'public, max-age=60';
 
 const corsHeaders = {
   'Access-Control-Allow-Origin': '*',
@@ -23,12 +20,12 @@ const corsHeaders = {
 function squareCoverDimensions(coverUrl: string, origin: string, mediaBase: string) {
   if (episodeThumbnailKey(coverUrl, origin, mediaBase)) return { width: 1400, height: 1400 };
   try {
-    const path = new URL(coverUrl, origin).pathname;
-    if (/^\/images\/episode-\d+\.webp$/i.test(path)) return { width: 1400, height: 1400 };
+    return /^\/images\/episode-\d+\.webp$/i.test(new URL(coverUrl, origin).pathname)
+      ? { width: 1400, height: 1400 }
+      : null;
   } catch {
     return null;
   }
-  return null;
 }
 
 function thumbnailSizes(
@@ -39,9 +36,8 @@ function thumbnailSizes(
   if (
     !episodeThumbnailKey(episode.coverUrl, origin) ||
     /^https:\/\/f\.no\.mt\/images\/episode-0[1-3]\.webp$/.test(episode.coverUrl)
-  ) {
+  )
     return undefined;
-  }
   const path = `/media/episode-thumbnails/${encodeURIComponent(episode.id)}/${episode.version}/${theme}`;
   return episodeThumbnailWidths.map((width) => ({
     url: new URL(`${path}/${width}.webp`, origin).href,
@@ -58,13 +54,11 @@ export function parseEpisodePageUrl(raw: string | null, origin: string) {
     return null;
   }
   if (parsed.origin !== new URL(origin).origin) return null;
-  const pathname = parsed.pathname.replace(/\/+$/, '') || '/';
-  const match = /^\/episodes\/([^/]+)\/([^/]+)$/i.exec(pathname);
+  const match = /^\/episodes\/([^/]+)\/([^/]+)$/i.exec(parsed.pathname.replace(/\/+$/, '') || '/');
   if (!match) return null;
   const category = decodeURIComponent(match[1]);
   const slug = decodeURIComponent(match[2]);
-  if (!categoryIdSchema.safeParse(category).success) return null;
-  if (!/^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(slug)) return null;
+  if (!categoryIdSchema.safeParse(category).success || !/^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(slug)) return null;
   return { category, slug };
 }
 
@@ -75,8 +69,7 @@ function cardResponse(body: unknown, status: number, request: Request, cacheCont
     'Cache-Control': cacheControl,
     'X-Content-Type-Options': 'nosniff',
   });
-  if (request.method === 'HEAD') return new Response(null, { status, headers });
-  return new Response(JSON.stringify(body), { status, headers });
+  return new Response(request.method === 'HEAD' ? null : JSON.stringify(body), { status, headers });
 }
 
 export async function buildEpisodeCard(
@@ -87,7 +80,6 @@ export async function buildEpisodeCard(
 ): Promise<Record<string, unknown> | null> {
   const mediaBase = env.MEDIA_BASE_URL ?? 'https://f.no.mt';
   const resolvedCategory = await resolveCategoryAlias(env.DB, category);
-  if (!(await findPublishedEpisodeByCategorySlug(env.DB, category, slug))) return null;
   let episode: PublicEpisode;
   try {
     episode = (await getEpisode(env.DB, slug, true, undefined, {
@@ -98,18 +90,16 @@ export async function buildEpisodeCard(
     if (error instanceof HttpError && error.status === 404) return null;
     throw error;
   }
-  const [{ theme }, categoryRecord] = await Promise.all([
+  const [{ theme }, categoryRecord, enclosure] = await Promise.all([
     getAppearance(env.DB),
     getCategory(env.DB, resolvedCategory),
+    enclosureForEpisode(env.MEDIA, origin, mediaBase, episode, new Map()),
   ]);
-  const palette = themes[theme].palette;
-  const coverUrl = absoluteMedia(origin, mediaBase, episode.coverUrl);
+  const [paper, ink, accent] = themes[theme].palette;
   const dimensions = squareCoverDimensions(episode.coverUrl, origin, mediaBase);
   const sizes = thumbnailSizes(episode, theme, origin);
-  const cache = new Map<string, Promise<R2Object | null>>();
-  const enclosure = await enclosureForEpisode(env.MEDIA, origin, mediaBase, episode, cache);
-  const durationSeconds = Math.round(episode.durationSeconds);
-  const card: Record<string, unknown> = {
+  const duration = Math.round(episode.durationSeconds);
+  return {
     v: 1,
     status: 'published',
     page_url: episodeCanonicalUrl(origin, episode),
@@ -120,46 +110,26 @@ export async function buildEpisodeCard(
     episode_label: formatEpisodeLabel(categoryRecord.name, episode.episodeNumber),
     published_at: episode.publishedAt,
     cover: {
-      url: coverUrl,
+      url: absoluteMedia(origin, mediaBase, episode.coverUrl),
       ...(dimensions ?? {}),
       ...(sizes ? { sizes } : {}),
       frame_svg: new URL(themeCoverFrameSrc(theme), origin).href,
     },
-    theme: {
-      name: themes[theme].name,
-      accent: palette[2],
-      ink: palette[1],
-      paper: palette[0],
-    },
+    theme: { name: themes[theme].name, accent, ink, paper },
+    ...(Number.isSafeInteger(duration) && duration > 0 ? { duration } : {}),
+    ...(enclosure ? { audio: { url: enclosure.url, mime: enclosure.type, bytes: enclosure.length } } : {}),
   };
-  if (Number.isSafeInteger(durationSeconds) && durationSeconds > 0) {
-    card.duration = durationSeconds;
-  }
-  if (enclosure) {
-    card.audio = {
-      url: enclosure.url,
-      mime: enclosure.type,
-      bytes: enclosure.length,
-    };
-  }
-  return card;
 }
 
 export async function routeEpisodeCard(request: Request, env: Env): Promise<Response> {
-  const origin = new URL(request.url).origin;
-  if (request.method === 'OPTIONS') {
+  if (request.method === 'OPTIONS')
     return new Response(null, { status: 204, headers: new Headers(corsHeaders) });
-  }
-  if (request.method !== 'GET' && request.method !== 'HEAD') {
-    throw new HttpError(405, '不支持这个请求方式');
-  }
-  const lookup = parseEpisodePageUrl(new URL(request.url).searchParams.get('url'), origin);
-  if (!lookup) {
-    return cardResponse({ error: '节目页面链接无效' }, 400, request, 'no-store');
-  }
-  const card = await buildEpisodeCard(env, origin, lookup.category, lookup.slug);
-  if (!card) {
-    return cardResponse({ v: 1, status: 'not_found' }, 404, request, cardNotFoundCacheControl);
-  }
-  return cardResponse(card, 200, request, cardCacheControl);
+  if (request.method !== 'GET' && request.method !== 'HEAD') throw new HttpError(405, '不支持这个请求方式');
+  const url = new URL(request.url);
+  const lookup = parseEpisodePageUrl(url.searchParams.get('url'), url.origin);
+  if (!lookup) return cardResponse({ error: '节目页面链接无效' }, 400, request, 'no-store');
+  const card = await buildEpisodeCard(env, url.origin, lookup.category, lookup.slug);
+  return card
+    ? cardResponse(card, 200, request, 'public, max-age=300, stale-while-revalidate=3600')
+    : cardResponse({ v: 1, status: 'not_found' }, 404, request, 'public, max-age=60');
 }

@@ -84,38 +84,43 @@ export function updateStatement(
     );
 }
 
-export async function saveProduction(db: D1Database, production: Production, expectedVersion: number) {
+export async function saveProduction(
+  db: D1Database,
+  production: Production,
+  expectedVersion: number,
+  existing?: Production,
+) {
   await getCategory(db, production.category);
-  const current = await getProduction(db, production.id);
+  const current = existing ?? (await getProduction(db, production.id));
   const next = nextVersion(production, expectedVersion);
   const numberingChanged = current.category !== next.category || current.episodeNumber !== next.episodeNumber;
   const snapshotOwnsNumber =
     numberingChanged &&
     (await publishedSnapshotMatchesProduction(db, next.id, next.category, next.episodeNumber));
   const writeId = crypto.randomUUID();
-  const statements = [categoryFence(db, next.category), updateStatement(db, next, expectedVersion, writeId)];
-  if (numberingChanged && snapshotOwnsNumber) {
-    statements.push(productionClaimReleaseStatement(db, next.id, next.version, writeId));
-  } else if (numberingChanged) {
-    statements.push(
-      ...productionClaimReplaceStatements(
-        db,
-        next.id,
-        next.version,
-        writeId,
-        next.category,
-        next.episodeNumber,
-      ),
-    );
-  }
+  const statements = [
+    categoryFence(db, next.category),
+    updateStatement(db, next, expectedVersion, writeId),
+    ...(numberingChanged
+      ? snapshotOwnsNumber
+        ? [productionClaimReleaseStatement(db, next.id, next.version, writeId)]
+        : productionClaimReplaceStatements(
+            db,
+            next.id,
+            next.version,
+            writeId,
+            next.category,
+            next.episodeNumber,
+          )
+      : []),
+  ];
   try {
     const results = await db.batch(statements);
     if (results[1].meta.changes !== 1) throw new HttpError(409, '内容已更新，请刷新后重试');
   } catch (error) {
     if (error instanceof HttpError) throw error;
-    if (error instanceof Error && /UNIQUE constraint failed/.test(error.message)) {
+    if (error instanceof Error && /UNIQUE constraint failed/.test(error.message))
       throw new HttpError(409, '该栏目下已有相同期数');
-    }
     /* v8 ignore next */
     throw error;
   }
@@ -132,15 +137,18 @@ export async function updateProduction(
 ): Promise<Production> {
   for (let attempt = 0; attempt < 4; attempt++) {
     const current = await getProduction(db, id);
-    if (options.expectedVersion !== undefined && current.version !== options.expectedVersion) {
+    if (options.expectedVersion !== undefined && current.version !== options.expectedVersion)
       throw new HttpError(409, '内容已更新，请刷新后重试');
-    }
     const changed = update(current);
     if (changed.id !== current.id || changed.version !== current.version)
       throw new HttpError(409, '不可修改制作任务的身份或版本');
-    const next = appendEvent(changed, actor, action, options.feedback);
     try {
-      return await saveProduction(db, next, current.version);
+      return await saveProduction(
+        db,
+        appendEvent(changed, actor, action, options.feedback),
+        current.version,
+        current,
+      );
     } catch (error) {
       if (!(error instanceof HttpError) || error.status !== 409 || options.expectedVersion !== undefined)
         throw error;

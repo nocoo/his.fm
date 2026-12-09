@@ -14,11 +14,7 @@ export async function feedResponse(request: Request, env: Env): Promise<Response
   const categoryId = /^\/feeds\/([a-z0-9-]+)\.xml$/.exec(url.pathname)?.[1];
   if (categoryId) {
     const canonicalId = await resolveCategoryAlias(env.DB, categoryId);
-    if (canonicalId !== categoryId) {
-      const next = new URL(url);
-      next.pathname = `/feeds/${canonicalId}.xml`;
-      return redirect(`${next.pathname}${next.search}`);
-    }
+    if (canonicalId !== categoryId) return redirect(`/feeds/${canonicalId}.xml${url.search}`);
   }
   const category = categoryId ? await getCategory(env.DB, categoryId) : null;
   const body = category

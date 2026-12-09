@@ -832,7 +832,8 @@ describe('agent discovery and real bearer routing', () => {
       expect(summary).toContain(fragment);
     expect(summary).not.toContain('migration/dry-run');
     expect(summary).not.toContain('migration/apply');
-    const artworkDescription = agentOpenApi(origin).paths['/productions/{id}/assets/cover'].put.summary;
+    const artworkDescription =
+      agentOpenApi(origin).paths['/productions/{id}/assets/cover'].put?.summary ?? '';
     const diagnostic = artworkDescription.slice(
       artworkDescription.indexOf('Successful versioned artwork responses'),
     );

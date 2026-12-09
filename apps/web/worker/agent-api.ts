@@ -24,6 +24,27 @@ import { routeManagement } from './management';
 import { applyAction } from './production-model';
 import { getProduction } from './production-store';
 
+const discoveryPaths = new Set([
+  '/api/agent',
+  '/api/agent/openapi.json',
+  '/api/agent/instructions',
+  '/.well-known/api-catalog',
+  '/llms.txt',
+]);
+
+const errorCodes: Record<number, string> = {
+  400: 'invalid_request',
+  401: 'unauthorized',
+  403: 'forbidden',
+  404: 'not_found',
+  405: 'method_not_allowed',
+  409: 'conflict',
+  413: 'payload_too_large',
+  415: 'unsupported_media_type',
+  422: 'invalid_cover',
+  503: 'unavailable',
+};
+
 export function discoveryLinks(origin: string) {
   return `<${origin}/.well-known/api-catalog>; rel="api-catalog", <${origin}/api/agent/openapi.json>; rel="service-desc"; type="application/vnd.oai.openapi+json", <${origin}/api/agent/instructions>; rel="service-doc"; type="text/markdown"`;
 }
@@ -59,19 +80,10 @@ function manifest(origin: string) {
 export async function routeDiscovery(request: Request, env?: Env): Promise<Response | null> {
   const { origin, pathname } = new URL(request.url);
   const path = pathname.replace(/\/$/, '');
-  if (
-    ![
-      '/api/agent',
-      '/api/agent/openapi.json',
-      '/api/agent/instructions',
-      '/.well-known/api-catalog',
-      '/llms.txt',
-    ].includes(path)
-  )
-    return null;
+  if (!discoveryPaths.has(path)) return null;
   const headers = { Link: discoveryLinks(origin), Allow: 'GET, HEAD, OPTIONS' };
   if (request.method === 'OPTIONS') return new Response(null, { status: 204, headers });
-  if (!['GET', 'HEAD'].includes(request.method))
+  if (!['GET', 'HEAD'].includes(request.method)) {
     return json(
       {
         error: '此发现地址只支持读取',
@@ -81,9 +93,11 @@ export async function routeDiscovery(request: Request, env?: Env): Promise<Respo
       405,
       headers,
     );
+  }
   let response: Response;
-  if (path === '/api/agent') response = json(manifest(origin), 200, headers);
-  else if (path === '/api/agent/openapi.json') {
+  if (path === '/api/agent') {
+    response = json(manifest(origin), 200, headers);
+  } else if (path === '/api/agent/openapi.json') {
     response = json(agentOpenApi(origin), 200, headers);
     response.headers.set('Content-Type', 'application/vnd.oai.openapi+json;version=3.1; charset=utf-8');
   } else if (path === '/.well-known/api-catalog') {
@@ -109,19 +123,19 @@ export async function routeDiscovery(request: Request, env?: Env): Promise<Respo
     );
     response.headers.set('Content-Type', 'application/linkset+json');
   } else {
-    const text =
-      path === '/llms.txt'
-        ? env
-          ? await buildLlmsTxt(env.DB, origin)
-          : `# his.fm\n\n> Chinese solo podcast production studio.\n`
-        : instructions.replaceAll('https://his.fm', origin);
+    const isLlms = path === '/llms.txt';
+    const text = isLlms
+      ? env
+        ? await buildLlmsTxt(env.DB, origin)
+        : '# his.fm\n\n> Chinese solo podcast production studio.\n'
+      : instructions.replaceAll('https://his.fm', origin);
     response = new Response(text, {
       headers: {
         ...headers,
         'Content-Type': 'text/markdown; charset=utf-8',
-        'Cache-Control': path === '/llms.txt' ? PUBLIC_FEED_CACHE_CONTROL : 'no-store',
+        'Cache-Control': isLlms ? PUBLIC_FEED_CACHE_CONTROL : 'no-store',
         'X-Content-Type-Options': 'nosniff',
-        ...(path === '/llms.txt'
+        ...(isLlms
           ? { ETag: `"${createHash('sha256').update(__BUILD_REVISION__).update(text).digest('hex')}"` }
           : {}),
       },
@@ -144,6 +158,10 @@ export function productionCapabilities(production: Production, actor: Actor, ori
     }
   }
   const base = `${origin}/api/agent/productions/${encodeURIComponent(production.id)}`;
+  const canWriteMedia =
+    hasScope(actor, 'productions:write') &&
+    hasScope(actor, 'storage:write') &&
+    (canReopen || production.stage === 'production');
   return {
     id: production.id,
     version: production.version,
@@ -161,14 +179,9 @@ export function productionCapabilities(production: Production, actor: Actor, ori
       hasScope(actor, 'productions:delete') &&
       !production.publications.length &&
       !production.events.some((event) => event.action.includes('publication:')),
-    canUploadCover:
-      hasScope(actor, 'productions:write') &&
-      hasScope(actor, 'storage:write') &&
-      (canReopen || production.stage === 'production'),
+    canUploadCover: canWriteMedia,
     canUploadAudio:
-      hasScope(actor, 'productions:write') &&
-      hasScope(actor, 'storage:write') &&
-      (canReopen || production.stage === 'production') &&
+      canWriteMedia &&
       Boolean(production.approvals.brief && production.approvals.script && production.transcript.trim()),
     links: {
       self: `${base}/capabilities`,
@@ -181,6 +194,13 @@ export function productionCapabilities(production: Production, actor: Actor, ori
       review: `${origin}/admin/productions/${encodeURIComponent(production.id)}`,
     },
   };
+}
+
+function normalizeOpenApiPath(path: string) {
+  return path
+    .replace(/^\/(productions|episodes|categories|bumpers|agent-tokens)\/[^/]+/, '/$1/{id}')
+    .replace(/\/publications\/[^/]+$/, '/publications/{platform}')
+    .replace(/\/prompt-slots\/[^/]+$/, '/prompt-slots/{slotId}');
 }
 
 export async function routeAgent(request: Request, env: Env, ctx?: ExecutionContext): Promise<Response> {
@@ -232,29 +252,18 @@ export async function routeAgent(request: Request, env: Env, ctx?: ExecutionCont
     if (!(error instanceof HttpError)) throw error;
     if (error.status === 405) {
       const paths: Record<string, object> = agentOpenApi(url.origin).paths;
-      const operations = paths[path.replace(/^\/(productions|episodes)\/[^/]+/, '/$1/{id}')];
-      if (operations)
+      const operations = paths[path] ?? paths[normalizeOpenApiPath(path)];
+      if (operations) {
         headers.Allow = Object.keys(operations)
           .filter((key) => key !== 'parameters')
           .map((method) => method.toUpperCase())
           .join(', ');
+      }
     }
-    const codes: Record<number, string> = {
-      400: 'invalid_request',
-      401: 'unauthorized',
-      403: 'forbidden',
-      404: 'not_found',
-      405: 'method_not_allowed',
-      409: 'conflict',
-      413: 'payload_too_large',
-      415: 'unsupported_media_type',
-      422: 'invalid_cover',
-      503: 'unavailable',
-    };
     return json(
       {
         error: error.message,
-        code: codes[error.status] ?? 'request_failed',
+        code: errorCodes[error.status] ?? 'request_failed',
         documentation: `${url.origin}/api/agent/instructions`,
       },
       error.status,
