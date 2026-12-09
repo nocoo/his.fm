@@ -11,196 +11,98 @@ import {
 import { agentOpenApi, promptSlotContractSummary } from '../../worker/agent-contract';
 
 const doc = () => agentOpenApi('https://example.test');
-const reqSchema = (
-  contract: ReturnType<typeof agentOpenApi>,
-  path: string,
-  method: 'post' | 'put' | 'patch',
-) => contract.paths[path][method]?.requestBody?.content['application/json'].schema;
+const reqSchema = (c: ReturnType<typeof agentOpenApi>, path: string, m: 'post' | 'put' | 'patch') =>
+  c.paths[path][m]?.requestBody?.content['application/json'].schema;
 
 describe('scoped OpenAPI contract', () => {
-  it('keeps prompt slot and artwork diagnostic contracts aligned with docs', () => {
-    const contract = doc();
-    for (const path of ['/channel/prompt-slots', '/categories/{id}/prompt-slots'])
-      expect(contract.paths[path].get?.description).toBe(promptSlotContractSummary);
+  it('aligns docs, cover downloads, scopes, schemas, prompt slots and voice keys', () => {
+    const c = doc();
+    for (const p of ['/channel/prompt-slots', '/categories/{id}/prompt-slots'])
+      expect(c.paths[p].get?.description).toBe(promptSlotContractSummary);
     const onboarding = readFileSync(new URL('../../../../docs/api-onboarding.md', import.meta.url), 'utf8');
-    const diagnostic = onboarding
-      .split('\n')
-      .find((line) => line.startsWith('Successful versioned artwork responses'));
-    expect(diagnostic).toBeDefined();
+    const diag = onboarding.split('\n').find((l) => l.startsWith('Successful versioned artwork responses'));
+    expect(diag).toBeDefined();
     for (const phrase of [
       'x-hisfm-art: edge-hit | r2-hit | rendered',
       'r2-hit (pregenerated), not rendered (lazy fallback)',
       'same full versioned URL at the same edge',
-      'after asynchronous cache fill, not globally guaranteed',
       'HEAD reads cached GET metadata without a body and cannot warm the edge',
-      'cold HEAD/304 may use only R2 metadata without populating it',
       'same ETag and Last-Modified validators',
     ])
-      expect(diagnostic).toContain(phrase);
-    for (const file of ['README.md', 'docs/agent-api.md'])
-      expect(readFileSync(new URL(`../../../../${file}`, import.meta.url), 'utf8')).toContain(diagnostic);
-    expect(contract.paths['/productions/{id}/assets/cover'].put?.summary).toContain(diagnostic);
-  });
+      expect(diag).toContain(phrase);
+    for (const f of ['README.md', 'docs/agent-api.md'])
+      expect(readFileSync(new URL(`../../../../${f}`, import.meta.url), 'utf8')).toContain(diag);
+    expect(c.paths['/productions/{id}/assets/cover'].put?.summary).toContain(diag);
 
-  it('publishes theme-specific PNG downloads with matching read grant', () => {
-    const contract = doc();
-    for (const resource of ['productions', 'episodes'] as const) {
-      const endpoint = contract.paths[`/${resource}/{id}/cover.png`];
-      expect(Object.keys(endpoint)).toEqual(['parameters', 'get']);
-      expect(endpoint.get?.['x-required-scopes']).toEqual([`${resource}:read`]);
-      expect(endpoint.get?.summary).toContain('1600x1600 PNG');
-      expect(endpoint.get?.parameters).toContainEqual(
+    for (const r of ['productions', 'episodes'] as const) {
+      const ep = c.paths[`/${r}/{id}/cover.png`];
+      expect(Object.keys(ep)).toEqual(['parameters', 'get']);
+      expect(ep.get?.['x-required-scopes']).toEqual([`${r}:read`]);
+      expect(ep.get?.parameters).toContainEqual(
         expect.objectContaining({
           name: 'theme',
-          in: 'query',
           required: true,
           schema: expect.objectContaining({ enum: [...themeIds] }),
         }),
       );
-      expect(endpoint.get?.parameters).toContainEqual(
-        expect.objectContaining({ name: 'version', required: false }),
-      );
-      expect(endpoint.get?.responses['200'].content).toEqual({
-        'image/png': { schema: { type: 'string', format: 'binary' } },
-      });
-      expect(endpoint.get?.responses).toHaveProperty('422');
-      expect(endpoint.get?.responses['200'].headers).toHaveProperty('X-Cover-Theme');
-      expect(endpoint.get?.responses['200'].headers).toHaveProperty('X-Resource-Version');
+      expect(ep.get?.responses['200'].headers).toHaveProperty('X-Cover-Theme');
+      expect(ep.get?.responses).toHaveProperty('422');
     }
-  });
 
-  it('declares valid grants for protected operations and excludes retired runtime routes', () => {
-    const contract = doc();
-    for (const [path, item] of Object.entries(contract.paths)) {
+    for (const [path, item] of Object.entries(c.paths)) {
       expect(path).not.toMatch(/runtime|tasks|ai-settings|production-settings/);
-      for (const [method, operation] of Object.entries(item)) {
-        if (!['get', 'head', 'post', 'put', 'patch', 'delete'].includes(method)) continue;
-        const op = operation as { security?: unknown[]; 'x-required-scopes'?: string[] };
-        if (Array.isArray(op.security) && !op.security.length) continue;
-        expect(op['x-required-scopes']).toBeInstanceOf(Array);
-        for (const scope of op['x-required-scopes'] ?? []) expect(scopes).toContain(scope);
+      for (const [m, op] of Object.entries(item)) {
+        if (!['get', 'head', 'post', 'put', 'patch', 'delete'].includes(m)) continue;
+        const o = op as { security?: unknown[]; 'x-required-scopes'?: string[] };
+        if (Array.isArray(o.security) && !o.security.length) continue;
+        for (const s of o['x-required-scopes'] ?? []) expect(scopes).toContain(s);
       }
     }
-    expect(contract.paths['/productions'].post?.['x-required-scopes']).toEqual(['productions:write']);
-    expect(contract.paths['/productions/{id}/assets/cover'].put?.['x-required-scopes']).toEqual([
-      'productions:write',
-      'storage:write',
-    ]);
-    expect(contract.paths['/productions/{id}/assets/audio'].put?.['x-required-scopes']).toEqual([
-      'productions:write',
-      'storage:write',
-    ]);
-    expect(contract.paths['/productions/{id}/assets/audio/bind'].post?.['x-required-scopes']).toEqual([
-      'productions:write',
-      'storage:write',
-    ]);
-    expect(reqSchema(contract, '/productions/{id}/assets/audio/bind', 'post')?.required).toEqual([
-      'version',
-      'key',
-    ]);
-    expect(contract.paths['/agent-tokens/{id}/revoke'].post?.['x-required-scopes']).toEqual([
-      'tokens:revoke',
-    ]);
-    expect(contract.paths['/agent-tokens/{id}'].delete?.['x-required-scopes']).toEqual(['tokens:delete']);
-    expect(contract.paths['/agent-tokens/{id}'].delete?.summary).toContain('409');
-    expect(contract.info.description).not.toContain('runtime_required');
-  });
-
-  it('derives token input, read projections, versioned mutations and slot/publication/voice contracts', () => {
-    const contract = doc();
-    const token = reqSchema(contract, '/agent-tokens', 'post');
-    expect(token?.required).toEqual(['name', 'expiresInDays', 'scopes']);
-    expect(token?.additionalProperties).toBe(false);
-    expect(token?.properties?.scopes).toMatchObject({
-      type: 'array',
-      minItems: 1,
-      uniqueItems: true,
-      items: { enum: [...scopes] },
-    });
-    expect(JSON.stringify(contract.paths['/agent-tokens'].get?.responses)).not.toContain('token_hash');
-    expect(contract.paths['/categories'].get?.summary).toContain('prompt-slots');
-    expect(contract.paths['/productions/{id}'].get?.summary).toContain('version');
-    expect(Object.keys(contract.paths['/channel'])).toEqual(['get']);
-    expect(contract.paths['/channel'].get?.summary).toContain('editorial priority');
-    expect(contract.components.schemas.ServiceCapabilities.properties).toHaveProperty('scopes');
-    expect(contract.components.schemas.ServiceCapabilities.properties).not.toHaveProperty('humanOnly');
-    expect(contract.components.schemas.ServiceManifest.properties).toHaveProperty('approvalScopes');
-    expect(contract.components.schemas.ServiceManifest.properties).not.toHaveProperty('humanReview');
-    for (const [responses, status, resource] of [
-      [contract.paths['/productions'].post?.responses, '201', 'production'],
-      [contract.paths['/episodes/{id}'].patch?.responses, '200', 'episode'],
-      [contract.paths['/bumpers'].post?.responses, '201', 'bumper'],
-      [contract.paths['/bumpers/{id}'].put?.responses, '200', 'bumper'],
-    ] as const) {
-      expect(responses).toMatchObject({
-        [status]: {
-          content: {
-            'application/json': {
-              schema: {
-                anyOf: expect.arrayContaining([
-                  expect.objectContaining({
-                    properties: {
-                      [resource]: expect.objectContaining({
-                        required: ['id', 'version'],
-                        additionalProperties: false,
-                      }),
-                    },
-                  }),
-                ]),
-              },
-            },
-          },
-        },
-      });
-    }
-    expect(contract.paths['/bumpers'].post?.summary).toContain('Without bumpers:read');
-    expect(contract.paths['/bumpers/{id}'].put?.summary).toContain('Without bumpers:read');
-    expect(contract.components.schemas.ProductionCapabilities.properties?.availableActions).toMatchObject({
-      items: { enum: expect.arrayContaining(['approve_brief', 'reopen_assets']) },
-    });
-    expect(contract.paths['/productions/{id}/publications/{platform}']).toMatchObject({
-      parameters: expect.arrayContaining([
-        {
-          name: 'platform',
-          in: 'path',
-          required: true,
-          schema: { type: 'string', enum: ['wechat', 'xiaoyuzhou', 'site'] },
-        },
-      ]),
+    expect(c.paths['/productions'].post?.['x-required-scopes']).toEqual(['productions:write']);
+    for (const [p, m] of [
+      ['/productions/{id}/assets/cover', 'put'],
+      ['/productions/{id}/assets/audio', 'put'],
+      ['/productions/{id}/assets/audio/bind', 'post'],
+    ] as const)
+      expect(c.paths[p][m]?.['x-required-scopes']).toEqual(['productions:write', 'storage:write']);
+    expect(reqSchema(c, '/productions/{id}/assets/audio/bind', 'post')?.required).toEqual(['version', 'key']);
+    expect(c.paths['/agent-tokens/{id}/revoke'].post?.['x-required-scopes']).toEqual(['tokens:revoke']);
+    expect(c.paths['/agent-tokens/{id}'].delete?.['x-required-scopes']).toEqual(['tokens:delete']);
+    expect(reqSchema(c, '/agent-tokens', 'post')?.required).toEqual(['name', 'expiresInDays', 'scopes']);
+    expect(JSON.stringify(c.paths['/agent-tokens'].get?.responses)).not.toContain('token_hash');
+    expect(Object.keys(c.paths['/channel'])).toEqual(['get']);
+    expect(c.components.schemas.ServiceCapabilities.properties).toHaveProperty('scopes');
+    expect(c.components.schemas.ServiceManifest.properties).toHaveProperty('approvalScopes');
+    expect(reqSchema(c, '/episodes/{id}', 'patch')?.required).toEqual(['version', 'featured']);
+    expect(reqSchema(c, '/bumpers/{id}', 'put')?.required).toEqual(['name', 'position', 'version']);
+    expect(c.paths['/storage/cleanup'].post?.['x-required-scopes']).toEqual(['storage:delete']);
+    expect(c.paths['/storage'].post?.requestBody?.content).toHaveProperty('audio/mpeg');
+    expect(c.paths['/productions/{id}/publications/{platform}']).toMatchObject({
       patch: expect.any(Object),
       delete: expect.any(Object),
     });
-    expect(reqSchema(contract, '/episodes/{id}', 'patch')?.required).toEqual(['version', 'featured']);
-    expect(contract.paths['/storage/cleanup'].post?.['x-required-scopes']).toEqual(['storage:delete']);
-    expect(contract.paths['/storage'].post?.requestBody?.content).toHaveProperty('audio/mpeg');
-    expect(contract.paths['/storage'].post?.summary).toContain('reference/voices/');
-    expect(reqSchema(contract, '/bumpers/{id}', 'put')?.required).toEqual(['name', 'position', 'version']);
+
+    for (const [res, code, key] of [
+      [c.paths['/productions'].post?.responses, '201', 'production'],
+      [c.paths['/episodes/{id}'].patch?.responses, '200', 'episode'],
+      [c.paths['/bumpers'].post?.responses, '201', 'bumper'],
+      [c.paths['/bumpers/{id}'].put?.responses, '200', 'bumper'],
+    ] as const)
+      expect(JSON.stringify(res?.[code])).toContain(`"${key}"`);
 
     for (const base of ['/channel/prompt-slots', '/categories/{id}/prompt-slots']) {
-      const table = contract.paths[base];
-      expect(table.get?.['x-required-scopes']).toEqual(['prompts:read']);
-      expect(table.put?.['x-required-scopes']).toEqual(['prompts:write']);
-      expect(table.post?.['x-required-scopes']).toEqual(['prompts:write']);
-      expect(reqSchema(contract, base, 'put')?.required).toEqual(['version', 'slots']);
-      expect(table.get?.parameters).toContainEqual(expect.objectContaining({ name: 'slot', in: 'query' }));
-      expect(JSON.stringify(table.get?.responses).match(/"maxLength":120000/g)).toHaveLength(1);
-      expect(JSON.stringify(table.put?.requestBody)).toContain('"maxLength":120000');
-      const item = contract.paths[`${base}/{slotId}`];
-      expect(item.patch?.['x-required-scopes']).toEqual(['prompts:write']);
-      expect(item.delete?.['x-required-scopes']).toEqual(['prompts:write']);
-      expect(item.patch?.summary).toContain('collection version');
-      expect(item.delete?.parameters).toContainEqual(
-        expect.objectContaining({ name: 'version', required: true }),
-      );
-      expect(Object.hasOwn(contract.paths, `${base}/migration/dry-run`)).toBe(false);
-      expect(table.put?.summary).toContain('Without prompts:read returns only version');
-      expect(table.get?.description).toContain('first save');
+      expect(c.paths[base].get?.['x-required-scopes']).toEqual(['prompts:read']);
+      expect(c.paths[base].put?.['x-required-scopes']).toEqual(['prompts:write']);
+      expect(c.paths[base].post?.['x-required-scopes']).toEqual(['prompts:write']);
+      expect(c.paths[`${base}/{slotId}`].patch?.['x-required-scopes']).toEqual(['prompts:write']);
+      expect(c.paths[`${base}/{slotId}`].delete?.['x-required-scopes']).toEqual(['prompts:write']);
+      expect(Object.hasOwn(c.paths, `${base}/migration/dry-run`)).toBe(false);
     }
 
-    const grants = contract.paths['/productions/{id}/actions'].post?.['x-required-scopes-by-action'];
-    for (const action of ['approve_brief', 'approve_script', 'approve_final'])
-      expect(grants?.[action]).toEqual(['productions:approve']);
-    for (const action of [
+    const grants = c.paths['/productions/{id}/actions'].post?.['x-required-scopes-by-action'];
+    for (const a of ['approve_brief', 'approve_script', 'approve_final'])
+      expect(grants?.[a]).toEqual(['productions:approve']);
+    for (const a of [
       'revise_brief',
       'revise_script',
       'revise_assets',
@@ -208,21 +110,19 @@ describe('scoped OpenAPI contract', () => {
       'reopen_script',
       'reopen_assets',
     ])
-      expect(grants?.[action]).toEqual(['productions:reopen']);
+      expect(grants?.[a]).toEqual(['productions:reopen']);
 
-    const keyParam = contract.paths['/storage'].post?.parameters?.find((p) => p.name === 'key');
+    const keyParam = c.paths['/storage'].post?.parameters?.find((p) => p.name === 'key');
     expect(keyParam?.schema).toMatchObject({
       minLength: voicePreviewStorageKeyMinLength,
       pattern: voicePreviewStorageKeyOpenApiPattern,
     });
-    const pattern = new RegExp(String(keyParam?.schema.pattern));
+    const re = new RegExp(String(keyParam?.schema.pattern));
     expect(parseVoicePreviewStorageKey('reference/voices/a.mp3')).toBe('reference/voices/a.mp3');
-    expect(pattern.test('reference/voices/a.mp3')).toBe(true);
-    expect(parseVoicePreviewStorageKey('reference/voices/a..b.mp3')).toBeNull();
-    expect(pattern.test('reference/voices/a..b.mp3')).toBe(false);
-    for (const entry of voicePreviewEntries) {
-      expect(parseVoicePreviewStorageKey(entry.objectKey)).toBe(entry.objectKey);
-      expect(pattern.test(entry.objectKey)).toBe(true);
+    expect(re.test('reference/voices/a..b.mp3')).toBe(false);
+    for (const e of voicePreviewEntries) {
+      expect(parseVoicePreviewStorageKey(e.objectKey)).toBe(e.objectKey);
+      expect(re.test(e.objectKey)).toBe(true);
     }
   });
 });

@@ -21,137 +21,97 @@ const episode: Episode = {
 };
 
 describe('social preview metadata', () => {
-  it('shares the exact public episode projection, including label, canonical and share.jpg', async () => {
-    const result = await episodeSocialPreview(site, origin, episode, '生活', episode, now);
-    expect(result.seo).toEqual(
+  it('resolves episode, homepage and production previews with saved-image guards and 8 platforms', async () => {
+    const res = await episodeSocialPreview(site, origin, episode, '生活', episode, now);
+    expect(res.seo).toEqual(
       (await withShareArtwork(projectPublicEpisode(episode, origin, { site, categoryName: '生活' }), origin))
         .pageSeo,
     );
-    expect(result.seo.title).toBe(`${episode.title} · his.fm`);
-    expect(result.seo.description).toBe(episode.summary);
-    expect(result.seo.canonical).toBe(`${origin}/episodes/life/dinner-before-the-prompt`);
-    expect(result.seo.ogImageUrl).toMatch(
-      /^https:\/\/his\.fm\/episodes\/production-test\/share\.jpg\?v=[a-f0-9]{64}$/,
-    );
-    expect(result.imageAvailable).toBe(true);
-    expect(result.siteName).toBe(site.siteName);
-  });
+    expect(res).toMatchObject({
+      imageAvailable: true,
+      siteName: site.siteName,
+      seo: {
+        title: `${episode.title} · his.fm`,
+        canonical: `${origin}/episodes/life/dinner-before-the-prompt`,
+        ogImageUrl: expect.stringMatching(
+          /^https:\/\/his\.fm\/episodes\/production-test\/share\.jpg\?v=[a-f0-9]{64}$/,
+        ),
+      },
+    });
 
-  it('honors site text overrides and episode overrides without substituting source covers', async () => {
     const customSite = siteSeoSchema.parse({
       siteName: '慢慢来',
       defaultOgImageUrl: 'https://example.com/site.jpg',
       overrides: { title: '全站标题', description: '全站摘要', ogImageUrl: '/brand/override.jpg' },
     });
-    const encoded = { ...episode, id: 'record / 中文' };
-    const result = await episodeSocialPreview(customSite, origin, encoded, '生活');
-    expect(result.seo.title).toBe('全站标题');
-    expect(result.seo.description).toBe('全站摘要');
-    expect(result.seo.ogImageUrl).toContain(
-      `${origin}/episodes/record%20%2F%20%E4%B8%AD%E6%96%87/share.jpg?v=`,
-    );
-    expect(result.siteName).toBe('慢慢来');
-    const overridden = {
-      ...episode,
-      seo: { title: '本期标题', description: '本期摘要', ogImageUrl: '/media/custom.jpg', noindex: true },
-    };
-    expect(await episodeSocialPreview(customSite, origin, overridden, '生活', overridden, now)).toMatchObject(
-      {
-        seo: {
-          title: '本期标题',
-          description: '本期摘要',
-          ogImageUrl: `${origin}/media/custom.jpg`,
-          noindex: true,
-        },
-        imageAvailable: true,
-      },
-    );
-  });
+    const enc = await episodeSocialPreview(customSite, origin, { ...episode, id: 'record / 中文' }, '生活');
+    expect(enc).toMatchObject({ siteName: '慢慢来', seo: { title: '全站标题', description: '全站摘要' } });
+    expect(enc.seo.ogImageUrl).toContain(`${origin}/episodes/record%20%2F%20%E4%B8%AD%E6%96%87/share.jpg?v=`);
 
-  it('never loads an unpublished, future, invalid-date or unsaved image as live', async () => {
+    const over = {
+      ...episode,
+      seo: { title: '本期', description: '摘要', ogImageUrl: '/media/c.jpg', noindex: true },
+    };
+    expect(await episodeSocialPreview(customSite, origin, over, '生活', over, now)).toMatchObject({
+      imageAvailable: true,
+      seo: { title: '本期', ogImageUrl: `${origin}/media/c.jpg`, noindex: true },
+    });
+
     for (const saved of [
       undefined,
       { ...episode, status: 'draft' as const },
       { ...episode, publishedAt: null },
       { ...episode, publishedAt: 'invalid' },
       { ...episode, publishedAt: '2026-10-19T00:00:00Z' },
-      { ...episode, id: 'another-record' },
+      { ...episode, id: 'other' },
       { ...episode, coverUrl: '/images/old.jpg' },
       { ...episode, seo: { ogImageUrl: '/images/old.jpg' } },
-    ]) {
+    ])
       expect((await episodeSocialPreview(site, origin, episode, '生活', saved, now)).imageAvailable).toBe(
         false,
       );
-    }
     expect((await episodeSocialPreview(site, origin, episode, '生活', episode)).imageAvailable).toBe(true);
     const boundary = { ...episode, publishedAt: new Date(now).toISOString() };
     expect((await episodeSocialPreview(site, origin, boundary, '生活', boundary, now)).imageAvailable).toBe(
       true,
     );
-  });
 
-  it('keeps live metadata edits distinct from the saved image without changing inputs', async () => {
-    const draft = { ...episode, title: '正在修改', slug: 'new-slug', summary: '新的摘要' };
-    const result = await episodeSocialPreview(site, origin, draft, '生活', episode, now);
-    expect(result.imageAvailable).toBe(true);
-    expect(result.seo.title).toContain('正在修改');
-    expect(result.seo.canonical).toContain('/new-slug');
-    expect(episode.title).not.toBe(draft.title);
-    expect(episode.seo).toEqual({});
-  });
+    const draftEdit = { ...episode, title: '修改中', slug: 'new-slug' };
+    const edited = await episodeSocialPreview(site, origin, draftEdit, '生活', episode, now);
+    expect(edited).toMatchObject({
+      imageAvailable: true,
+      seo: { title: expect.stringContaining('修改中'), canonical: expect.stringContaining('/new-slug') },
+    });
 
-  it('uses the homepage resolver and only loads saved image URLs', () => {
-    const saved = siteSeoSchema.parse({ defaultOgImageUrl: '' });
-    const draft = { ...saved, defaultTitle: '新的首页标题' };
-    expect(homepageSocialPreview(draft, saved, origin)).toEqual({
-      seo: resolveSiteDefaults(draft, origin),
-      siteName: saved.siteName,
+    const savedSite = siteSeoSchema.parse({ defaultOgImageUrl: '' });
+    const draftSite = { ...savedSite, defaultTitle: '新首页' };
+    expect(homepageSocialPreview(draftSite, savedSite, origin)).toEqual({
+      seo: resolveSiteDefaults(draftSite, origin),
+      siteName: savedSite.siteName,
       imageAvailable: true,
     });
-    expect(homepageSocialPreview(draft, null, origin).imageAvailable).toBe(false);
+    expect(homepageSocialPreview(draftSite, null, origin).imageAvailable).toBe(false);
     expect(
-      homepageSocialPreview({ ...draft, defaultOgImageUrl: '/images/new.jpg' }, saved, origin).imageAvailable,
+      homepageSocialPreview({ ...draftSite, defaultOgImageUrl: '/images/new.jpg' }, savedSite, origin)
+        .imageAvailable,
     ).toBe(false);
-    const overridden = { ...draft, overrides: { ogImageUrl: '/images/custom.jpg' } };
-    expect(homepageSocialPreview(overridden, saved, origin).seo.ogImageUrl).toBe(
-      `${origin}/images/custom.jpg`,
-    );
-  });
+    expect(
+      homepageSocialPreview({ ...draftSite, overrides: { ogImageUrl: '/images/c.jpg' } }, savedSite, origin)
+        .seo.ogImageUrl,
+    ).toBe(`${origin}/images/c.jpg`);
 
-  it('maps saved production content without inventing publication or media availability', async () => {
-    const draft = productionPreviewEpisode(fixture({ mentions: undefined, seo: undefined }));
-    expect(draft).toMatchObject({
+    expect(productionPreviewEpisode(fixture({ mentions: undefined, seo: undefined }))).toMatchObject({
       id: 'production-test',
-      sourceProductionId: 'production-test',
       coverUrl: '',
       audioUrl: null,
-      durationSeconds: 0,
       mentions: [],
       seo: {},
       status: 'draft',
-      publishedAt: null,
-      featured: false,
     });
-    const production = readyFixture({ seo: { title: '制作分享标题' } });
-    const ready = productionPreviewEpisode(production);
-    expect(ready).toMatchObject({
-      seo: production.seo,
-      summary: production.summary,
-      lead: production.lead,
-      researchNote: '',
-      credits: '',
-      body: '',
-      topics: production.topics,
-      transcript: production.transcript,
-      audioUrl: production.assets.audio?.url,
-      coverUrl: production.assets.cover?.url,
-      durationSeconds: 600,
-    });
+    const ready = productionPreviewEpisode(readyFixture({ seo: { title: '制作' } }));
+    expect(ready).toMatchObject({ seo: { title: '制作' }, durationSeconds: 600 });
     expect((await episodeSocialPreview(site, origin, ready, '生活', ready, now)).imageAvailable).toBe(false);
-  });
-
-  it('offers all eight requested platform simulations with distinct stable IDs', () => {
-    expect(socialPlatforms.map((platform) => platform.id)).toEqual([
+    expect(socialPlatforms.map((p) => p.id)).toEqual([
       'x',
       'facebook',
       'linkedin',

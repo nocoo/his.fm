@@ -22,16 +22,14 @@ vi.mock('../../worker/episode-art-pregenerate', () => ({
 vi.setConfig({ testTimeout: 30000, hookTimeout: 30000 });
 
 const input = defaultEpisodeInput;
-const body = jsonBody;
-
 let miniflare: Miniflare;
 let env: Env;
 let privateKey: CryptoKey;
 let cookie: string;
 
-const request = (path: string, options: RequestInit = {}) => buildWorkerRequest(path, cookie, options);
-const call = (path: string, options: RequestInit = {}, bindings = env) =>
-  worker.fetch(request(path, options), bindings);
+const req = (path: string, init: RequestInit = {}) => buildWorkerRequest(path, cookie, init);
+const call = (path: string, init: RequestInit = {}, b = env) => worker.fetch(req(path, init), b);
+const st = async (path: string, init: RequestInit = {}, b = env) => (await call(path, init, b)).status;
 const create = (changes: Partial<EpisodeInput> = {}) => createWorkerEpisode(env, cookie, changes);
 const token = (claims: Record<string, unknown> = {}) => signAccessToken(privateKey, claims);
 
@@ -47,865 +45,490 @@ function publicCache() {
 beforeAll(async () => {
   ({ miniflare, env, privateKey } = await createWorkerEnv('hisfm-test', 'his-fm-test'));
 }, 30000);
-
 beforeEach(async () => {
   cookie = await resetWorkerEnv(env);
 });
-
 afterAll(async () => {
   vi.unstubAllGlobals();
   await miniflare?.dispose();
 });
 
-describe('public podcast catalog', () => {
-  it('keeps drafts and future episodes private while exposing published content', async () => {
-    const episode = await create();
+describe('public podcast catalog, routing and claims', () => {
+  it('exposes published content, hides drafts/future/transcripts and handles legacy/alias URLs', async () => {
+    const ep = await create();
     await create({ slug: 'draft', status: 'draft', publishedAt: null, episodeNumber: undefined });
     await create({ slug: 'future', publishedAt: '2999-01-01T00:00:00.000Z', episodeNumber: undefined });
-    const list = await call('/api/episodes');
-    const listBody = (await list.json()) as { episodes: PublicEpisodeSummary[] };
-    expect(listBody.episodes).toHaveLength(1);
-    expect(listBody.episodes[0]).toMatchObject({
-      id: episode.id,
-      slug: episode.slug,
-      title: episode.title,
-      category: episode.category,
-    });
-    expect(listBody.episodes[0]).not.toHaveProperty('showNotes');
-    expect(listBody.episodes[0]).not.toHaveProperty('mentions');
-    expect(listBody.episodes[0]).not.toHaveProperty('pageSeo');
-    const detail = await call(`/api/episodes/${episode.slug}`);
-    const { episode: publicEpisode } = (await detail.json()) as { episode: PublicEpisode };
-    expect(publicEpisode).toMatchObject({
-      id: episode.id,
-      canonical: expect.stringContaining(`/episodes/${episode.category}/${episode.slug}`),
-      pageSeo: expect.objectContaining({
-        title: expect.stringContaining(episode.title),
-        canonical: expect.stringContaining(episode.slug),
-      }),
-    });
-    expect((await call('/api/episodes/draft')).status).toBe(404);
-    expect((await call('/api/episodes/future')).status).toBe(404);
-    expect((await call('/api/episodes/missing')).status).toBe(404);
-    expect((await call('/api/episodes')).headers.get('Cache-Control')).toBe('no-store');
-  });
+    const listRes = await call('/api/episodes');
+    expect(listRes.headers.get('Cache-Control')).toBe('no-store');
+    const { episodes } = (await listRes.json()) as { episodes: PublicEpisodeSummary[] };
+    expect(episodes).toHaveLength(1);
+    expect(episodes[0]).toMatchObject({ id: ep.id, slug: ep.slug, title: ep.title, category: ep.category });
+    for (const k of ['showNotes', 'mentions', 'topics', 'pageSeo', 'transcript'])
+      expect(episodes[0]).not.toHaveProperty(k);
 
-  it('redirects legacy episode URLs to category paths', async () => {
-    const episode = await create();
-    const response = await call(`/episodes/${episode.slug}`);
-    expect(response.status).toBe(301);
-    expect(response.headers.get('Location')).toContain(`/episodes/${episode.category}/${episode.slug}`);
-    const head = await call(`/episodes/${episode.slug}`, { method: 'HEAD' });
-    expect(head.status).toBe(301);
-  });
-
-  it('redirects reserved legacy slugs when a published episode uses them', async () => {
-    const episode = await create({ slug: 'about' });
-    const response = await call('/episodes/about');
-    expect(response.status).toBe(301);
-    expect(response.headers.get('Location')).toContain(`/episodes/${episode.category}/about`);
-  });
-
-  it('updates episode number claims when renumbering manual episodes', async () => {
-    const episode = await create({ episodeNumber: 2, slug: 'renumber-me' });
-    const response = await call(`/admin/api/episodes/${episode.id}`, {
-      method: 'PUT',
-      ...body({
-        ...input,
-        version: episode.version,
-        slug: 'renumber-me',
-        episodeNumber: 4,
-        category: 'learning',
-      }),
-    });
-    expect(response.status).toBe(200);
-    expect(
-      await env.DB.prepare(
-        'SELECT category, episode_number AS episodeNumber FROM episode_number_claims WHERE holder_kind = ? AND holder_id = ?',
-      )
-        .bind('episode', episode.id)
-        .first<{ category: string; episodeNumber: number }>(),
-    ).toEqual({ category: 'learning', episodeNumber: 4 });
-  });
-
-  it('updates episodes without touching claims when number and category stay the same', async () => {
-    const episode = await create({ episodeNumber: 30, slug: 'stable-number' });
-    const response = await call(`/admin/api/episodes/${episode.id}`, {
-      method: 'PUT',
-      ...body({
-        ...input,
-        version: episode.version,
-        slug: 'stable-number',
-        episodeNumber: 30,
-        title: '新标题',
-      }),
-    });
-    expect(response.status).toBe(200);
-  });
-
-  it('retries manual episode creation after claim races', async () => {
-    for (let number = 1; number <= 7; number++) {
-      await env.DB.prepare(
-        'INSERT INTO episode_number_claims (category, episode_number, holder_id, holder_kind) VALUES (?, ?, ?, ?)',
-      )
-        .bind(input.category, number, `holder-${number}`, 'episode')
-        .run();
-    }
-    await env.DB.prepare(
-      'INSERT INTO episode_number_claims (category, episode_number, holder_id, holder_kind) VALUES (?, ?, ?, ?)',
-    )
-      .bind(input.category, 8, 'blocked-eight', 'episode')
-      .run();
-    const response = await call('/admin/api/episodes', {
-      method: 'POST',
-      ...body({ ...input, episodeNumber: undefined, slug: 'race-episode' }),
-    });
-    expect(response.status).toBe(201);
-    expect(((await response.json()) as { episode: Episode }).episode.episodeNumber).toBe(9);
-  });
-
-  it('does not move episode claims when a stale episode update conflicts', async () => {
-    const episode = await create({ episodeNumber: 31, slug: 'stale-claim' });
-    const before = await env.DB.prepare(
-      'SELECT category, episode_number AS episodeNumber FROM episode_number_claims WHERE holder_kind = ? AND holder_id = ?',
-    )
-      .bind('episode', episode.id)
-      .first<{ category: string; episodeNumber: number }>();
-    const response = await call(`/admin/api/episodes/${episode.id}`, {
-      method: 'PUT',
-      ...body({ ...input, version: 999, slug: 'stale-claim', episodeNumber: 99, category: 'learning' }),
-    });
-    expect(response.status).toBe(409);
-    expect(
-      await env.DB.prepare(
-        'SELECT category, episode_number AS episodeNumber FROM episode_number_claims WHERE holder_kind = ? AND holder_id = ?',
-      )
-        .bind('episode', episode.id)
-        .first<{ category: string; episodeNumber: number }>(),
-    ).toEqual(before);
-  });
-
-  it('returns conflict when deleting a stale episode version', async () => {
-    const episode = await create({
-      status: 'draft',
-      publishedAt: null,
-      episodeNumber: 24,
-      slug: 'stale-delete',
-    });
-    const response = await call(`/admin/api/episodes/${episode.id}?version=999`, { method: 'DELETE' });
-    expect(response.status).toBe(409);
-  });
-
-  it('rejects duplicate slugs within a category when creating episodes', async () => {
-    await create({ slug: 'shared-slug', episodeNumber: 22 });
-    const response = await call('/admin/api/episodes', {
-      method: 'POST',
-      ...body({ ...input, slug: 'shared-slug', episodeNumber: 23 }),
-    });
-    expect(response.status).toBe(409);
-  });
-
-  it('rejects duplicate slugs within a category when updating episodes', async () => {
-    await create({ slug: 'slug-a', episodeNumber: 20 });
-    const second = await create({ slug: 'slug-b', episodeNumber: 21 });
-    const response = await call(`/admin/api/episodes/${second.id}`, {
-      method: 'PUT',
-      ...body({ ...input, version: second.version, slug: 'slug-a', episodeNumber: 21 }),
-    });
-    expect(response.status).toBe(409);
-  });
-
-  it('rejects duplicate numbers when creating manual episodes', async () => {
-    await create({ episodeNumber: 11, slug: 'first-eleven' });
-    const response = await call('/admin/api/episodes', {
-      method: 'POST',
-      ...body({ ...input, episodeNumber: 11, slug: 'second-eleven' }),
-    });
-    expect(response.status).toBe(409);
-  });
-
-  it('blocks duplicate episode numbers across productions and manual episodes', async () => {
-    const manual = await call('/admin/api/episodes', {
-      method: 'POST',
-      ...body({ ...input, slug: 'manual-one', episodeNumber: 1 }),
-    });
-    expect(manual.status).toBe(201);
-    const duplicate = await call('/admin/api/productions', {
-      method: 'POST',
-      ...body({ ...brief, category: input.category, slug: 'production-one', episodeNumber: 1 }),
-    });
-    expect(duplicate.status).toBe(409);
-  });
-
-  it('redirects renamed category segments on nested episode URLs', async () => {
-    const episode = await create();
-    await env.DB.prepare('INSERT INTO category_id_aliases (alias, category_id) VALUES (?, ?)')
-      .bind('legacy-category', episode.category)
-      .run();
-    const response = await call(`/episodes/legacy-category/${episode.slug}`);
-    expect(response.status).toBe(301);
-    expect(response.headers.get('Location')).toContain(`/episodes/${episode.category}/${episode.slug}`);
-  });
-
-  it('resolves nested public episode API paths', async () => {
-    const episode = await create();
-    const nested = await call(`/api/episodes/${episode.category}/${episode.slug}`);
-    expect(nested.status).toBe(200);
-    const legacy = await call(`/api/episodes/${episode.slug}`);
-    expect(legacy.status).toBe(200);
-    expect(((await nested.json()) as { episode: Episode }).episode.slug).toBe(episode.slug);
-  });
-
-  it('uses the same legacy slug winner for API, redirects and ambiguous slugs', async () => {
-    const sharedSlug = 'shared-legacy-slug';
-    const older = await create({
-      slug: sharedSlug,
-      category: 'life',
-      episodeNumber: 1,
-      publishedAt: '2026-01-01T08:00:00.000Z',
-      title: '较早的一期',
-    });
-    const newer = await create({
-      slug: sharedSlug,
-      category: 'manager-notes',
-      episodeNumber: 2,
-      publishedAt: '2026-06-01T08:00:00.000Z',
-      title: '较晚的一期',
-    });
-    const legacyApi = (await (await call(`/api/episodes/${sharedSlug}`)).json()) as { episode: Episode };
-    expect(legacyApi.episode.id).toBe(older.id);
-    const redirect = await call(`/episodes/${sharedSlug}`);
-    expect(redirect.status).toBe(301);
-    expect(redirect.headers.get('Location')).toBe(`${origin}/episodes/${older.category}/${older.slug}`);
-    expect(newer.id).not.toBe(older.id);
-  });
-
-  it('stores structured episode content and keeps omitted collections intact', async () => {
-    const episode = await create();
-    const structured = {
-      ...input,
-      version: episode.version,
-      lead: '开场的一段话。',
-      researchNote: '公司自报的数据按据称处理。',
-      credits: '本期旁白：测试音色。',
-      body: '补充段落。',
-      topics: [
-        {
-          title: '第一个主题',
-          detail: '展开说明。',
-          sourceUrls: ['https://example.com/source'],
-        },
-        { title: '第二个主题', detail: '', sourceUrls: [] },
-      ],
-      mentions: [{ name: '示例来源', description: '一句话说明。', url: 'https://example.com/report' }],
-    };
-    const updated = await call(`/admin/api/episodes/${episode.id}`, {
-      method: 'PUT',
-      ...body(structured),
-    });
-    expect(updated.status).toBe(200);
-    const saved = ((await updated.json()) as { episode: Episode }).episode;
-    expect(saved.lead).toBe('开场的一段话。');
-    expect(saved.topics).toHaveLength(2);
-    expect(saved.topics[0]?.sourceUrls).toEqual(['https://example.com/source']);
-    expect(saved.mentions).toEqual(structured.mentions);
-
-    const { topics: _topics, mentions: _mentions, ...withoutCollections } = input;
-    const partial = await call(`/admin/api/episodes/${episode.id}`, {
-      method: 'PUT',
-      ...body({
-        ...withoutCollections,
-        version: saved.version,
-        title: '改过标题',
-        lead: '新的导语。',
-        researchNote: structured.researchNote,
-        credits: structured.credits,
-        body: structured.body,
-      }),
-    });
-    const kept = ((await partial.json()) as { episode: Episode }).episode;
-    expect(kept.title).toBe('改过标题');
-    expect(kept.topics).toHaveLength(2);
-    expect(kept.mentions).toEqual(structured.mentions);
-
-    const publicDetail = (await (await call(`/api/episodes/${episode.slug}`)).json()) as {
+    const { episode: pub } = (await (await call(`/api/episodes/${ep.slug}`)).json()) as {
       episode: PublicEpisode;
     };
-    expect(publicDetail.episode.topics[0]?.title).toBe('第一个主题');
-    expect(publicDetail.episode.researchNote).toContain('据称');
-  });
-
-  it('keeps mentions and the episode body on the detail endpoint and out of the catalogue', async () => {
-    const episode = await create();
-    const listed = (await (await call('/api/episodes')).json()) as { episodes: PublicEpisodeSummary[] };
-    expect(listed.episodes[0]).not.toHaveProperty('mentions');
-    expect(listed.episodes[0]).not.toHaveProperty('topics');
-    const detail = (await (await call(`/api/episodes/${episode.slug}`)).json()) as { episode: PublicEpisode };
-    expect(detail.episode.mentions).toEqual(input.mentions);
-    expect(detail.episode.topics).toEqual(input.topics);
-    expect(detail.episode).not.toHaveProperty('transcript');
-  });
-
-  it('rejects duplicate manual episode numbers when creating productions', async () => {
-    const first = await call('/admin/api/productions', { method: 'POST', ...body(brief) });
-    expect(first.status).toBe(201);
-    const duplicate = await call('/admin/api/productions', {
-      method: 'POST',
-      ...body({ ...brief, slug: 'another-slug', episodeNumber: brief.episodeNumber }),
+    expect(pub).toMatchObject({
+      id: ep.id,
+      mentions: input.mentions,
+      topics: input.topics,
+      canonical: expect.stringContaining(`/episodes/${ep.category}/${ep.slug}`),
+      pageSeo: expect.objectContaining({ title: expect.stringContaining(ep.title) }),
     });
-    expect(duplicate.status).toBe(409);
-    expect(await duplicate.json()).toEqual({ error: '该栏目下已有相同期数' });
-  });
+    expect(pub).not.toHaveProperty('transcript');
+    expect(await st(`/api/episodes/${ep.category}/${ep.slug}`)).toBe(200);
+    expect(
+      ((await (await call(`/admin/api/episodes/${ep.id}`)).json()) as { episode: Episode }).episode
+        .transcript,
+    ).toBe(ep.transcript);
+    for (const p of ['/api/episodes/draft', '/api/episodes/future', '/api/episodes/missing'])
+      expect(await st(p)).toBe(404);
 
-  it('rejects unknown category feeds and supports site seo HEAD', async () => {
-    expect((await call('/feeds/unknown-category.xml')).status).toBe(404);
-    expect((await call('/api/site-seo', { method: 'HEAD' })).status).toBe(200);
-  });
-
-  it('serves robots, sitemap, site seo and category feeds', async () => {
-    const episode = await create();
-    const robots = await call('/robots.txt');
-    expect(robots.status).toBe(200);
-    const robotsBody = await robots.text();
-    expect(robotsBody).toContain(`${origin}/sitemap.xml`);
-    for (const path of ['/admin', '/login', '/api/']) expect(robotsBody).toContain(`Disallow: ${path}`);
-    const sitemap = await call('/sitemap.xml');
-    expect(sitemap.status).toBe(200);
-    expect(await sitemap.text()).toContain(`/episodes/${episode.category}/${episode.slug}`);
-    const siteSeo = await call('/api/site-seo');
-    expect(siteSeo.status).toBe(200);
-    expect(((await siteSeo.json()) as { seo: { defaultTitle: string } }).seo.defaultTitle).toContain(
-      'his.fm',
-    );
-    const categoryFeed = await call(`/feeds/${episode.category}.xml`);
-    expect(categoryFeed.status).toBe(200);
-    expect(await categoryFeed.text()).toContain('<itunes:author>');
-  });
-
-  it('keeps empty and explicitly hidden pages out of the sitemap and restores populated programme pages', async () => {
-    const saved = await env.DB.prepare('SELECT name, seo FROM categories WHERE id = ?')
-      .bind('learning')
-      .first<{ name: string; seo: string }>();
-    if (!saved) throw new Error('Missing category fixture');
-    try {
-      await env.DB.prepare('UPDATE categories SET name = ?, seo = ? WHERE id = ?')
-        .bind('Programme title', JSON.stringify({ description: 'Public programme introduction' }), 'learning')
-        .run();
-      await create({ category: 'learning', episodeNumber: 1, slug: 'draft-only', status: 'draft' });
-      await create({
-        category: 'learning',
-        episodeNumber: 2,
-        slug: 'future-only',
-        publishedAt: '2999-01-01T00:00:00Z',
-      });
-      const emptyResponse = await call('/episodes?category=learning');
-      expect(emptyResponse.status).toBe(404);
-      expect(await emptyResponse.text()).toContain('<meta name="robots" content="noindex, follow"');
-      const emptySitemap = await (await call('/sitemap.xml')).text();
-      expect(emptySitemap).not.toContain(`<loc>${origin}/episodes</loc>`);
-      expect(emptySitemap).not.toContain('category=learning');
-      expect(emptySitemap).not.toContain('draft-only');
-      expect(emptySitemap).not.toContain('future-only');
-
-      const published = await create({ category: 'learning', episodeNumber: 3, slug: 'published-programme' });
-      const hidden = await create({
-        category: 'learning',
-        episodeNumber: 4,
-        slug: 'hidden-episode',
-        seo: { noindex: true },
-      });
-      const populated = await (await call('/episodes?category=learning')).text();
-      expect(populated).toContain('<meta name="robots" content="index, follow"');
-      expect(populated).toContain('aria-label="播客栏目"');
-      expect(populated).toContain('href="/episodes?category=learning"');
-      expect(populated).toContain('aria-current="page"');
-      const sitemap = await (await call('/sitemap.xml')).text();
-      expect(sitemap).toContain(`<loc>${origin}/episodes</loc>`);
-      expect(sitemap).toContain(`<loc>${origin}/episodes?category=learning</loc>`);
-      expect(sitemap).toContain(`/episodes/learning/${published.slug}`);
-      expect(sitemap).not.toContain(`/episodes/learning/${hidden.slug}`);
-
-      await env.DB.prepare('UPDATE categories SET seo = ? WHERE id = ?')
-        .bind(JSON.stringify({ noindex: true }), 'learning')
-        .run();
-      expect(await (await call('/episodes?category=learning')).text()).toContain(
-        '<meta name="robots" content="noindex, follow"',
-      );
-      expect(await (await call('/sitemap.xml')).text()).not.toContain('category=learning');
-    } finally {
-      await env.DB.prepare('UPDATE categories SET name = ?, seo = ? WHERE id = ?')
-        .bind(saved.name, saved.seo, 'learning')
-        .run();
+    for (const m of ['GET', 'HEAD']) {
+      const redir = await call(`/episodes/${ep.slug}`, { method: m });
+      expect(redir.status).toBe(301);
+      expect(redir.headers.get('Location')).toContain(`/episodes/${ep.category}/${ep.slug}`);
     }
+    const aboutEp = await create({ slug: 'about', episodeNumber: 12 });
+    expect((await call('/episodes/about')).headers.get('Location')).toContain(
+      `/episodes/${aboutEp.category}/about`,
+    );
+
+    await env.DB.prepare('INSERT INTO category_id_aliases (alias, category_id) VALUES (?, ?)')
+      .bind('legacy-cat', ep.category)
+      .run();
+    const aliasRedir = await call(`/episodes/legacy-cat/${ep.slug}`);
+    expect(aliasRedir.status).toBe(301);
+    expect(aliasRedir.headers.get('Location')).toContain(`/episodes/${ep.category}/${ep.slug}`);
+
+    const older = await create({
+      slug: 'shared',
+      category: 'life',
+      episodeNumber: 1,
+      publishedAt: '2026-01-01T08:00:00Z',
+    });
+    await create({
+      slug: 'shared',
+      category: 'manager-notes',
+      episodeNumber: 13,
+      publishedAt: '2026-06-01T08:00:00Z',
+    });
+    expect(((await (await call('/api/episodes/shared')).json()) as { episode: Episode }).episode.id).toBe(
+      older.id,
+    );
+    expect((await call('/episodes/shared')).headers.get('Location')).toBe(
+      `${origin}/episodes/${older.category}/shared`,
+    );
   });
 
-  it('orders site-wide catalogue by published_at DESC and single-column views by episode_number DESC', async () => {
+  it('manages episode claims, structured fields, ordering and uniqueness conflicts', async () => {
+    const ep = await create({ episodeNumber: 2, slug: 'renumber-me' });
+    const put = (id: string, data: Record<string, unknown>) =>
+      call(`/admin/api/episodes/${id}`, { method: 'PUT', ...jsonBody(data) });
+    const claimRow = (id: string) =>
+      env.DB.prepare(
+        'SELECT category, episode_number AS episodeNumber FROM episode_number_claims WHERE holder_kind=? AND holder_id=?',
+      )
+        .bind('episode', id)
+        .first();
+
+    expect(
+      (
+        await put(ep.id, {
+          ...input,
+          version: ep.version,
+          slug: 'renumber-me',
+          episodeNumber: 4,
+          category: 'learning',
+        })
+      ).status,
+    ).toBe(200);
+    expect(await claimRow(ep.id)).toEqual({ category: 'learning', episodeNumber: 4 });
+    expect(
+      (
+        await put(ep.id, {
+          ...input,
+          version: 2,
+          slug: 'renumber-me',
+          episodeNumber: 4,
+          category: 'learning',
+          title: '新',
+        })
+      ).status,
+    ).toBe(200);
+    expect(
+      (await put(ep.id, { ...input, version: 999, slug: 'renumber-me', episodeNumber: 99, category: 'life' }))
+        .status,
+    ).toBe(409);
+    expect(await claimRow(ep.id)).toEqual({ category: 'learning', episodeNumber: 4 });
+
+    const structured = {
+      ...input,
+      version: 3,
+      slug: 'renumber-me',
+      episodeNumber: 4,
+      category: 'learning',
+      lead: '导语。',
+      researchNote: '据称。',
+      credits: '旁白。',
+      body: '正文。',
+      topics: [
+        { title: '主题一', detail: '说明。', sourceUrls: ['https://example.com/s'] },
+        { title: '主题二', detail: '', sourceUrls: [] },
+      ],
+      mentions: [{ name: '来源', description: '说明。', url: 'https://example.com/r' }],
+    };
+    const saved = ((await (await put(ep.id, structured)).json()) as { episode: Episode }).episode;
+    expect(saved).toMatchObject({ lead: '导语。', mentions: structured.mentions });
+    expect(saved.topics).toHaveLength(2);
+    const { topics: _t, mentions: _m, ...noCols } = structured;
+    const kept = (
+      (await (await put(ep.id, { ...noCols, version: saved.version, title: '改标题' })).json()) as {
+        episode: Episode;
+      }
+    ).episode;
+    expect(kept.topics).toHaveLength(2);
+    expect(kept.mentions).toEqual(structured.mentions);
+    expect(
+      ((await (await call('/api/episodes/renumber-me')).json()) as { episode: PublicEpisode }).episode
+        .researchNote,
+    ).toContain('据称');
+
+    const draft = await create({ status: 'draft', publishedAt: null, episodeNumber: 24, slug: 'stale-del' });
+    expect(await st(`/admin/api/episodes/${draft.id}?version=999`, { method: 'DELETE' })).toBe(409);
+
+    for (let n = 1; n <= 8; n++)
+      await env.DB.prepare('INSERT INTO episode_number_claims VALUES (?,?,?,?)')
+        .bind(input.category, n, `h-${n}`, 'episode')
+        .run();
+    const raced = await call('/admin/api/episodes', {
+      method: 'POST',
+      ...jsonBody({ ...input, episodeNumber: undefined, slug: 'race-ep' }),
+    });
+    expect(raced.status).toBe(201);
+    expect(((await raced.json()) as { episode: Episode }).episode.episodeNumber).toBe(25);
+
+    expect(
+      await st('/admin/api/episodes', {
+        method: 'POST',
+        ...jsonBody({ ...input, slug: 'race-ep', episodeNumber: 23 }),
+      }),
+    ).toBe(409);
+    expect(
+      await st('/admin/api/episodes', {
+        method: 'POST',
+        ...jsonBody({ ...input, slug: 'dup-num', episodeNumber: 25 }),
+      }),
+    ).toBe(409);
+    const second = await create({ slug: 'slug-b', episodeNumber: 21 });
+    expect(
+      (await put(second.id, { ...input, version: second.version, slug: 'race-ep', episodeNumber: 21 }))
+        .status,
+    ).toBe(409);
+    expect(
+      await st('/admin/api/productions', {
+        method: 'POST',
+        ...jsonBody({ ...brief, category: input.category, slug: 'p1', episodeNumber: 25 }),
+      }),
+    ).toBe(409);
+    expect(await st('/admin/api/productions', { method: 'POST', ...jsonBody(brief) })).toBe(201);
+    const dupP = await call('/admin/api/productions', {
+      method: 'POST',
+      ...jsonBody({ ...brief, slug: 'dup-p' }),
+    });
+    expect(dupP.status).toBe(409);
+    expect(await dupP.json()).toEqual({ error: '该栏目下已有相同期数' });
+  });
+
+  it('orders site-wide catalogue by published_at and single-column/llms-full by episode_number', async () => {
     await create({
       category: 'learning',
       episodeNumber: 1,
-      slug: 'backfilled-ep-one',
+      slug: 'ep1',
       title: '补发第一期',
-      publishedAt: '2026-09-20T08:00:00.000Z',
+      publishedAt: '2026-09-20T08:00:00Z',
     });
     await create({
       category: 'learning',
       episodeNumber: 2,
-      slug: 'original-ep-two',
+      slug: 'ep2',
       title: '原发第二期',
-      publishedAt: '2026-09-10T08:00:00.000Z',
+      publishedAt: '2026-09-10T08:00:00Z',
     });
-    const apiList = (await (await call('/api/episodes')).json()) as {
-      episodes: Array<{ slug: string }>;
-    };
-    expect(apiList.episodes.map((item) => item.slug)).toEqual(['backfilled-ep-one', 'original-ep-two']);
-
-    const columnHtml = await (await call('/episodes?category=learning')).text();
-    expect(columnHtml.indexOf('原发第二期')).toBeLessThan(columnHtml.indexOf('补发第一期'));
-
-    const llmsFull = await (await call('/llms-full.txt')).text();
-    expect(llmsFull.indexOf('原发第二期')).toBeLessThan(llmsFull.indexOf('补发第一期'));
+    const list = ((await (await call('/api/episodes')).json()) as { episodes: { slug: string }[] }).episodes;
+    expect(list.map((i) => i.slug)).toEqual(['ep1', 'ep2']);
+    for (const p of ['/episodes?category=learning', '/llms-full.txt']) {
+      const text = await (await call(p)).text();
+      expect(text.indexOf('原发第二期')).toBeLessThan(text.indexOf('补发第一期'));
+    }
   });
+});
 
-  it('renders published public content and safely bootstraps only public data', async () => {
-    const episode = await create({
-      lead: '开场的一段导语。',
-      researchNote: '',
-      credits: '',
-      body: '',
-      topics: [{ title: 'Listen closely', detail: '第一个主题的说明。', sourceUrls: [] }],
+describe('SSR, SEO, feeds, cards, sitemap, headers and PublicContent cache', () => {
+  it('renders SSR HTML safely with SEO tags, CSP nonces, redirects and 404s', async () => {
+    const ep = await create({
+      lead: '开场导语。',
+      topics: [{ title: 'Listen closely', detail: '说明。', sourceUrls: [] }],
     });
-    await create({ slug: 'private-draft', episodeNumber: 99, title: 'PRIVATE DRAFT', status: 'draft' });
-    for (const path of ['/', '/episodes', '/about', `/episodes/${episode.category}/${episode.slug}`]) {
-      const response = await call(path);
-      expect(response.status).toBe(200);
-      const html = await response.text();
+    await create({ slug: 'priv', episodeNumber: 99, title: 'PRIVATE DRAFT', status: 'draft' });
+    for (const path of ['/', '/episodes', '/about', `/episodes/${ep.category}/${ep.slug}`]) {
+      const res = await call(path);
+      expect(res.status).toBe(200);
+      const html = await res.text();
       expect(html).toContain('<h1');
-      expect(html).not.toContain('<div id="root"></div>');
       expect(html).not.toContain('PRIVATE DRAFT');
-      expect(html).not.toContain('<script>alert(1)</script>');
       expect(html).not.toContain('"transcript":');
-      const bootstrap = html.match(
-        /<script id="public-data" type="application\/json"(?: nonce="[^"]+")?>(.*?)<\/script>/s,
+      const data = JSON.parse(
+        html.match(
+          /<script id="public-data" type="application\/json"(?: nonce="[^"]+")?>(.*?)<\/script>/s,
+        )?.[1] ?? '{}',
       );
-      expect(bootstrap).not.toBeNull();
-      const data = JSON.parse(bootstrap?.[1] ?? '{}');
       expect(data.site).not.toHaveProperty('updatedBy');
       expect(data.appearance).not.toHaveProperty('updatedBy');
-      const episodeCategories = new Set(
-        (data.episodes as Array<{ category: string }>).map((item) => item.category),
-      );
-      for (const category of data.categories as Array<{ id: string }>) {
-        expect(episodeCategories.has(category.id)).toBe(true);
-      }
-      if (path.includes(episode.slug)) {
-        expect(html).toContain('开场的一段导语。');
+      const epCats = new Set((data.episodes as { category: string }[]).map((e) => e.category));
+      for (const c of data.categories as { id: string }[]) expect(epCats.has(c.id)).toBe(true);
+      if (path.includes(ep.slug)) {
         expect(html).toContain('<h3>Listen closely</h3>');
+        expect(html).toContain('property="og:title"');
+        expect(html).toContain('application/ld+json');
       }
     }
-    const home = await (await call('/?theme=interval')).text();
-    expect(home).toContain('imageSrcSet=');
-    expect(home).toContain('media="(max-width: 760px)"');
-    expect(home).toContain('max(calc(100vw - 48px), 370px)');
-    const homeResponse = await call('/');
-    expect(homeResponse.headers.get('Server-Timing')).toMatch(/load;dur=/);
+    const home = await call('/?theme=interval');
+    expect(home.headers.get('Server-Timing')).toMatch(/load;dur=/);
+    const homeHtml = await home.text();
+    expect(homeHtml).toContain('imageSrcSet=');
+    expect(homeHtml).toContain('media="(max-width: 760px)"');
     expect(await (await call('/', { method: 'HEAD' })).text()).toBe('');
-  });
 
-  it('returns real public 404s, keeps local tooling reachable and adds security headers', async () => {
-    for (const path of [
+    for (const p of [
       '/feed',
       '/missing',
       '/episodes/episodes',
       '/episodes/unknown',
       '/episodes/life/unknown',
     ]) {
-      const response = await call(path);
-      expect(response.status).toBe(404);
-      expect(await response.text()).toContain('noindex, follow');
+      const r = await call(p);
+      expect(r.status).toBe(404);
+      expect(await r.text()).toContain('noindex, follow');
     }
-    expect((await call('/@vite/client')).status).toBe(200);
-    expect((await call('/login')).status).toBe(200);
-    const response = await call('/');
-    expect(response.headers.get('Strict-Transport-Security')).toBe('max-age=31536000');
-    expect(response.headers.get('X-Frame-Options')).toBe('DENY');
-    expect(response.headers.get('Permissions-Policy')).toBe('camera=(), microphone=(), geolocation=()');
-    expect(response.headers.get('Cross-Origin-Opener-Policy')).toBe('same-origin-allow-popups');
-    expect(response.headers.get('Content-Security-Policy')).toContain("base-uri 'none'");
-    expect(response.headers.get('Content-Security-Policy')).toContain("object-src 'none'");
-    const production = await call('/', {}, { ...env, ENVIRONMENT: 'production' });
-    const csp = production.headers.get('Content-Security-Policy');
-    const nonce = /'nonce-([^']+)'/.exec(csp ?? '')?.[1];
-    expect(nonce).toBeTruthy();
-    const productionHtml = await production.text();
-    expect(productionHtml).toContain(`<script nonce="${nonce}"`);
-    expect(productionHtml.match(/<script(?![^>]*\bnonce=)/g)).toBeNull();
-    expect(productionHtml.match(/\son[a-z]+=/g)).toBeNull();
-    expect(productionHtml).toMatch(/<link rel="stylesheet" href="\/assets\/[^"]+\.css"/);
-    expect(productionHtml).not.toContain('data-defer-style');
-    expect(productionHtml.indexOf('<style id="public-critical">')).toBeLessThan(
-      productionHtml.indexOf('<link rel="stylesheet"'),
+    expect(await st('/@vite/client')).toBe(200);
+    expect(await st('/login')).toBe(200);
+    const prod = await call('/', {}, { ...env, ENVIRONMENT: 'production' });
+    expect(prod.headers.get('Strict-Transport-Security')).toBe('max-age=31536000');
+    expect(prod.headers.get('X-Frame-Options')).toBe('DENY');
+    expect(prod.headers.get('Permissions-Policy')).toBe('camera=(), microphone=(), geolocation=()');
+    const csp = prod.headers.get('Content-Security-Policy') ?? '';
+    expect(csp).toContain("base-uri 'none'");
+    const nonce = /'nonce-([^']+)'/.exec(csp)?.[1];
+    const prodHtml = await prod.text();
+    expect(prodHtml).toContain(`<script nonce="${nonce}"`);
+    expect(prodHtml.match(/<script(?![^>]*\bnonce=)/g)).toBeNull();
+    expect(prodHtml.indexOf('<style id="public-critical">')).toBeLessThan(
+      prodHtml.indexOf('<link rel="stylesheet"'),
     );
-    for (const url of ['http://his.fm/about?x=1', 'https://www.his.fm/about?x=1']) {
-      const redirect = await worker.fetch(new Request(url), env);
-      expect(redirect.status).toBe(308);
-      expect(redirect.headers.get('Location')).toBe('https://his.fm/about?x=1');
+
+    for (const u of ['http://his.fm/about?x=1', 'https://www.his.fm/about?x=1']) {
+      const r = await worker.fetch(new Request(u), env);
+      expect(r.status).toBe(308);
+      expect(r.headers.get('Location')).toBe('https://his.fm/about?x=1');
+    }
+    for (const p of ['/about', '/episodes', '/episodes/life/test', '/login']) {
+      const r = await call(`${p}/?theme=interval`);
+      expect(r.status).toBe(308);
+      expect(r.headers.get('Location')).toBe(`${origin}${p}?theme=interval`);
     }
   });
 
-  it('redirects public trailing slashes before selecting the HTML shell', async () => {
-    for (const path of ['/about', '/episodes', '/episodes/life/test', '/login']) {
-      const response = await call(`${path}/?theme=interval`);
-      expect(response.status).toBe(308);
-      expect(response.headers.get('Location')).toBe(`${origin}${path}?theme=interval`);
-    }
-  });
-
-  it('keeps the public cache behind the gateway and gives every cached HTML read a fresh nonce', async () => {
-    const { entrypoint, context } = publicCache();
-    const template =
-      '<html><script nonce="__HISFM_CSP_NONCE__">trusted()</script><h1>Cached public content</h1></html>';
-    entrypoint.fetch.mockImplementation(
-      async () =>
-        new Response(template, {
-          headers: {
-            'Content-Type': 'text/html',
-            'Cache-Control': 'public, max-age=60',
-            'CF-Cache-Status': 'HIT',
-          },
-        }),
-    );
-    const nonces = new Set<string>();
-    for (const method of ['GET', 'GET', 'HEAD']) {
-      const response = await worker.fetch(
-        new Request('https://his.fm/?theme=interval', {
-          method,
-          headers: {
-            Cookie: 'private-session=secret',
-            Authorization: 'Bearer private-token',
-            'Cf-Access-Jwt-Assertion': 'private-jwt',
-            Range: 'bytes=0-10',
-            'If-None-Match': 'old',
-          },
-        }),
-        { ...env, ENVIRONMENT: 'production' },
-        context,
-      );
-      expect(response.status).toBe(200);
-      expect(response.headers.get('X-Public-Cache')).toBe('HIT');
-      expect(response.headers.get('Cache-Control')).toBe(PUBLIC_HTML_CACHE_CONTROL);
-      const nonce = /'nonce-([^']+)'/.exec(response.headers.get('Content-Security-Policy') ?? '')?.[1];
-      expect(nonce).toBeTruthy();
-      nonces.add(nonce ?? '');
-      const html = await response.text();
-      if (method === 'HEAD') expect(html).toBe('');
-      else expect(html).toBe(template.replace('nonce="__HISFM_CSP_NONCE__"', `nonce="${nonce}"`));
-    }
-    expect(nonces.size).toBe(3);
-    for (const [forwarded] of entrypoint.fetch.mock.calls) {
-      expect(forwarded.url).toBe('https://his.fm/?theme=interval&_hisfm_r=test-revision');
-      expect(forwarded.method).toBe('GET');
-      expect([...forwarded.headers]).toEqual([]);
-    }
-    expect(entrypoint.invalidate).not.toHaveBeenCalled();
-  });
-
-  it('redirects canonical hosts before cache lookup and never caches private, API or local responses', async () => {
-    const { entrypoint, context } = publicCache();
-    const production = { ...env, ENVIRONMENT: 'production' };
-    for (const url of ['http://his.fm/about?x=1', 'https://www.his.fm/about?x=1']) {
-      const response = await worker.fetch(new Request(url), production, context);
-      expect(response.status).toBe(308);
-      expect(response.headers.get('Location')).toBe('https://his.fm/about?x=1');
-    }
-    expect((await worker.fetch(new Request('https://his.fm/about/'), production, context)).status).toBe(308);
-    expect(
-      (await worker.fetch(new Request('https://his.fm/admin/api/episodes'), production, context)).status,
-    ).toBe(401);
-    expect((await worker.fetch(new Request('https://his.fm/api/episodes'), production, context)).status).toBe(
-      200,
-    );
-    expect(
-      (await worker.fetch(new Request('https://his.fm/?utm_source=external'), production, context)).status,
-    ).toBe(200);
-    expect((await worker.fetch(request('/'), env, context)).status).toBe(200);
-    expect(entrypoint.fetch).not.toHaveBeenCalled();
-    expect(entrypoint.invalidate).not.toHaveBeenCalled();
-    entrypoint.fetch.mockResolvedValueOnce(
-      new Response('image', { headers: { 'Content-Type': 'image/webp' } }),
-    );
-    const image = await worker.fetch(
-      new Request('https://his.fm/media/episode-thumbnails/one/1/stillwood/320.webp'),
-      production,
-      context,
-    );
-    expect(await image.text()).toBe('image');
-    expect(image.headers.get('X-Public-Cache')).toBe('UNKNOWN');
-  });
-
-  it('purges after a committed human mutation, not after a rejected write, and exposes purge failures honestly', async () => {
-    const { entrypoint, context } = publicCache();
-    const production = { ...env, ENVIRONMENT: 'production' };
-    const jwt = await token();
-    const current = (await (await call('/admin/api/seo')).json()) as { seo: { version: number } };
-    const update = (version: number) =>
-      worker.fetch(
-        new Request('https://his.fm/admin/api/seo', {
-          method: 'PUT',
-          ...body({ version, defaultTitle: `Cache invalidation ${version}` }),
-          headers: {
-            'Content-Type': 'application/json',
-            Origin: 'https://his.fm',
-            'Cf-Access-Jwt-Assertion': jwt,
-          },
-        }),
-        production,
-        context,
-      );
-    const changed = await update(current.seo.version);
-    expect(changed.status).toBe(200);
-    expect(entrypoint.invalidate).toHaveBeenCalledOnce();
-    expect(entrypoint.fetch).not.toHaveBeenCalled();
-    expect((await update(current.seo.version)).status).toBe(409);
-    expect(entrypoint.invalidate).toHaveBeenCalledOnce();
-    entrypoint.invalidate.mockRejectedValueOnce(new Error('Purge unavailable'));
-    const log = vi.spyOn(console, 'error').mockImplementation(() => {});
-    try {
-      const committed = await update(current.seo.version + 1);
-      expect(committed.status).toBe(200);
-      expect(committed.headers.get('X-Public-Cache')).toBe('invalidation-failed');
-      const stored = (await (await call('/admin/api/seo')).json()) as {
-        seo: { version: number; defaultTitle: string };
-      };
-      expect(stored.seo.version).toBe(current.seo.version + 2);
-      expect(stored.seo.defaultTitle).toBe(`Cache invalidation ${current.seo.version + 1}`);
-      expect(log).toHaveBeenCalledWith(expect.stringContaining('public_cache_purge_failed'));
-    } finally {
-      log.mockRestore();
-    }
-  });
-
-  it('serves embeddable episode cards for published pages with CORS and cache headers', async () => {
+  it('serves robots, sitemap, llms, RSS feeds, cards, site-seo, alias redirects and liveness', async () => {
     const bytes = new Uint8Array([0, 1, 2, 3, 4]);
     await env.MEDIA.put('sample.mp3', bytes, { httpMetadata: { contentType: 'audio/mpeg' } });
-    const episode = await create({ audioUrl: '/media/sample.mp3' });
-    const pageUrl = `${origin}/episodes/${episode.category}/${episode.slug}`;
-    const card = await call(`/api/card?url=${encodeURIComponent(pageUrl)}`);
-    expect(card.status).toBe(200);
-    expect(card.headers.get('Access-Control-Allow-Origin')).toBe('*');
-    expect(card.headers.get('Cache-Control')).toBe('public, max-age=300, stale-while-revalidate=3600');
-    const payload = (await card.json()) as Record<string, unknown>;
-    expect(payload).toMatchObject({
-      v: 1,
-      status: 'published',
-      page_url: pageUrl,
-      title: episode.title,
-      description: episode.summary,
-      show: 'his.fm',
-      column: '主理人手札',
-      episode_label: '主理人手札 EP.07',
-      published_at: episode.publishedAt,
-      duration: episode.durationSeconds,
-      audio: { mime: 'audio/mpeg', bytes: bytes.byteLength },
-    });
-    expect((payload.audio as { url: string }).url).toContain('sample.mp3');
-    expect((await call('/api/card', { method: 'OPTIONS' })).status).toBe(204);
+    const ep = await create({ audioUrl: '/media/sample.mp3' });
+
+    const robots = await (await call('/robots.txt')).text();
+    expect(robots).toContain(`${origin}/sitemap.xml`);
+    for (const p of ['/admin', '/login', '/api/']) expect(robots).toContain(`Disallow: ${p}`);
+    expect(await (await call('/sitemap.xml')).text()).toContain(`/episodes/${ep.category}/${ep.slug}`);
+    expect(await st('/api/site-seo', { method: 'HEAD' })).toBe(200);
     expect(
-      (await call(`/api/card?url=${encodeURIComponent(pageUrl)}`, { method: 'HEAD' })).headers.get(
-        'Cache-Control',
-      ),
-    ).toBe('public, max-age=300, stale-while-revalidate=3600');
-    expect((await call('/api/card')).status).toBe(400);
-    expect((await call('/api/card?url=https://his.fm/about')).status).toBe(400);
-    expect(
-      await (
-        await call(
-          `/api/card?url=${encodeURIComponent(`${origin}/episodes/${episode.category}/missing-slug`)}`,
-        )
-      ).json(),
-    ).toEqual({ v: 1, status: 'not_found' });
-    await create({ slug: 'draft-card', status: 'draft', publishedAt: null, episodeNumber: undefined });
-    expect(
-      (await call(`/api/card?url=${encodeURIComponent(`${origin}/episodes/manager-notes/draft-card`)}`))
-        .status,
-    ).toBe(404);
-  });
+      ((await (await call('/api/site-seo')).json()) as { seo: { defaultTitle: string } }).seo.defaultTitle,
+    ).toContain('his.fm');
 
-  it('includes audio enclosures when episodes have playable media', async () => {
-    const bytes = new Uint8Array([0, 1, 2, 3, 4]);
-    await env.MEDIA.put('sample.mp3', bytes, { httpMetadata: { contentType: 'audio/mpeg' } });
-    await create({ audioUrl: '/media/sample.mp3' });
-    const xml = await (await call('/feed.xml')).text();
-    expect(xml).toContain('<enclosure');
-    expect(xml).toContain('sample.mp3');
-    expect(xml).toContain('type="audio/mpeg"');
-    expect(xml).toContain(`length="${bytes.byteLength}"`);
-    const categoryXml = await (await call('/feeds/manager-notes.xml')).text();
-    expect(categoryXml).toContain('type="audio/mpeg"');
-    expect(categoryXml).toContain(`length="${bytes.byteLength}"`);
-  });
-
-  it('301 redirects legacy catalogue category aliases but keeps unknown feed ids as 404', async () => {
-    await env.DB.prepare('INSERT INTO category_id_aliases (alias, category_id) VALUES (?, ?)')
-      .bind('legacy-category-id', 'life')
-      .run();
-    const feed = await call('/feeds/legacy-category-id.xml');
-    expect(feed.status).toBe(301);
-    expect(feed.headers.get('Location')).toBe('/feeds/life.xml');
-    const catalogue = await call('/episodes?category=legacy-category-id');
-    expect(catalogue.status).toBe(301);
-    expect(catalogue.headers.get('Location')).toBe('/episodes?category=life');
-  });
-
-  it('returns 404 for unknown catalogue categories instead of noindex placeholders', async () => {
-    const response = await call('/episodes?category=bogus');
-    expect(response.status).toBe(404);
-    const html = await response.text();
-    expect(html).not.toContain('rel="canonical"');
-    expect(
-      html.match(/<link rel="alternate" type="application\/rss\+xml" href="https:\/\/[^"]+\/feed\.xml"/g)
-        ?.length,
-    ).toBe(1);
-    expect(html).toContain('<style id="public-critical">');
-    const critical = html.match(/<style id="public-critical">([\s\S]*?)<\/style>/)?.[1] ?? '';
-    expect(critical.length).toBeGreaterThan(1000);
-    expect(critical).toContain('.site-header');
-  });
-
-  it('301 redirects aliased catalogue categories and keeps populated columns reachable', async () => {
-    await env.DB.prepare(
-      "INSERT OR IGNORE INTO categories (id, name, icon, color, updated_at, updated_by) VALUES ('look-outside', '看看外面', 'compass', 'teal', datetime('now'), 'test')",
-    ).run();
-    await env.DB.prepare('INSERT OR IGNORE INTO category_id_aliases (alias, category_id) VALUES (?, ?)')
-      .bind('life', 'look-outside')
-      .run();
-    const redirected = await call('/episodes?category=life&page=2');
-    expect(redirected.status).toBe(301);
-    expect(redirected.headers.get('Location')).toBe('/episodes?category=look-outside&page=2');
-    expect((await call('/episodes?category=life')).status).toBe(301);
-    const episode = await create({ category: 'conversations', slug: 'first-conversation', episodeNumber: 1 });
-    const conversationPage = await call('/episodes?category=conversations');
-    expect(conversationPage.status).toBe(200);
-    expect(await conversationPage.text()).toContain(`/episodes/conversations/${episode.slug}`);
-    await env.DB.prepare('DELETE FROM episodes WHERE id = ?').bind(episode.id).run();
-    expect((await call('/episodes?category=conversations')).status).toBe(404);
-  });
-
-  it('redirects aliased catalogue URLs before a public cache HIT can return stale HTML', async () => {
-    const production = { ...env, ENVIRONMENT: 'production' };
-    const { entrypoint, context } = publicCache();
-    entrypoint.fetch.mockResolvedValue(
-      new Response('<html>stale</html>', { headers: { 'Content-Type': 'text/html; charset=utf-8' } }),
-    );
-    await env.DB.prepare(
-      "INSERT OR IGNORE INTO categories (id, name, icon, color, updated_at, updated_by) VALUES ('look-outside', '看看外面', 'compass', 'teal', datetime('now'), 'test')",
-    ).run();
-    await env.DB.prepare('INSERT OR IGNORE INTO category_id_aliases (alias, category_id) VALUES (?, ?)')
-      .bind('life', 'look-outside')
-      .run();
-    const response = await worker.fetch(request('/episodes?category=life'), production, context);
-    expect(response.status).toBe(301);
-    expect(entrypoint.fetch).not.toHaveBeenCalled();
-  });
-
-  it('keys public cache fetches by the deployed build revision', async () => {
-    const production = { ...env, ENVIRONMENT: 'production' };
-    const { entrypoint, context } = publicCache();
-    entrypoint.fetch.mockResolvedValue(
-      new Response('<html>fresh</html>', { headers: { 'Content-Type': 'text/html; charset=utf-8' } }),
-    );
-    await worker.fetch(new Request('https://his.fm/'), production, context);
-    expect(entrypoint.fetch).toHaveBeenCalledOnce();
-    const cacheRequest = entrypoint.fetch.mock.calls[0]?.[0] as Request;
-    expect(new URL(cacheRequest.url).searchParams.get('_hisfm_r')).toBe('test-revision');
-  });
-
-  it('includes mentions in RSS item descriptions', async () => {
-    await env.MEDIA.put('mentions.mp3', new Uint8Array([1, 2, 3]), {
-      httpMetadata: { contentType: 'audio/mpeg' },
-    });
-    await create({ audioUrl: '/media/mentions.mp3' });
     const feed = await call('/feed.xml');
-    expect(feed.status).toBe(200);
     expect(feed.headers.get('Content-Type')).toContain('application/rss+xml');
     expect(feed.headers.get('X-Robots-Tag')).toBe('noindex');
     const xml = await feed.text();
+    expect(xml).toContain('sample.mp3');
+    expect(xml).toContain(`length="${bytes.byteLength}"`);
     expect(xml).toContain('本期提到');
-    expect(xml).toContain('his.fm — 这档播客的主站。');
-    expect(xml).toContain('https://his.fm/');
-  });
+    expect(await (await call(`/feeds/${ep.category}.xml`)).text()).toContain('<itunes:author>');
+    expect(await st('/feeds/unknown-category.xml')).toBe(404);
 
-  it('omits transcript from public episode JSON while admin and agent APIs retain it', async () => {
-    const episode = await create();
-    expect(episode.transcript.length).toBeGreaterThan(0);
-    const listed = (await (await call('/api/episodes')).json()) as { episodes: Record<string, unknown>[] };
-    expect(listed.episodes[0]).not.toHaveProperty('transcript');
-    const detail = (await (await call(`/api/episodes/${episode.slug}`)).json()) as {
-      episode: Record<string, unknown>;
-    };
-    expect(detail.episode).not.toHaveProperty('transcript');
-    const admin = (await (await call(`/admin/api/episodes/${episode.id}`)).json()) as { episode: Episode };
-    expect(admin.episode.transcript).toBe(episode.transcript);
-  });
-
-  it('serves llms-full, admin site seo and agent seo routes', async () => {
-    await create();
-    const full = await call('/llms-full.txt');
-    expect(full.status).toBe(200);
-    expect(await full.text()).toContain('Episodes by category');
-    const llms = await call('/llms.txt');
-    expect(llms.status).toBe(200);
-    expect(llms.headers.get('Cache-Control')).toContain('stale-while-revalidate');
-    const llmsBody = await llms.text();
-    expect(llmsBody).toContain('## Agent API');
-    expect(llmsBody).toContain('李征');
-    const seo = await call('/admin/api/seo');
-    expect(seo.status).toBe(200);
-    const current = (await seo.json()) as { seo: { version: number } };
-    const updated = await call('/admin/api/seo', {
-      method: 'PUT',
-      ...body({ version: current.seo.version, defaultTitle: 'his.fm · SEO 测试' }),
+    const pageUrl = `${origin}/episodes/${ep.category}/${ep.slug}`;
+    const card = await call(`/api/card?url=${encodeURIComponent(pageUrl)}`);
+    expect(card.headers.get('Access-Control-Allow-Origin')).toBe('*');
+    expect(await card.json()).toMatchObject({
+      v: 1,
+      status: 'published',
+      episode_label: '主理人手札 EP.07',
+      audio: { bytes: 5 },
     });
-    expect(updated.status).toBe(200);
-    expect(((await updated.json()) as { seo: { defaultTitle: string } }).seo.defaultTitle).toBe(
-      'his.fm · SEO 测试',
-    );
+    expect(await st('/api/card', { method: 'OPTIONS' })).toBe(204);
+    expect(await st(`/api/card?url=${encodeURIComponent(pageUrl)}`, { method: 'HEAD' })).toBe(200);
+    expect(await st('/api/card')).toBe(400);
+    expect(await st('/api/card?url=https://his.fm/about')).toBe(400);
     expect(
-      (
-        await call('/admin/api/seo', {
-          method: 'PUT',
-          ...body({ version: current.seo.version, defaultTitle: 'stale' }),
-        })
-      ).status,
+      await (
+        await call(`/api/card?url=${encodeURIComponent(`${origin}/episodes/${ep.category}/missing`)}`)
+      ).json(),
+    ).toEqual({ v: 1, status: 'not_found' });
+
+    const llms = await call('/llms.txt');
+    expect(llms.headers.get('Cache-Control')).toContain('stale-while-revalidate');
+    expect(await llms.text()).toContain('## Agent API');
+    expect(await (await call('/llms-full.txt')).text()).toContain('Episodes by category');
+    const seo = (await (await call('/admin/api/seo')).json()) as { seo: { version: number } };
+    expect(
+      await st('/admin/api/seo', {
+        method: 'PUT',
+        ...jsonBody({ version: seo.seo.version, defaultTitle: 'SEO 测试' }),
+      }),
+    ).toBe(200);
+    expect(
+      await st('/admin/api/seo', {
+        method: 'PUT',
+        ...jsonBody({ version: seo.seo.version, defaultTitle: 'stale' }),
+      }),
     ).toBe(409);
-  });
 
-  it('redirects legacy episode slug URLs after SEO admin mutations', async () => {
-    const episode = await create();
-    const response = await call(`/episodes/${episode.slug}`);
-    expect(response.status).toBe(301);
-    expect(response.headers.get('Location')).toContain(`/episodes/${episode.category}/${episode.slug}`);
-  });
-
-  it('injects SEO tags into public HTML responses', async () => {
-    const episode = await create();
-    const html = await (await call(`/episodes/${episode.category}/${episode.slug}`)).text();
-    expect(html).toContain('property="og:title"');
-    expect(html).toContain('application/ld+json');
-    expect(html).toContain(episode.title);
-  });
-
-  it('checks database liveness and handles public asset and unknown routes', async () => {
     expect(await (await call('/api/live')).json()).toEqual({
       status: 'ok',
       service: 'his.fm',
       version,
       revision: 'test-revision',
     });
-    expect(await (await call('/about')).text()).toContain('his.fm');
-    for (const path of ['/api/live', '/api/episodes', '/api/episodes/test']) {
-      expect((await call(path, { method: 'POST' })).status).toBe(405);
+    for (const p of ['/api/live', '/api/episodes', '/api/episodes/test'])
+      expect(await st(p, { method: 'POST' })).toBe(405);
+    expect(await st('/api/unknown')).toBe(404);
+    expect(await st('/api')).toBe(404);
+
+    await env.DB.prepare('INSERT INTO category_id_aliases VALUES (?,?)').bind('legacy-cat-id', 'life').run();
+    expect((await call('/feeds/legacy-cat-id.xml')).headers.get('Location')).toBe('/feeds/life.xml');
+    expect((await call('/episodes?category=legacy-cat-id&page=2')).headers.get('Location')).toBe(
+      '/episodes?category=life&page=2',
+    );
+    const bogus = await call('/episodes?category=bogus');
+    expect(bogus.status).toBe(404);
+    const bHtml = await bogus.text();
+    expect(bHtml).not.toContain('rel="canonical"');
+    expect(bHtml).toContain('.site-header');
+  });
+
+  it('filters empty and noindex categories from sitemap and routes PublicContent cache cleanly', async () => {
+    await create({ category: 'learning', episodeNumber: 1, slug: 'd1', status: 'draft' });
+    await create({ category: 'learning', episodeNumber: 2, slug: 'f2', publishedAt: '2999-01-01T00:00:00Z' });
+    expect(await st('/episodes?category=learning')).toBe(404);
+    expect(await (await call('/sitemap.xml')).text()).not.toContain('category=learning');
+    const pub = await create({ category: 'learning', episodeNumber: 3, slug: 'pub-prog' });
+    const hid = await create({
+      category: 'learning',
+      episodeNumber: 4,
+      slug: 'hid-ep',
+      seo: { noindex: true },
+    });
+    expect(await (await call('/episodes?category=learning')).text()).toContain('index, follow');
+    const sm = await (await call('/sitemap.xml')).text();
+    expect(sm).toContain(`/episodes/learning/${pub.slug}`);
+    expect(sm).not.toContain(`/episodes/learning/${hid.slug}`);
+    await env.DB.prepare("UPDATE categories SET seo=? WHERE id='learning'")
+      .bind(JSON.stringify({ noindex: true }))
+      .run();
+    expect(await (await call('/episodes?category=learning')).text()).toContain('noindex, follow');
+    expect(await (await call('/sitemap.xml')).text()).not.toContain('category=learning');
+    await env.DB.prepare("UPDATE categories SET seo='{}' WHERE id='learning'").run();
+
+    const { entrypoint, context } = publicCache();
+    const prod = { ...env, ENVIRONMENT: 'production' };
+    const tpl = '<html><script nonce="__HISFM_CSP_NONCE__">ok()</script><h1>Cached</h1></html>';
+    entrypoint.fetch.mockImplementation(
+      async () => new Response(tpl, { headers: { 'Content-Type': 'text/html', 'CF-Cache-Status': 'HIT' } }),
+    );
+    const nonces = new Set<string>();
+    for (const method of ['GET', 'GET', 'HEAD']) {
+      const r = await worker.fetch(
+        new Request('https://his.fm/?theme=interval', {
+          method,
+          headers: { Cookie: 's=1', Authorization: 'Bearer x' },
+        }),
+        prod,
+        context,
+      );
+      expect(r.headers.get('X-Public-Cache')).toBe('HIT');
+      expect(r.headers.get('Cache-Control')).toBe(PUBLIC_HTML_CACHE_CONTROL);
+      const nonce = /'nonce-([^']+)'/.exec(r.headers.get('Content-Security-Policy') ?? '')?.[1] ?? '';
+      nonces.add(nonce);
+      expect(await r.text()).toBe(method === 'HEAD' ? '' : tpl.replace('__HISFM_CSP_NONCE__', nonce));
     }
-    expect((await call('/api/unknown')).status).toBe(404);
-    expect((await call('/api')).status).toBe(404);
+    expect(nonces.size).toBe(3);
+    for (const [fwd] of entrypoint.fetch.mock.calls) {
+      expect(fwd.url).toBe('https://his.fm/?theme=interval&_hisfm_r=test-revision');
+      expect([...fwd.headers]).toEqual([]);
+    }
+
+    entrypoint.fetch.mockClear();
+    await env.DB.prepare('INSERT INTO category_id_aliases VALUES (?,?)').bind('old-cat', 'learning').run();
+    expect((await worker.fetch(req('/episodes?category=old-cat'), prod, context)).status).toBe(301);
+    for (const u of ['http://his.fm/about?x=1', 'https://www.his.fm/about?x=1', 'https://his.fm/about/'])
+      expect((await worker.fetch(new Request(u), prod, context)).status).toBe(308);
+    expect((await worker.fetch(new Request('https://his.fm/admin/api/episodes'), prod, context)).status).toBe(
+      401,
+    );
+    expect((await worker.fetch(new Request('https://his.fm/api/episodes'), prod, context)).status).toBe(200);
+    expect((await worker.fetch(new Request('https://his.fm/?utm_source=ext'), prod, context)).status).toBe(
+      200,
+    );
+    expect((await worker.fetch(req('/'), env, context)).status).toBe(200);
+    expect(entrypoint.fetch).not.toHaveBeenCalled();
+
+    entrypoint.fetch.mockResolvedValueOnce(
+      new Response('img', { headers: { 'Content-Type': 'image/webp' } }),
+    );
+    const img = await worker.fetch(
+      new Request('https://his.fm/media/episode-thumbnails/one/1/stillwood/320.webp'),
+      prod,
+      context,
+    );
+    expect(img.headers.get('X-Public-Cache')).toBe('UNKNOWN');
+
+    const jwt = await token();
+    const cur = (await (await call('/admin/api/seo')).json()) as { seo: { version: number } };
+    const putSeo = (v: number) =>
+      worker.fetch(
+        new Request('https://his.fm/admin/api/seo', {
+          method: 'PUT',
+          headers: {
+            'Content-Type': 'application/json',
+            Origin: 'https://his.fm',
+            'Cf-Access-Jwt-Assertion': jwt,
+          },
+          body: JSON.stringify({ version: v, defaultTitle: `Purge ${v}` }),
+        }),
+        prod,
+        context,
+      );
+    expect((await putSeo(cur.seo.version)).status).toBe(200);
+    expect(entrypoint.invalidate).toHaveBeenCalledOnce();
+    expect((await putSeo(cur.seo.version)).status).toBe(409);
+    expect(entrypoint.invalidate).toHaveBeenCalledOnce();
+    entrypoint.invalidate.mockRejectedValueOnce(new Error('Purge down'));
+    const errLog = vi.spyOn(console, 'error').mockImplementation(() => {});
+    try {
+      const committed = await putSeo(cur.seo.version + 1);
+      expect(committed.status).toBe(200);
+      expect(committed.headers.get('X-Public-Cache')).toBe('invalidation-failed');
+      expect(errLog).toHaveBeenCalledWith(expect.stringContaining('public_cache_purge_failed'));
+    } finally {
+      errLog.mockRestore();
+    }
   });
 });

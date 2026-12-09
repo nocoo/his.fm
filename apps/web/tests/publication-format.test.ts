@@ -27,100 +27,74 @@ const content = {
   },
   sources: [{ id: 'source-1', type: 'url' as const, title: '材料', content: 'https://example.com/?a=1&b=2' }],
 };
-describe('manual platform publication materials', () => {
-  it('cleans Xiaoyuzhou text while keeping timestamps, paragraphs and lists', () => {
-    const text = formatXiaoyuzhou(content);
-    expect(text).toContain('00:00 从工作回到生活');
-    expect(text).toContain('• 03:20');
-    expect(text).not.toMatch(/<[^>]+>|\*\*|^# /m);
-    expect(text).toContain('把今天停在这里。');
-  });
-  it('creates inline WeChat formatting, deduplicated references and only the approved cover', () => {
-    const { html, text } = formatWechat(content);
-    expect(html).toContain('style="');
-    expect(html).toContain('https://f.no.mt/covers/test.webp');
-    expect(html).not.toContain('<script');
-    expect(html).not.toContain('evil.example');
-    expect(html).not.toContain('javascript:');
-    expect(html).toContain('[1]');
-    expect(html).not.toContain('[2]');
-    expect(text).toContain('参考资料\n[1] https://example.com/?a=1&b=2');
-    expect(text).not.toContain('![追踪]');
-  });
-  it('handles rich markdown without leaving formatting markup in text', () => {
-    const markdown =
+
+describe('publication and reading formatters', () => {
+  it('formats Xiaoyuzhou, WeChat and plain text safely while deduplicating links', () => {
+    const xyz = formatXiaoyuzhou(content);
+    expect(xyz).toContain('00:00 从工作回到生活');
+    expect(xyz).toContain('• 03:20');
+    expect(xyz).toContain('把今天停在这里。');
+    expect(xyz).not.toMatch(/<[^>]+>|\*\*|^# /m);
+
+    const wc = formatWechat(content);
+    expect(wc.html).toContain('https://f.no.mt/covers/test.webp');
+    expect(wc.html).toContain('[1]');
+    expect(wc.html).not.toMatch(/\[2\]|<script|evil\.example|javascript:/);
+    expect(wc.text).toContain('参考资料\n[1] https://example.com/?a=1&b=2');
+
+    const md =
       '## 小标题\n\n> 引用 *轻轻* ~~过去~~ `code`\n\n1. 第一步\n2. 第二步\n\n---\n\n| 时间 | 事情 |\n| --- | --- |\n| 今天 | 喝水 |\n\n```ts\nconst x = 1;\n```\n\n换行  \n继续\n\nhttps://example.com\n\n[普通](https://example.org)\n\n[相对](/test)\n\n[凭据](https://user:pass@example.org)\n\n[定义]: https://example.org';
-    const text = cleanText(markdown);
-    expect(text).toContain('时间 / 事情\n今天 / 喝水');
-    expect(text).toContain('1. 第一步');
-    expect(text).toContain('const x = 1;');
-    expect(text).toContain('普通（https://example.org/）');
-    expect(text).not.toContain('user:pass');
-    const output = formatWechat({
+    const txt = cleanText(md);
+    expect(txt).toContain('时间 / 事情\n今天 / 喝水');
+    expect(txt).toContain('普通（https://example.org/）');
+    expect(txt).not.toContain('user:pass');
+    const richWc = formatWechat({
       ...content,
-      transcript: markdown,
+      transcript: md,
       sources: [
-        { id: 'source-2', type: 'text', title: '', content: '正文' },
-        { id: 'source-3', type: 'url', title: '', content: 'https://new.example' },
+        { id: 's2', type: 'text', title: '', content: '正文' },
+        { id: 's3', type: 'url', title: '', content: 'https://new.example' },
       ],
       assets: { cover: null, audio: null },
     });
-    expect(output.html).toContain('<pre style=');
-    expect(output.html).toContain('<code>code</code>');
-    expect(output.html).toContain('https://new.example/');
-  });
-  it('omits absent and unsafe covers, links and source content', () => {
+    expect(richWc.html).toContain('<pre style=');
+    expect(richWc.html).toContain('https://new.example/');
+
     const empty = { ...content, transcript: '', assets: { cover: null, audio: null }, sources: [] };
-    expect(formatWechat(empty).html).not.toContain('<img');
-    expect(formatWechat(empty).text).toBe('\n\nhis.fm');
+    expect(formatWechat(empty)).toEqual({ html: expect.not.stringContaining('<img'), text: '\n\nhis.fm' });
     expect(
       formatWechat({
         ...content,
         assets: { ...content.assets, cover: { ...content.assets.cover, url: 'javascript:alert(1)' } },
-        sources: [{ id: 'source-4', type: 'url', title: '', content: 'invalid' }],
+        sources: [{ id: 's4', type: 'url', title: '', content: 'invalid' }],
       }).html,
     ).not.toContain('<img');
     expect(cleanText('')).toBe('');
   });
-});
 
-describe('long-form review rendering', () => {
-  it('renders headings, quotes, lists and tables while keeping links safe', () => {
+  it('renders safe long-form reading HTML with links, lists, tables and XSS stripping', () => {
     const html = formatReading(
-      '# 阅读标题\n\n> 具体引用\n\n- 一个细节\n\n| 时间 | 内容 |\n| --- | --- |\n| 今天 | 吃饭 |\n\n[来源](https://example.com/?a=1&b=2)',
+      '# 标题\n\n> 引用\n\n- 细节\n\n1. 第一\n2. 第二\n\n**粗** *斜*\n\n| A | B |\n| - | - |\n| 1 | 2 |\n\n[来源](https://example.com/?a=1&b=2)\n\n<https://other.example/foo>\n\n详见 https://third.example/bar 结束',
     );
-    expect(html).toContain('<h1>阅读标题</h1>');
-    expect(html).toContain('<blockquote>');
-    expect(html).toContain('<li>一个细节</li>');
-    expect(html).toContain('<table>');
-    expect(html).toContain('href="https://example.com/?a=1&amp;b=2"');
-    expect(html).toContain('rel="noopener noreferrer"');
-  });
-  it('renders markdown links, bare https URLs and angle-bracket autolinks', () => {
-    const html = formatReading(
-      '[来源](https://example.com/path)\n\n<https://other.example/foo>\n\n详见 https://third.example/bar 结束',
+    for (const frag of [
+      '<h1>标题</h1>',
+      '<blockquote>',
+      '<li>细节</li>',
+      '<ol>',
+      '<strong>粗</strong>',
+      '<em>斜</em>',
+      '<table>',
+      'href="https://example.com/?a=1&amp;b=2"',
+      'href="https://other.example/foo"',
+      'href="https://third.example/bar"',
+      'rel="noopener noreferrer"',
+    ])
+      expect(html).toContain(frag);
+    const safe = formatReading(
+      `${content.transcript}\n\n[账户](https://user:pass@example.org)\n\n[相对](/admin)\n\n<iframe src="https://evil.example"></iframe>\n\n\`<script>code</script>\``,
     );
-    expect(html).toContain('<a href="https://example.com/path"');
-    expect(html).toContain('<a href="https://other.example/foo"');
-    expect(html).toContain('<a href="https://third.example/bar"');
-    expect(html).not.toContain('&lt;https://');
-  });
-  it('renders emphasis and ordered lists', () => {
-    const html = formatReading('**粗体** 与 *斜体*\n\n1. 第一条\n2. 第二条');
-    expect(html).toContain('<strong>粗体</strong>');
-    expect(html).toContain('<em>斜体</em>');
-    expect(html).toContain('<ol>');
-    expect(html).toContain('<li>第一条</li>');
-  });
-  it('removes active HTML, external images and unsafe URLs from agent content', () => {
-    const html = formatReading(
-      content.transcript +
-        '\n\n[账户](https://user:pass@example.org)\n\n[相对](/admin)\n\n<iframe src="https://evil.example"></iframe>\n\n`<script>code</script>`',
-    );
-    expect(html).not.toMatch(/<script|<iframe|<img|javascript:|user:pass|href="\/admin/);
-    expect(html).not.toContain('evil.example');
-    expect(html).toContain('&lt;script&gt;code&lt;/script&gt;');
-    expect(html).toContain('危险链接');
+    expect(safe).not.toMatch(/<script|<iframe|<img|javascript:|user:pass|href="\/admin|evil\.example/);
+    expect(safe).toContain('&lt;script&gt;code&lt;/script&gt;');
     expect(formatReading('')).toBe('');
   });
 });

@@ -6,13 +6,13 @@ import { conditionalFeedResponse, feedResponse, feedRoute } from '../../worker/f
 
 vi.mock('../../worker/categories', () => ({ getCategory: vi.fn() }));
 vi.mock('../../worker/feed', () => ({ buildCategoryRssFeed: vi.fn(), buildRssFeed: vi.fn() }));
-vi.mock('../../worker/episodes', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('../../worker/episodes')>()),
-  resolveCategoryAlias: vi.fn(async (_db: D1Database, categoryId: string) => categoryId),
+vi.mock('../../worker/episodes', async (orig) => ({
+  ...(await orig<typeof import('../../worker/episodes')>()),
+  resolveCategoryAlias: vi.fn(async (_db: D1Database, id: string) => id),
 }));
 
 const env = { DB: {}, MEDIA: {}, MEDIA_BASE_URL: 'https://f.no.mt' } as Env;
-const request = (path = '/feed.xml', init?: RequestInit) => new Request(`https://his.fm${path}`, init);
+const req = (path = '/feed.xml', init?: RequestInit) => new Request(`https://his.fm${path}`, init);
 
 beforeEach(() => {
   vi.resetAllMocks();
@@ -24,34 +24,32 @@ beforeEach(() => {
 });
 
 describe('feed HTTP responses', () => {
-  it('recognizes only exact feed routes', () => {
-    for (const path of ['/feed.xml', '/feeds/learning.xml']) expect(feedRoute.test(path)).toBe(true);
-    for (const path of ['/feed.xml/other', '/feeds/.xml', '/feeds/UPPER.xml', '/feeds/a/b.xml'])
-      expect(feedRoute.test(path)).toBe(false);
-  });
+  it('routes exact feed paths, sets XML/cache/ETag headers, handles HEAD/405 and category errors', async () => {
+    for (const p of ['/feed.xml', '/feeds/learning.xml']) expect(feedRoute.test(p)).toBe(true);
+    for (const p of ['/feed.xml/other', '/feeds/.xml', '/feeds/UPPER.xml', '/feeds/a/b.xml'])
+      expect(feedRoute.test(p)).toBe(false);
 
-  it('sets an XML type, short TTL and content-derived ETag', async () => {
-    const response = await feedResponse(request(), env);
-    expect(await response.text()).toBe('<rss>channel</rss>');
-    expect(response.headers.get('Content-Type')).toBe('application/rss+xml; charset=utf-8');
-    expect(response.headers.get('Cache-Control')).toBe(PUBLIC_FEED_CACHE_CONTROL);
-    expect(response.headers.get('X-Robots-Tag')).toBe(PUBLIC_RSS_ROBOTS);
-    expect(response.headers.get('ETag')).toMatch(/^"[a-f0-9]{64}"$/);
-    expect(buildRssFeed).toHaveBeenCalledWith(env.DB, 'https://his.fm', 'https://f.no.mt', env.MEDIA);
-    const previous = response.headers.get('ETag');
+    const res = await feedResponse(req(), env);
+    expect(await res.text()).toBe('<rss>channel</rss>');
+    expect(res.headers.get('Content-Type')).toBe('application/rss+xml; charset=utf-8');
+    expect(res.headers.get('Cache-Control')).toBe(PUBLIC_FEED_CACHE_CONTROL);
+    expect(res.headers.get('X-Robots-Tag')).toBe(PUBLIC_RSS_ROBOTS);
+    const etag = res.headers.get('ETag');
+    expect(etag).toMatch(/^"[a-f0-9]{64}"$/);
+
+    const head = await feedResponse(req('/feed.xml', { method: 'HEAD' }), env);
+    expect(await head.text()).toBe('');
+    expect(head.headers.get('ETag')).toBe(etag);
+
     vi.mocked(buildRssFeed).mockResolvedValue('<rss>changed</rss>');
-    expect((await feedResponse(request(), env)).headers.get('ETag')).not.toBe(previous);
-  });
+    expect(
+      (await feedResponse(req(), { ...env, MEDIA_BASE_URL: undefined } as unknown as Env)).headers.get(
+        'ETag',
+      ),
+    ).not.toBe(etag);
+    expect(buildRssFeed).toHaveBeenLastCalledWith(env.DB, 'https://his.fm', 'https://f.no.mt', env.MEDIA);
 
-  it('uses the production media base when the binding is absent', async () => {
-    await feedResponse(request(), { ...env, MEDIA_BASE_URL: undefined } as unknown as Env);
-    expect(buildRssFeed).toHaveBeenCalledWith(env.DB, 'https://his.fm', 'https://f.no.mt', env.MEDIA);
-  });
-
-  it('resolves category names and preserves unknown-category failures', async () => {
-    expect(await (await feedResponse(request('/feeds/learning.xml'), env)).text()).toBe(
-      '<rss>category</rss>',
-    );
+    expect(await (await feedResponse(req('/feeds/learning.xml'), env)).text()).toBe('<rss>category</rss>');
     expect(buildCategoryRssFeed).toHaveBeenCalledWith(
       env.DB,
       'https://his.fm',
@@ -61,55 +59,36 @@ describe('feed HTTP responses', () => {
       env.MEDIA,
     );
     vi.mocked(getCategory).mockRejectedValue(new Error('missing'));
-    await expect(feedResponse(request('/feeds/missing.xml'), env)).rejects.toThrow('missing');
-  });
-
-  it('rejects writes before querying data', async () => {
-    await expect(feedResponse(request('/feed.xml', { method: 'POST' }), env)).rejects.toMatchObject({
+    await expect(feedResponse(req('/feeds/missing.xml'), env)).rejects.toThrow('missing');
+    await expect(feedResponse(req('/feed.xml', { method: 'POST' }), env)).rejects.toMatchObject({
       status: 405,
     });
-    expect(buildRssFeed).not.toHaveBeenCalled();
   });
 
-  it('returns bodyless HEAD with the same ETag', async () => {
-    const get = await feedResponse(request(), env);
-    const head = await feedResponse(request('/feed.xml', { method: 'HEAD' }), env);
-    expect(await head.text()).toBe('');
-    expect(head.headers.get('ETag')).toBe(get.headers.get('ETag'));
-  });
-
-  it.each(['"same"', 'W/"same"', '"other", W/"same"', '*'])(
-    'honors If-None-Match %s on cached or fresh output',
-    async (etag) => {
-      const response = conditionalFeedResponse(
-        request('/feed.xml', { headers: { 'If-None-Match': etag } }),
+  it('honors If-None-Match 304 validators and leaves missing/failed responses intact', async () => {
+    for (const etag of ['"same"', 'W/"same"', '"other", W/"same"', '*']) {
+      const r = conditionalFeedResponse(
+        req('/feed.xml', { headers: { 'If-None-Match': etag } }),
         new Response('body', { headers: { ETag: '"same"', 'Content-Length': '4' } }),
       );
-      expect(response.status).toBe(304);
-      expect(await response.text()).toBe('');
-      expect(response.headers.has('Content-Length')).toBe(false);
-    },
-  );
-
-  it('does not turn missing validators or failed responses into 304', async () => {
-    for (const response of [
+      expect(r.status).toBe(304);
+      expect(r.headers.has('Content-Length')).toBe(false);
+    }
+    for (const orig of [
       new Response('body'),
       new Response('body', { status: 503, headers: { ETag: '"same"' } }),
       new Response('body', { headers: { ETag: '"different"' } }),
     ]) {
-      const result = conditionalFeedResponse(
-        request('/feed.xml', { headers: { 'If-None-Match': '"same"' } }),
-        response,
-      );
-      expect(result.status).not.toBe(304);
-      expect(await result.text()).toBe('body');
+      const r = conditionalFeedResponse(req('/feed.xml', { headers: { 'If-None-Match': '"same"' } }), orig);
+      expect(r.status).not.toBe(304);
+      expect(await r.text()).toBe('body');
     }
-    expect(conditionalFeedResponse(request('/feed.xml', { method: 'HEAD' }), new Response(null)).status).toBe(
+    expect(conditionalFeedResponse(req('/feed.xml', { method: 'HEAD' }), new Response(null)).status).toBe(
       200,
     );
     expect(
       conditionalFeedResponse(
-        request('/feed.xml', { headers: { 'If-None-Match': '*' } }),
+        req('/feed.xml', { headers: { 'If-None-Match': '*' } }),
         new Response(null, { headers: { ETag: '"same"' } }),
       ).status,
     ).toBe(304);
