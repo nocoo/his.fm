@@ -28,6 +28,7 @@ import {
 } from '../../shared/voice-samples';
 import { ProviderMark } from './ProviderMark';
 import { useReferenceSample } from './useReferenceSample';
+import './voice-preview.css';
 
 const catalog = voicePreviewCatalog();
 
@@ -270,10 +271,4 @@ export function VoicePreviewContent() {
   );
 }
 
-export default function VoicePreviewPage() {
-  return (
-    <div className="admin-page">
-      <VoicePreviewContent />
-    </div>
-  );
-}
+export default VoicePreviewContent;

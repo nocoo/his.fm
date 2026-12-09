@@ -1,6 +1,4 @@
 /* biome-ignore-all lint/style/noDescendingSpecificity: Public component states and responsive variants are scoped by their own classes. */
-@import "../brand/fonts.css";
-@import "../brand/theme-fonts.css";
 
 :root {
   --public-paper: #f5f4ee;
