@@ -5,6 +5,8 @@ import { type EpisodeTopic, episodeTopicsSchema } from './episode';
 import { mentionsSchema } from './mentions';
 import { seoOverrideSchema } from './seo';
 
+export const editorialPriority = ['channel', 'category', 'intent', 'sources'] as const;
+
 const productionAudioHeaderScanBytes = 64 * 1024;
 export const productionAudioMaxDurationSeconds = 7200;
 /** Small slack so frame-scanned MP3 duration near the cap is not rejected vs ffprobe/Xing rounding. */

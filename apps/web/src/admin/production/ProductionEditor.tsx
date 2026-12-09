@@ -58,6 +58,7 @@ function Editor({ id }: { id: string }) {
   useLayoutEffect(() => {
     view.current?.closest('.admin-content-island')?.scrollTo({ top: 0, behavior: 'instant' });
   }, [section, source]);
+  // biome-ignore lint/correctness/useExhaustiveDependencies: Refresh linked snapshot after production version mutations.
   useEffect(() => {
     const controller = new AbortController();
     adminService
@@ -67,7 +68,7 @@ function Editor({ id }: { id: string }) {
       )
       .catch(() => setLinkedSnapshot(null));
     return () => controller.abort();
-  }, [id]);
+  }, [id, production?.version]);
   if (!production)
     return (
       <div className="admin-page">
@@ -233,6 +234,7 @@ function Editor({ id }: { id: string }) {
                 </details>
                 <PublicationPanel
                   production={production}
+                  linkedSnapshot={linkedSnapshot}
                   categoryName={categoryName}
                   pending={
                     vm.pending ||

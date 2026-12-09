@@ -2,6 +2,7 @@ import { Button, Field, Input, LayerCard } from '@nocoo/basalt';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@nocoo/basalt/components/tabs';
 import { useEffect, useState } from 'react';
 import { FramedCover } from '../../components/FramedCover';
+import type { Episode } from '../../shared/episode';
 import {
   type Production,
   type Publication,
@@ -11,7 +12,8 @@ import {
 import { formatWechat, formatXiaoyuzhou } from '../../shared/publication-format';
 import { useDraft } from '../draft/useDraft';
 import { toLocalDateTime } from '../model';
-import { PublicationSocialPreview } from '../seo/PublicationSocialPreview';
+import { EpisodeSocialPreview } from '../seo/EpisodeSocialPreview';
+import { productionPreviewEpisode } from '../seo/social-preview.model';
 import { CoverDownload } from './CoverDownload';
 import { Choice, Confirm, CopyButton } from './controls';
 import { dateLabel } from './model';
@@ -21,12 +23,14 @@ type PublicationDraft = Pick<Publication, 'platform' | 'publishedAt'> & { url?: 
 
 export function PublicationPanel({
   production,
+  linkedSnapshot,
   categoryName,
   pending,
   mutate,
   onDirty,
 }: {
   production: Production;
+  linkedSnapshot: Episode | null;
   categoryName: string;
   pending: boolean;
   mutate: (operation: () => Promise<{ production: Production }>, message: string) => Promise<boolean>;
@@ -79,7 +83,15 @@ export function PublicationPanel({
             />
           </div>
         )}
-        <PublicationSocialPreview production={production} />
+        <EpisodeSocialPreview
+          episode={linkedSnapshot ?? productionPreviewEpisode(production)}
+          saved={linkedSnapshot ?? undefined}
+          notice={
+            linkedSnapshot
+              ? '预览当前节目发布快照，不是制作中的修订。草稿或未来发布时间的快照不加载公开分享图；确认发布后才同步新的内容。'
+              : '制作草稿推演：使用当前已保存的制作内容；尚未有节目发布快照，不请求公开分享图。'
+          }
+        />
         <Tabs defaultValue="wechat">
           <TabsList aria-label="发布平台预览">
             <TabsTrigger value="wechat">微信公众号</TabsTrigger>

@@ -112,7 +112,3 @@ export function lexTranscriptDocument(markdown: string): TranscriptDocument {
     hasSpeakerTurns: groups.some((group) => group.kind === 'speaker'),
   };
 }
-
-export function tokensToMarkdown(tokens: Token[]) {
-  return tokens.map((token) => token.raw).join('');
-}

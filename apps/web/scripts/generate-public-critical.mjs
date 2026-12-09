@@ -4,6 +4,55 @@ import { fileURLToPath } from 'node:url';
 
 const root = fileURLToPath(new URL('../', import.meta.url));
 const read = (path) => readFileSync(join(root, path), 'utf8');
+const norm = (value) => value.replace(/\s+/g, ' ').trim();
+
+const criticalSelectors = new Set([
+  ':root',
+  'html[data-public-theme]',
+  'html[data-public-theme] body',
+  '.brand-wordmark',
+  '.brand-symbol',
+  '.brand-lockup',
+  '.brand-lockup > .brand-wordmark',
+  '.brand-lockup > .brand-symbol',
+  '.public-site',
+  '.public-site main',
+  '.public-site *',
+  '.public-site *::before',
+  '.public-site *::after',
+  '.public-site a',
+  '.public-site button',
+  '.public-site input',
+  '.public-site :is(h1, h2, h3, p, figure)',
+  '.public-site img',
+  '.public-site .wrap',
+  '.public-site .eyebrow',
+  '.public-site .site-header',
+  '.public-site .wordmark',
+  '.public-site .brand-caption',
+  '.public-site .main-nav',
+  '.public-site .header-listen',
+  '.public-site .menu-button',
+  '.public-site .pill-button',
+  '.public-site .pill-button.dark',
+  '.public-site .text-link',
+  '.public-site .page-heading h1',
+  '.public-site .catalogue-tools',
+  '.public-site .detail-page',
+  '.public-site .episode-bar',
+  '.public-site .episode-crumbs',
+  '.public-site .episode-bar-actions',
+  '.public-site .episode-bar-button',
+  '.public-site .episode-bar-pager',
+  '.public-site .episode-layout',
+  '.public-site .detail-art',
+  '.public-site .episode-grid',
+  '.public-site .episode-art',
+  '.public-site .site-footer',
+  '.public-site .site-footer-inner',
+  '.public-site .site-footer-body',
+  '.public-site .sr-only',
+]);
 
 function minify(css) {
   return css
@@ -11,6 +60,44 @@ function minify(css) {
     .replace(/\s+/g, ' ')
     .replace(/\s*([{}:;,>+~])\s*/g, '$1')
     .trim();
+}
+
+function splitSelectors(selector) {
+  const parts = [];
+  let depth = 0;
+  let start = 0;
+  for (let i = 0; i < selector.length; i++) {
+    if (selector[i] === '(' || selector[i] === '[') depth++;
+    else if (selector[i] === ')' || selector[i] === ']') depth--;
+    else if (selector[i] === ',' && depth === 0) {
+      parts.push(norm(selector.slice(start, i)));
+      start = i + 1;
+    }
+  }
+  parts.push(norm(selector.slice(start)));
+  return parts.filter(Boolean);
+}
+
+function extractCriticalShell(css) {
+  const source = css.replace(/\/\*[\s\S]*?\*\//g, '').replace(/@import[^;]+;/g, '');
+  const out = [];
+  let index = 0;
+  while (index < source.length) {
+    const open = source.indexOf('{', index);
+    if (open < 0) break;
+    const selector = norm(source.slice(index, open));
+    let depth = 0;
+    let cursor = open;
+    for (; cursor < source.length; cursor++) {
+      if (source[cursor] === '{') depth++;
+      else if (source[cursor] === '}' && --depth === 0) break;
+    }
+    if (!selector.startsWith('@') && splitSelectors(selector).some((s) => criticalSelectors.has(s))) {
+      out.push(source.slice(index, cursor + 1));
+    }
+    index = cursor + 1;
+  }
+  return out.join('\n');
 }
 
 function extractMedia(css, query) {
@@ -21,12 +108,9 @@ function extractMedia(css, query) {
   let i = start;
   for (; i < css.length; i++) {
     if (css[i] === '{') depth++;
-    if (css[i] === '}') {
-      depth--;
-      if (depth === 0) {
-        i++;
-        break;
-      }
+    if (css[i] === '}' && --depth === 0) {
+      i++;
+      break;
     }
   }
   return css.slice(start, i);
@@ -42,16 +126,13 @@ function extractPrefix(css, startNeedle, endNeedle) {
 
 const hero = read('src/public/hero.css');
 const publicCss = read('src/public/public.css');
-const shell = read('src/public/public-critical-shell.css');
 const framed = read('src/components/FramedCover.css');
 
-const baseHero = extractPrefix(hero, '.public-site .home-hero {', '@media');
 const parts = [
-  shell,
+  extractCriticalShell(publicCss),
   framed,
-  baseHero,
+  extractPrefix(hero, '.public-site .home-hero {', '@media'),
   extractMedia(hero, '(max-width: 760px)'),
-  extractMedia(hero, '(max-width: 480px)'),
   extractMedia(publicCss, '(max-width: 760px)'),
   extractMedia(publicCss, '(max-width: 480px)'),
 ];

@@ -8,8 +8,8 @@ import {
 } from '@his-fm/contracts';
 import { Miniflare } from 'miniflare';
 import { afterAll, beforeAll, beforeEach, expect, it, vi } from 'vitest';
-import { editorialPriority } from '../../src/shared/channel';
 import type { AgentTokenRecord, Production } from '../../src/shared/production';
+import { editorialPriority } from '../../src/shared/production';
 import worker from '../../worker';
 import { brief } from './production-fixture';
 

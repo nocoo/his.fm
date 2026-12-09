@@ -1,5 +1,5 @@
-import { editorialPriority } from '../src/shared/channel';
 import type { Actor } from '../src/shared/production';
+import { editorialPriority } from '../src/shared/production';
 import { requireScope } from './authorization';
 import { HttpError, json } from './http';
 

@@ -9,6 +9,11 @@
   text-rendering: optimizeLegibility;
   -webkit-font-smoothing: antialiased;
 }
+html[data-public-theme],
+html[data-public-theme] body {
+  background: var(--public-chrome);
+  color-scheme: light;
+}
 html:has(.appearance-gate),
 html:has(.appearance-gate) body {
   background: var(--public-paper);

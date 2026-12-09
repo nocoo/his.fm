@@ -40,7 +40,6 @@ export default defineConfig({
         'src/shared/seo-head.ts',
         'src/shared/seo.ts',
         'src/shared/seo-resolve.ts',
-        'src/shared/mentions-format.ts',
       ],
       thresholds: {
         statements: 90,

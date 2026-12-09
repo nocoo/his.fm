@@ -12,7 +12,6 @@ import { z } from 'zod';
 import { version } from '../../../package.json';
 import { appearanceSchema, appearanceUpdateSchema, themeIdSchema } from '../src/shared/appearance';
 import { categoryInputSchema, categoryMutationSchema, categorySchema } from '../src/shared/category';
-import { editorialPriority } from '../src/shared/channel';
 import {
   episodeCreateSchema,
   episodeDisplaySchema,
@@ -25,6 +24,7 @@ import {
   agentActions,
   briefCreateSchema,
   briefSchema,
+  editorialPriority,
   type Production,
   productionActionSchema,
   productionAudioBindSchema,

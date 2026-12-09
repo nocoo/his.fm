@@ -24,7 +24,7 @@ const ChannelPage = lazy(() => import('./channel/ChannelPage'));
 const StoragePage = lazy(() => import('./storage/StoragePage'));
 const AppearancePage = lazy(() => import('./appearance/AppearancePage'));
 const SeoPage = lazy(() => import('./seo/SeoPage'));
-const VoicePreviewPage = lazy(() => import('./voice-preview/VoicePreviewPage'));
+const VoicePreviewPage = lazy(() => import('./voice-preview/VoicePreview'));
 
 function StudioLoading({ label }: { label: string }) {
   return <LoadingScreen label={label} mark={<BrandSymbol className="admin-loading-mark" />} />;

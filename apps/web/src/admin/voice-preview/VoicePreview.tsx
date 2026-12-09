@@ -269,3 +269,11 @@ export function VoicePreviewContent() {
     </section>
   );
 }
+
+export default function VoicePreviewPage() {
+  return (
+    <div className="admin-page">
+      <VoicePreviewContent />
+    </div>
+  );
+}

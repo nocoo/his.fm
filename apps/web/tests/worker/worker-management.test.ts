@@ -5,9 +5,9 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vites
 import { version } from '../../../../package.json';
 import { themeChromeColor, themeFaviconPngSrc, themeFaviconSrc, themes } from '../../src/brand/themes';
 import { type Appearance, appearanceSchema, themeIds } from '../../src/shared/appearance';
-import { editorialPriority } from '../../src/shared/channel';
 import type { Episode, EpisodeInput } from '../../src/shared/episode';
 import {
+  editorialPriority,
   type Production,
   productionAudioMaxBytes,
   productionAudioMaxDurationSeconds,
@@ -22,7 +22,6 @@ import {
   serviceCapabilitiesSchema,
   serviceManifestSchema,
 } from '../../worker/agent-contract';
-import { channelDefault } from '../../worker/prompt-defaults';
 import { agent, brief, fixture, readyFixture } from './production-fixture';
 import {
   audience,
@@ -597,16 +596,6 @@ describe('agent discovery and real bearer routing', () => {
   it('persists owner positioning, protects private content and injects the latest revision into all tasks', async () => {
     await env.DB.prepare('DELETE FROM channel_profile').run();
     expect(await (await call('/admin/api/channel')).json()).toEqual({ priority: [...editorialPriority] });
-    for (const phrase of [
-      '年轻程序员',
-      'well-being',
-      '不谄媚',
-      '政治',
-      '未成年人',
-      '单人播讲',
-      '复述这些原则',
-    ])
-      expect(channelDefault).toContain(phrase);
     expect((await call('/api/agent/channel')).status).toBe(401);
     const secret = (await (
       await call('/admin/api/agent-tokens', {

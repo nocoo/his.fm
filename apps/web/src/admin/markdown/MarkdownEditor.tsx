@@ -22,8 +22,8 @@ import {
 } from '@nocoo/basalt/icons';
 import CodeMirror, { type ReactCodeMirrorRef } from '@uiw/react-codemirror';
 import { useDeferredValue, useMemo, useRef, useState, useSyncExternalStore } from 'react';
+import { ReadingText } from '../../shared/ReadingText';
 import { CopyButton } from '../production/controls';
-import { ReadingText } from '../production/ReadingText';
 import { prefixLines, wrapSelection } from './commands';
 import './markdown.css';
 

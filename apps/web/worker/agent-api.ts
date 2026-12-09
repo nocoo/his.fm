@@ -2,12 +2,12 @@ import { createHash } from 'node:crypto';
 import { hasScope } from '@his-fm/contracts';
 import instructions from '../../../docs/api-onboarding.md?raw';
 import { version } from '../../../package.json';
-import { editorialPriority } from '../src/shared/channel';
 import {
   type Actor,
   actionNames,
   agentActions,
   agentEditableFields,
+  editorialPriority,
   type Production,
   productionAudioMaxBytes,
   productionAudioMaxDurationSeconds,

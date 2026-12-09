@@ -21,13 +21,13 @@ import {
   productionAudioMaxDurationSeconds,
   productionAudioMp3MaxBytes,
 } from '../../shared/production';
+import { ReadingText } from '../../shared/ReadingText';
 import { DraftConflicts } from '../draft/DraftConflicts';
 import { useDraft } from '../draft/useDraft';
 import { MarkdownEditor } from '../markdown/MarkdownEditor';
 import { TopicsEditor } from '../TopicsEditor';
 import { CoverDownload } from './CoverDownload';
 import { Confirm } from './controls';
-import { ReadingText } from './ReadingText';
 import { productionService } from './service';
 
 const coverRules =

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { editorialPriority } from '../../src/shared/channel';
+import { editorialPriority } from '../../src/shared/production';
 import { routeChannel } from '../../worker/channel';
 import { human } from './production-fixture';
 

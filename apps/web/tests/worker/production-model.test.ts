@@ -10,7 +10,6 @@ import { agentOpenApi } from '../../worker/agent-contract';
 import { applyAction, applyPatch, editAssets, requireFinalAssets } from '../../worker/production-model';
 import { productionPrompts } from '../../worker/production-prompts';
 import { appendEvent, mediaUrl, nextVersion } from '../../worker/production-store';
-import { defaultPrompts } from '../../worker/prompt-defaults';
 import { agent, fixture, fullAgent, human, readyFixture } from './production-fixture';
 
 describe('production approvals and revision state machine', () => {
@@ -367,7 +366,7 @@ describe('audit and production prompts', () => {
       {
         id: 'editorial',
         title: '优先级',
-        body: defaultPrompts.editorial,
+        body: '编辑原则：不得为了符合观点而歪曲证据。',
         order: 2,
         enabled: true,
         mode: 'override',

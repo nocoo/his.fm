@@ -2,10 +2,19 @@ import type { PublicCategory } from './category';
 import { iso8601Duration } from './duration-iso8601';
 import type { PublicEpisode } from './episode';
 import { episodeCanonicalUrl, episodePublicPath } from './episode-url';
-import { podcastEpisodeMentionsJsonLd } from './mentions-format';
+import type { Mention } from './mentions';
 import { APPLE_PODCASTS_URL } from './public-cache-policy';
 import { programmeColumnDescription } from './public-copy';
 import type { SiteSeo } from './seo';
+
+export function podcastEpisodeMentionsJsonLd(mentions: Mention[]) {
+  return mentions.map((mention) => ({
+    '@type': 'Thing',
+    name: mention.name,
+    description: mention.description,
+    ...(mention.url ? { url: mention.url } : {}),
+  }));
+}
 
 export function podcastAuthorJsonLd(site: SiteSeo) {
   return {
