@@ -257,10 +257,6 @@ html:has(.appearance-gate) body {
   background: var(--ink);
   color: var(--paper);
 }
-.public-site .pill-button.outline {
-  background: transparent;
-  border-color: currentColor;
-}
 .public-site .text-link {
   display: inline-flex;
   align-items: center;
@@ -307,7 +303,8 @@ html:has(.appearance-gate) body {
   line-height: 1.55;
   margin-top: 14px;
 }
-.public-site .section-heading > .text-link {
+.public-site .section-heading > .text-link,
+.public-site .programme-heading > .text-link {
   flex: none;
 }
 .public-site .episode-section {
@@ -350,7 +347,6 @@ html:has(.appearance-gate) body {
 }
 .public-site .programme-heading > .text-link {
   margin-left: auto;
-  flex: none;
 }
 .public-site .episode-card {
   min-width: 0;
@@ -386,8 +382,7 @@ html:has(.appearance-gate) body {
   width: 60%;
   height: 60%;
 }
-.public-site .episode-card:hover .art-arrow,
-.public-site .episode-card:focus-within .art-arrow {
+.public-site .episode-card:is(:hover, :focus-within) .art-arrow {
   opacity: 1;
   transform: none;
 }
@@ -407,7 +402,7 @@ html:has(.appearance-gate) body {
   font-weight: 500;
   overflow-wrap: anywhere;
 }
-.public-site .episode-card h3 a:hover {
+.public-site :is(.episode-card h3, .about-programme-recent) a:hover {
   text-decoration: underline;
   text-underline-offset: 5px;
 }
@@ -437,12 +432,12 @@ html:has(.appearance-gate) body {
   gap: 20px;
   padding-block: 48px;
 }
-.public-site .library-message h3,
-.public-site .library-message h2 {
+.public-site .library-message :is(h2, h3) {
   font-size: 25px;
   font-weight: 450;
 }
-.public-site .library-message p {
+.public-site .library-message p,
+.public-site .footer-motto {
   color: var(--muted);
 }
 .public-site .episode-skeleton {
@@ -457,7 +452,7 @@ html:has(.appearance-gate) body {
   }
 }
 .public-site .interlude-inner {
-  background: var(--accent);
+  background: var(--interlude-bg, var(--accent));
   padding: 45px;
   position: relative;
   overflow: hidden;
@@ -523,19 +518,19 @@ html:has(.appearance-gate) body {
   gap: clamp(26px, 4vw, 64px);
   align-items: center;
   padding: clamp(28px, 3.6vw, 56px);
-  background-color: var(--ink);
-  background-image: image-set(
-    url("/images/subscribe-texture-20261025-768.webp") 1x,
-    url("/images/subscribe-texture-20261025-1536.webp") 2x
-  );
-  background-size: cover;
-  background-position: center;
-  background-repeat: no-repeat;
+  background:
+    var(--ink)
+    image-set(
+      url("/images/subscribe-texture-20261025-768.webp") 1x,
+      url("/images/subscribe-texture-20261025-1536.webp") 2x
+    )
+    center / cover no-repeat;
   background-blend-mode: soft-light;
   color: var(--paper);
   border-radius: var(--radius);
 }
-.public-site .subscribe-copy {
+.public-site .subscribe-copy,
+.public-site .subscribe-options {
   position: relative;
   z-index: 1;
 }
@@ -553,10 +548,7 @@ html:has(.appearance-gate) body {
   color: color-mix(in srgb, var(--paper) 74%, var(--ink));
 }
 .public-site .subscribe-options {
-  position: relative;
-  z-index: 1;
   display: grid;
-  gap: 0;
   border-top: 1px solid color-mix(in srgb, var(--paper) 26%, var(--ink));
 }
 .public-site .subscribe-option {
@@ -570,12 +562,10 @@ html:has(.appearance-gate) body {
 .public-site .subscribe-option > * {
   transition: transform 0.2s ease;
 }
-.public-site .subscribe-option:hover,
-.public-site .subscribe-option:focus-visible {
+.public-site .subscribe-option:is(:hover, :focus-visible) {
   background-color: color-mix(in srgb, var(--paper) 7%, transparent);
 }
-.public-site .subscribe-option:hover > *,
-.public-site .subscribe-option:focus-visible > * {
+.public-site .subscribe-option:is(:hover, :focus-visible) > * {
   transform: translateX(10px);
 }
 .public-site .subscribe-mark {
@@ -652,9 +642,6 @@ html:has(.appearance-gate) body {
   gap: 22px;
   min-width: 0;
 }
-.public-site .site-footer-identity p {
-  margin: 0;
-}
 .public-site .zhengli-mark {
   display: inline-flex;
   align-items: center;
@@ -693,17 +680,22 @@ html:has(.appearance-gate) body {
   gap: 8px 12px;
   margin-left: auto;
 }
-.public-site .site-footer-links a {
+.public-site :is(.site-footer-links, .site-footer-bottom) a {
   display: inline-flex;
   align-items: center;
   justify-content: center;
+  gap: 8px;
   min-width: 24px;
   min-height: 24px;
   padding: 4px 6px;
   margin: -4px -6px;
 }
-.public-site .site-footer-links a:hover {
+.public-site :is(.site-footer-links, .site-footer-bottom) a:hover {
   color: var(--ink);
+}
+.public-site .site-footer-bottom a {
+  padding-inline: 2px;
+  margin-inline: -2px;
 }
 .public-site .site-footer-bottom .site-footer-inner {
   display: flex;
@@ -712,19 +704,6 @@ html:has(.appearance-gate) body {
   justify-content: space-between;
   gap: 10px 24px;
   padding-block: 16px 20px;
-}
-.public-site .site-footer-bottom a {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  gap: 8px;
-  min-width: 24px;
-  min-height: 24px;
-  padding: 4px 2px;
-  margin: -4px -2px;
-}
-.public-site .site-footer-bottom a:hover {
-  color: var(--ink);
 }
 .public-site .location-signature {
   display: inline-flex;
@@ -771,9 +750,6 @@ html:has(.appearance-gate) body {
     opacity: 0.32;
     transform: scale(0.82);
   }
-}
-.public-site .footer-motto {
-  color: var(--muted);
 }
 .public-site .catalogue {
   padding-block: 48px 75px;
@@ -1047,7 +1023,6 @@ html:has(.appearance-gate) body {
   line-height: 1.45;
 }
 .public-site .episode-topics p {
-  margin: 0;
   padding-left: 46px;
   font-size: 15px;
   line-height: 1.85;
@@ -1073,14 +1048,17 @@ html:has(.appearance-gate) body {
   color: var(--ink);
   border-color: currentColor;
 }
-.public-site .episode-research-note,
-.public-site .episode-credits {
+.public-site :is(.episode-research-note, .episode-credits, .episode-license) {
   margin-top: 28px;
   padding-top: 18px;
   border-top: 1px solid var(--line);
   font-size: 13px;
   line-height: 1.95;
   color: var(--muted);
+}
+.public-site .episode-license {
+  margin-top: 24px;
+  font-size: 0.92rem;
 }
 .public-site .episode-mentions-disclosure {
   margin-top: 28px;
@@ -1113,7 +1091,6 @@ html:has(.appearance-gate) body {
 .public-site .episode-mentions {
   padding-bottom: 12px;
 }
-
 .public-site .episode-mentions ul {
   margin: 0;
   padding-left: 1.1rem;
@@ -1124,14 +1101,12 @@ html:has(.appearance-gate) body {
   line-height: 1.85;
   color: var(--muted);
 }
-
 .public-site .episode-mentions li {
   margin: 0 0 14px;
   break-inside: avoid;
   overflow-wrap: anywhere;
 }
-.public-site .episode-mentions li > a,
-.public-site .episode-mentions li > strong {
+.public-site .episode-mentions li > :is(a, strong) {
   display: block;
   font-weight: 500;
   color: var(--ink);
@@ -1146,15 +1121,6 @@ html:has(.appearance-gate) body {
   display: block;
   margin-top: 3px;
 }
-
-.public-site .episode-license {
-  margin-top: 24px;
-  padding-top: 18px;
-  border-top: 1px solid var(--line);
-  font-size: 0.92rem;
-  color: var(--muted);
-}
-
 .public-site .detail-meta {
   display: flex;
   flex-wrap: wrap;
@@ -1226,48 +1192,24 @@ html:has(.appearance-gate) body {
   border-top: 1px solid var(--line);
   scroll-margin-top: 25px;
 }
-.public-site .reading-tabs {
-  display: flex;
-  gap: 24px;
-  border-bottom: 1px solid var(--line);
-  margin-bottom: 26px;
-}
-.public-site .reading-tabs button {
-  border: 0;
-  border-bottom: 2px solid transparent;
-  background: transparent;
-  padding: 8px 0 14px;
-  font-size: 14px;
-}
-.public-site .reading-tabs button[aria-selected="true"] {
-  border-color: currentColor;
-}
 .public-site .readable-text {
   font-size: 16px;
   line-height: 1.85;
   overflow-wrap: anywhere;
 }
-.public-site .readable-text p,
-.public-site .readable-text ul,
-.public-site .readable-text ol,
-.public-site .readable-text blockquote,
-.public-site .readable-text pre {
+.public-site .readable-text :is(p, ul, ol, blockquote, pre) {
   margin-block: 0 16px;
 }
 .public-site .readable-text p {
   white-space: pre-line;
 }
-.public-site .readable-text h1,
-.public-site .readable-text h2,
-.public-site .readable-text h3,
-.public-site .readable-text h4 {
+.public-site .readable-text :is(h1, h2, h3, h4) {
   font-size: 22px;
   font-weight: 500;
   line-height: 1.6;
   margin-block: 28px 18px;
 }
-.public-site .readable-text ul,
-.public-site .readable-text ol {
+.public-site .readable-text :is(ul, ol) {
   padding-left: 1.35em;
 }
 .public-site .readable-text ul {
@@ -1280,7 +1222,6 @@ html:has(.appearance-gate) body {
   margin-top: 0.35em;
 }
 .public-site .readable-text a {
-  color: inherit;
   text-decoration: underline;
   text-underline-offset: 0.18em;
 }
@@ -1370,7 +1311,6 @@ html:has(.appearance-gate) body {
   width: 100%;
   height: auto;
   aspect-ratio: 3 / 2;
-  object-fit: cover;
 }
 .public-site .about-plate-copy h2 {
   font-size: clamp(30px, 3.4vw, 48px);
@@ -1488,10 +1428,6 @@ html:has(.appearance-gate) body {
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-.public-site .about-programme-recent a:hover {
-  text-decoration: underline;
-  text-underline-offset: 4px;
-}
 .public-site .about-programme-recent span {
   flex: none;
   font-size: 11px;
@@ -1501,7 +1437,6 @@ html:has(.appearance-gate) body {
 }
 .public-site .about-programme .text-link {
   justify-self: start;
-  font-size: 13px;
 }
 .public-site .about-listen {
   padding-block: 34px 48px;
@@ -1550,14 +1485,23 @@ html:has(.appearance-gate) body {
 .public-site .not-found .pill-button {
   margin-top: 30px;
 }
+
+/* Theme tokens & variants */
 .public-site[data-theme="grove"] {
   --radius: 18px;
+}
+.public-site[data-theme="soft-landing"] {
+  --radius: 28px;
 }
 .public-site:is([data-theme="soft-landing"], [data-theme="stillwood"], [data-theme="alpine-bloom"]) {
   --display: "Noto Serif SC", serif;
 }
 .public-site[data-theme="human-sample"] {
   --display: "Syne", "Noto Sans SC", sans-serif;
+  --interlude-bg: var(--secondary);
+}
+.public-site:is([data-theme="stillwood"], [data-theme="alpine-bloom"]) {
+  --interlude-bg: var(--well);
 }
 .public-site main :is(h1, h2, h3) {
   font-family: var(--display, var(--font));
@@ -1623,7 +1567,7 @@ html:has(.appearance-gate) body {
 .public-site .quiet-reflection .about-teaser-image {
   order: 0;
   width: 100%;
-  max-width: 470px;
+  max-width: var(--quiet-img-max, 470px);
   justify-self: end;
 }
 .public-site .quiet-reflection .about-teaser-copy h2 {
@@ -1632,33 +1576,37 @@ html:has(.appearance-gate) body {
   font-weight: 400;
 }
 .public-site .quiet-reflection .about-teaser-image img {
-  aspect-ratio: 1.22;
+  aspect-ratio: var(--quiet-aspect, 1.22);
 }
-.public-site[data-theme="stillwood"] .quiet-reflection .about-teaser-image img {
-  aspect-ratio: 1.18;
+.public-site[data-theme="stillwood"] {
+  --quiet-aspect: 1.18;
 }
-.public-site[data-theme="tidal-hours"] .quiet-reflection .about-teaser-image {
-  max-width: 420px;
+.public-site[data-theme="tidal-hours"] {
+  --quiet-img-max: 420px;
+}
+.public-site[data-theme="window-seat"] {
+  --quiet-aspect: 1.1;
+}
+.public-site[data-theme="window-seat"] .about-teaser-image img {
+  border-radius: 65px;
 }
 .public-site[data-theme="window-seat"] .quiet-reflection .about-teaser-image img {
-  aspect-ratio: 1.1;
   border-radius: 55px;
 }
-.public-site[data-theme="alpine-bloom"] .quiet-reflection .about-teaser-image img {
-  aspect-ratio: 1;
+.public-site[data-theme="alpine-bloom"] {
+  --quiet-aspect: 1;
 }
-.public-site[data-theme="soft-landing"] {
-  --radius: 28px;
+.public-site[data-theme="alpine-bloom"] .about-teaser-image {
+  width: 88%;
+  justify-self: center;
+}
+.public-site[data-theme="alpine-bloom"] .about-teaser-image img {
+  border-radius: 50% 50% 0 0;
+  aspect-ratio: 1;
 }
 .public-site[data-theme="soft-landing"] .interlude-inner {
   border-radius: 48% 48% 0 0 / 25% 25% 0 0;
   padding-top: 90px;
-}
-.public-site[data-theme="soft-landing"] .about-panorama {
-  border-radius: 50% 50% 0 0 / 12% 12% 0 0;
-}
-.public-site[data-theme="human-sample"] .interlude-inner {
-  background: var(--secondary);
 }
 .public-site[data-theme="human-sample"] .section-heading {
   border-top: 2px solid var(--ink);
@@ -1694,22 +1642,7 @@ html:has(.appearance-gate) body {
 .public-site[data-theme="human-sample"] .catalogue .episode-bottom {
   grid-column: 2 / 4;
 }
-.public-site[data-theme="stillwood"] .interlude-inner,
-.public-site[data-theme="alpine-bloom"] .interlude-inner {
-  background: var(--well);
-}
-.public-site[data-theme="window-seat"] .about-teaser-image img,
-.public-site[data-theme="window-seat"] .about-panorama {
-  border-radius: 65px;
-}
-.public-site[data-theme="alpine-bloom"] .about-teaser-image {
-  width: 88%;
-  justify-self: center;
-}
-.public-site[data-theme="alpine-bloom"] .about-teaser-image img {
-  border-radius: 50% 50% 0 0;
-  aspect-ratio: 1;
-}
+
 @media (max-width: 1100px) {
   .public-site .brand-caption {
     display: none;
@@ -1722,28 +1655,22 @@ html:has(.appearance-gate) body {
   }
   .public-site .episode-search {
     flex: 1;
-    min-width: 180px;
   }
   .public-site .episode-search input {
     width: 100%;
-  }
-  .public-site .site-footer-links {
-    gap: 8px 12px;
   }
   .public-site .subscribe-inner {
     grid-template-columns: minmax(0, 1fr);
   }
 }
 @media (max-width: 900px) {
-  .public-site .about-plate,
-  .public-site .about-programme-grid {
+  .public-site :is(.about-plate, .about-programme-grid, .about-story) {
     grid-template-columns: minmax(0, 1fr);
   }
   .public-site .about-plate {
     gap: 30px;
   }
   .public-site .about-story {
-    grid-template-columns: minmax(0, 1fr);
     gap: 26px;
   }
   .public-site .about-story-lead {
@@ -1771,13 +1698,16 @@ html:has(.appearance-gate) body {
 @media (max-width: 760px) {
   .public-site {
     --space: 24px;
+    --quiet-img-max: none;
   }
   .public-site .site-header {
     min-height: 74px;
     padding-block: 15px;
     gap: 20px;
   }
-  .public-site .header-listen {
+  .public-site .header-listen,
+  .public-site .footer-copyright-full,
+  .public-site .episode-bar-label {
     display: none;
   }
   .public-site .main-nav {
@@ -1793,7 +1723,6 @@ html:has(.appearance-gate) body {
   }
   .public-site .section-heading .eyebrow {
     max-width: 220px;
-    font-size: 11px;
   }
   .public-site .text-link {
     font-size: 12px;
@@ -1836,10 +1765,6 @@ html:has(.appearance-gate) body {
     font-size: 29px;
     line-height: 1.65;
   }
-  .public-site .quiet-reflection .about-teaser-image,
-  .public-site[data-theme="tidal-hours"] .quiet-reflection .about-teaser-image {
-    max-width: none;
-  }
   .public-site[data-theme="alpine-bloom"] .quiet-reflection .about-teaser-image {
     width: 78%;
     justify-self: center;
@@ -1868,18 +1793,12 @@ html:has(.appearance-gate) body {
     gap: 10px 14px;
     margin-bottom: 20px;
   }
-  .public-site .programme-heading > .text-link {
-    margin-left: auto;
-  }
   .public-site .subscribe-inner {
     padding: 26px 22px 30px;
   }
   .public-site .subscribe-symbol {
     width: 46%;
     opacity: 0.06;
-  }
-  .public-site .footer-copyright-full {
-    display: none;
   }
   .public-site .footer-copyright-short {
     display: inline;
@@ -1925,9 +1844,6 @@ html:has(.appearance-gate) body {
   }
   .public-site .episode-bar {
     margin-bottom: 8px;
-  }
-  .public-site .episode-bar-label {
-    display: none;
   }
   .public-site .episode-bar-pager .episode-bar-button {
     width: 48px;
@@ -1998,16 +1914,11 @@ html:has(.appearance-gate) body {
     margin-top: 24px;
     padding-top: 20px;
   }
-  .public-site .episode-topics h3,
-  .public-site .episode-topics p,
-  .public-site .topic-sources {
+  .public-site :is(.episode-topics h3, .episode-topics p, .topic-sources) {
     padding-left: 32px;
   }
   .public-site .episode-topics h3 {
     font-size: 18px;
-  }
-  .public-site .readable-text {
-    font-size: 16px;
   }
   .public-site .episode-pager-cards {
     margin-top: 32px;
@@ -2053,10 +1964,9 @@ html:has(.appearance-gate) body {
     height: 76px;
     margin: 0;
   }
-  .public-site .related-episodes .episode-art .framed-cover-copy,
-  .public-site .related-episodes .art-arrow,
-  .public-site .related-episodes .episode-card > p,
-  .public-site .related-episodes .episode-bottom {
+  .public-site
+    .related-episodes
+    :is(.episode-art .framed-cover-copy, .art-arrow, .episode-card > p, .episode-bottom) {
     display: none;
   }
   .public-site .related-episodes .episode-meta {
@@ -2078,17 +1988,7 @@ html:has(.appearance-gate) body {
   .public-site .about-opening-bottom {
     font-size: 13px;
   }
-  .public-site .about-panorama {
-    height: 360px;
-    margin-inline: 0;
-  }
-  .public-site .about-panorama > span {
-    left: 24px;
-    bottom: 24px;
-    font-size: 14px;
-  }
   .public-site .about-story {
-    grid-template-columns: 1fr;
     gap: 24px;
     padding-block: 38px;
   }
@@ -2123,10 +2023,6 @@ html:has(.appearance-gate) body {
   .public-site[data-theme="human-sample"] .catalogue .episode-bottom {
     grid-column: 1 / -1;
     margin-top: 9px;
-  }
-  .public-site[data-theme="window-seat"] .about-panorama {
-    margin-inline: 20px;
-    border-radius: 40px;
   }
 }
 @media (max-width: 480px) {
@@ -2165,7 +2061,6 @@ html:has(.appearance-gate) body {
   }
   .public-site .pace-line {
     gap: 15px;
-    font-size: 11px;
   }
   .public-site .section-heading h2 {
     font-size: 25px;
@@ -2176,7 +2071,6 @@ html:has(.appearance-gate) body {
   }
   .public-site .section-heading .eyebrow {
     max-width: 230px;
-    font-size: 11px;
     letter-spacing: 0.04em;
   }
   .public-site .interlude-inner {
@@ -2242,11 +2136,7 @@ html:has(.appearance-gate) body {
   }
 }
 @media (prefers-reduced-motion: reduce) {
-  .public-site .episode-skeleton,
-  .public-site .pill-button,
-  .public-site .art-arrow,
-  .public-site .location-dot::after,
-  .public-site .subscribe-option > * {
+  .public-site :is(.episode-skeleton, .pill-button, .art-arrow, .location-dot::after, .subscribe-option > *) {
     animation: none;
     transition: none;
   }

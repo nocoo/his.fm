@@ -1,7 +1,7 @@
 import { Button } from '@nocoo/basalt';
 import { Slider } from '@nocoo/basalt/components/slider';
 import { Headphones, LoaderCircle, Pause, Play, RotateCcw, Volume2, VolumeX } from '@nocoo/basalt/icons';
-import { useEffect, useRef, useState } from 'react';
+import { type SyntheticEvent, useEffect, useRef, useState } from 'react';
 import { audioErrorMessage, formatAudioTime } from './AudioPlayer.model';
 import { FramedCover } from './FramedCover';
 import { clearMediaMetadata, setMediaMetadata } from './services/media-session';
@@ -23,7 +23,7 @@ export type AudioPlayerProps = {
 };
 
 let activeAudio: HTMLAudioElement | null = null;
-const speeds = [0.75, 1, 1.25, 1.5, 2];
+const SPEEDS = [0.75, 1, 1.25, 1.5, 2];
 
 export function AudioPlayer(props: AudioPlayerProps) {
   return <Player key={props.src} {...props} />;
@@ -56,7 +56,6 @@ function Player({
   const [speed, setSpeed] = useState(1);
   const [error, setError] = useState('');
   const [playNotice, setPlayNotice] = useState('');
-  const [coverFailed, setCoverFailed] = useState(false);
 
   useEffect(() => {
     const audio = audioRef.current;
@@ -72,14 +71,19 @@ function Player({
       mediaMetadata.current = setMediaMetadata(title, categoryName, mediaArtworkUrl);
   }, [title, categoryName, mediaArtworkUrl]);
 
+  const syncDuration = (e: SyntheticEvent<HTMLAudioElement>) => {
+    const v = e.currentTarget.duration;
+    setDuration(Number.isFinite(v) && v > 0 ? v : 0);
+  };
+  const stopLoading = () => setLoading(false);
+  const startLoading = () => setLoading(true);
+  const stopPlaying = () => setPlaying(false);
+
   async function togglePlayback() {
     const audio = audioRef.current;
     if (!audio) return;
     setPlayNotice('');
-    if (!audio.paused) {
-      audio.pause();
-      return;
-    }
+    if (!audio.paused) return audio.pause();
     try {
       await audio.play();
     } catch (cause) {
@@ -101,9 +105,21 @@ function Player({
 
   function finishSeek() {
     scrubbing.current = false;
-    const audio = audioRef.current;
-    if (audio) setPosition(audio.currentTime);
+    if (audioRef.current) setPosition(audioRef.current.currentTime);
   }
+
+  const isMuted = muted || volume === 0;
+  const statusText =
+    playNotice ||
+    (error
+      ? '无法播放'
+      : loading
+        ? '正在加载音频…'
+        : quietStatus
+          ? ''
+          : playing
+            ? '正在播放'
+            : '准备好，慢慢听');
 
   return (
     <section
@@ -117,50 +133,40 @@ function Player({
         src={src}
         preload={preload}
         hidden
-        onLoadStart={(event) =>
-          setLoading(event.currentTarget.preload !== 'none' || !event.currentTarget.paused)
-        }
-        onLoadedMetadata={(event) => {
-          const value = event.currentTarget.duration;
-          setDuration(Number.isFinite(value) && value > 0 ? value : 0);
-        }}
-        onDurationChange={(event) => {
-          const value = event.currentTarget.duration;
-          setDuration(Number.isFinite(value) && value > 0 ? value : 0);
-        }}
-        onCanPlay={() => setLoading(false)}
-        onWaiting={() => setLoading(true)}
-        onPlaying={() => setLoading(false)}
-        onSeeking={() => setLoading(true)}
+        onLoadStart={(e) => setLoading(e.currentTarget.preload !== 'none' || !e.currentTarget.paused)}
+        onLoadedMetadata={syncDuration}
+        onDurationChange={syncDuration}
+        onCanPlay={stopLoading}
+        onPlaying={stopLoading}
+        onWaiting={startLoading}
+        onSeeking={startLoading}
         onSeeked={() => {
           setLoading(false);
           if (!scrubbing.current && audioRef.current) setPosition(audioRef.current.currentTime);
         }}
-        onPlay={(event) => {
-          if (activeAudio && activeAudio !== event.currentTarget) activeAudio.pause();
-          activeAudio = event.currentTarget;
+        onPlay={(e) => {
+          if (activeAudio && activeAudio !== e.currentTarget) activeAudio.pause();
+          activeAudio = e.currentTarget;
           mediaMetadata.current = setMediaMetadata(title, categoryName, mediaArtworkUrl);
           setPlaying(true);
         }}
-        onPause={() => setPlaying(false)}
-        onEnded={() => setPlaying(false)}
-        onTimeUpdate={(event) => {
-          if (!scrubbing.current) setPosition(event.currentTarget.currentTime);
+        onPause={stopPlaying}
+        onEnded={stopPlaying}
+        onTimeUpdate={(e) => !scrubbing.current && setPosition(e.currentTarget.currentTime)}
+        onVolumeChange={(e) => {
+          setVolume(e.currentTarget.volume);
+          setMuted(e.currentTarget.muted);
         }}
-        onVolumeChange={(event) => {
-          setVolume(event.currentTarget.volume);
-          setMuted(event.currentTarget.muted);
-        }}
-        onRateChange={(event) => setSpeed(event.currentTarget.playbackRate)}
-        onError={(event) => {
+        onRateChange={(e) => setSpeed(e.currentTarget.playbackRate)}
+        onError={(e) => {
           clearMediaMetadata(mediaMetadata.current);
-          if (activeAudio === event.currentTarget) activeAudio = null;
-          setError(audioErrorMessage(event.currentTarget.error?.code));
+          if (activeAudio === e.currentTarget) activeAudio = null;
+          setError(audioErrorMessage(e.currentTarget.error?.code));
           setLoading(false);
           setPlaying(false);
         }}
       />
-      {coverUrl && !coverFailed && (
+      {coverUrl && (
         <FramedCover
           className="his-audio-cover"
           src={coverUrl}
@@ -171,7 +177,6 @@ function Player({
           categoryName={categoryName}
           alt=""
           draggable={false}
-          onCoverError={() => setCoverFailed(true)}
         />
       )}
       <div className="his-audio-body">
@@ -215,7 +220,7 @@ function Player({
               onPointerUpCapture={finishSeek}
               onPointerCancel={finishSeek}
               onLostPointerCapture={finishSeek}
-              onValueChange={([value]) => seek(value)}
+              onValueChange={([v]) => seek(v)}
             />
             <div className="his-audio-times">
               <span>{formatAudioTime(position)}</span>
@@ -230,8 +235,8 @@ function Player({
               variant="ghost"
               size="icon"
               aria-label="静音"
-              title={muted || volume === 0 ? '取消静音' : '静音'}
-              aria-pressed={muted || volume === 0}
+              title={isMuted ? '取消静音' : '静音'}
+              aria-pressed={isMuted}
               onClick={() => {
                 const audio = audioRef.current;
                 if (!audio) return;
@@ -242,7 +247,7 @@ function Player({
                 setMuted(nextMuted);
               }}
             >
-              {muted || volume === 0 ? <VolumeX aria-hidden="true" /> : <Volume2 aria-hidden="true" />}
+              {isMuted ? <VolumeX aria-hidden="true" /> : <Volume2 aria-hidden="true" />}
             </Button>
             <Slider
               className="his-audio-volume-slider"
@@ -251,10 +256,10 @@ function Player({
               min={0}
               max={100}
               step={1}
-              onValueChange={([value]) => {
+              onValueChange={([v]) => {
                 const audio = audioRef.current;
                 if (!audio) return;
-                audio.volume = value / 100;
+                audio.volume = v / 100;
                 audio.muted = false;
                 setVolume(audio.volume);
                 setMuted(false);
@@ -266,16 +271,7 @@ function Player({
             role="status"
             aria-live="polite"
           >
-            {playNotice ||
-              (error
-                ? '无法播放'
-                : loading
-                  ? '正在加载音频…'
-                  : quietStatus
-                    ? ''
-                    : playing
-                      ? '正在播放'
-                      : '准备好，慢慢听')}
+            {statusText}
             {loading && !error && !quietStatus && <LoaderCircle size={12} aria-hidden="true" />}
           </span>
           <Button
@@ -287,7 +283,7 @@ function Player({
             onClick={() => {
               const audio = audioRef.current;
               if (!audio) return;
-              const next = speeds[(speeds.indexOf(audio.playbackRate) + 1) % speeds.length];
+              const next = SPEEDS[(SPEEDS.indexOf(audio.playbackRate) + 1) % SPEEDS.length];
               audio.playbackRate = next;
               setSpeed(next);
             }}
@@ -308,10 +304,9 @@ function Player({
                 setLoading(true);
                 setPosition(0);
                 setDuration(0);
-                const audio = audioRef.current;
-                if (audio) {
-                  audio.preload = 'metadata';
-                  audio.load();
+                if (audioRef.current) {
+                  audioRef.current.preload = 'metadata';
+                  audioRef.current.load();
                 }
               }}
             >

@@ -6,89 +6,83 @@ import { usePublicData } from './PublicData';
 
 export function useEpisodes() {
   const initial = usePublicData();
-  const [episodes, setEpisodes] = useState<PublicEpisodeSummary[]>(initial?.episodes ?? []);
-  const [categories, setCategories] = useState<PublicCategory[]>(initial?.categories ?? []);
-  const [error, setError] = useState('');
-  const [loading, setLoading] = useState(!initial);
-  const [hasData, setHasData] = useState(Boolean(initial));
+  const [state, setState] = useState<{
+    episodes: PublicEpisodeSummary[];
+    categories: PublicCategory[];
+    hasData: boolean;
+    loading: boolean;
+    error: string;
+  }>({
+    episodes: initial?.episodes ?? [],
+    categories: initial?.categories ?? [],
+    hasData: Boolean(initial),
+    loading: !initial,
+    error: '',
+  });
   const [attempt, setAttempt] = useState(0);
-  const retry = useCallback(() => setAttempt((value) => value + 1), []);
+  const retry = useCallback(() => setAttempt((v) => v + 1), []);
   useEffect(() => {
     if (initial && attempt === 0) {
-      setEpisodes(initial.episodes);
-      setCategories(initial.categories);
-      setHasData(true);
-      setLoading(false);
-      setError('');
+      setState({
+        episodes: initial.episodes,
+        categories: initial.categories,
+        hasData: true,
+        loading: false,
+        error: '',
+      });
       return;
     }
     const controller = new AbortController();
-    setLoading(true);
-    setError('');
+    setState((s) => ({ ...s, loading: true, error: '' }));
     Promise.all([getEpisodes(controller.signal), getCategories(controller.signal)])
-      .then(([nextEpisodes, nextCategories]) => {
-        setEpisodes(nextEpisodes);
-        setCategories(nextCategories);
-        setHasData(true);
-      })
+      .then(([episodes, categories]) =>
+        setState({ episodes, categories, hasData: true, loading: false, error: '' }),
+      )
       .catch((cause: unknown) => {
         if (!controller.signal.aborted)
-          setError(cause instanceof Error ? cause.message : '暂时无法加载节目。');
-      })
-      .finally(() => {
-        if (!controller.signal.aborted) setLoading(false);
+          setState((s) => ({
+            ...s,
+            loading: false,
+            error: cause instanceof Error ? cause.message : '暂时无法加载节目。',
+          }));
       });
     return () => controller.abort();
   }, [attempt, initial]);
-  return { episodes, categories, error, loading, hasData, retry };
+  return { ...state, retry };
 }
 
-function matchesRoute(
-  episode: PublicEpisode | undefined,
-  category: string | undefined,
-  slug: string | undefined,
-) {
-  if (!episode || !slug) return false;
-  return category ? episode.category === category && episode.slug === slug : episode.slug === slug;
-}
+const matchesRoute = (ep: PublicEpisode | undefined, category?: string, slug?: string) =>
+  Boolean(ep && slug && ep.slug === slug && (!category || ep.category === category));
 
-/**
- * Episode bodies and mention lists are not part of the catalogue payload, so the detail page uses
- * the server-rendered episode when the request already carried it and fetches it otherwise.
- */
 export function useEpisodeDetail(category: string | undefined, slug: string | undefined) {
   const initial = usePublicData()?.episode;
   const fromServer = matchesRoute(initial, category, slug) ? initial : undefined;
-  const [episode, setEpisode] = useState<PublicEpisode | null>(fromServer ?? null);
-  const [error, setError] = useState('');
-  const [loading, setLoading] = useState(!fromServer);
+  const [state, setState] = useState<{ episode: PublicEpisode | null; loading: boolean; error: string }>({
+    episode: fromServer ?? null,
+    loading: !fromServer,
+    error: '',
+  });
   const [attempt, setAttempt] = useState(0);
-  const retry = useCallback(() => setAttempt((value) => value + 1), []);
-  // biome-ignore lint/correctness/useExhaustiveDependencies: Route parameters and the retry counter restart the request.
+  const retry = useCallback(() => setAttempt((v) => v + 1), []);
+  // biome-ignore lint/correctness/useExhaustiveDependencies: Route parameters and retry counter restart the request.
   useEffect(() => {
     if (matchesRoute(initial, category, slug)) {
-      setEpisode(initial ?? null);
-      setError('');
-      setLoading(false);
+      setState({ episode: initial ?? null, loading: false, error: '' });
       return;
     }
     const controller = new AbortController();
-    setEpisode(null);
-    setError('');
-    setLoading(true);
+    setState({ episode: null, loading: true, error: '' });
     getEpisodeDetail(category, slug, controller.signal)
-      .then((value) => {
-        if (controller.signal.aborted) return;
-        setEpisode(value);
-        setLoading(false);
-        if (!value) setError('');
-      })
+      .then((episode) => !controller.signal.aborted && setState({ episode, loading: false, error: '' }))
       .catch((cause: unknown) => {
-        if (controller.signal.aborted) return;
-        setError(cause instanceof Error ? cause.message : '这期节目暂时无法加载。');
-        setLoading(false);
+        if (!controller.signal.aborted)
+          setState({
+            episode: null,
+            loading: false,
+            error: cause instanceof Error ? cause.message : '这期节目暂时无法加载。',
+          });
       });
     return () => controller.abort();
   }, [initial, category, slug, attempt]);
-  return { episode, error, loading, retry };
+  return { ...state, retry };
 }

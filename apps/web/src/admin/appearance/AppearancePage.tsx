@@ -2,7 +2,7 @@ import { Badge, Button, LayerCard } from '@nocoo/basalt';
 import { PageHeader } from '@nocoo/basalt/components/page-header';
 import { Radio, RadioGroup } from '@nocoo/basalt/components/radio';
 import { ArrowUpRight, Check, Eye, RefreshCw } from '@nocoo/basalt/icons';
-import { BrandLockup } from '../../brand/BrandLockup';
+import { BrandLockup } from '../../brand/Brand';
 import { themeCoverFrameSrc, themeMedia, themeStyle, themes } from '../../brand/themes';
 import { themeIdSchema, themeIds } from '../../shared/appearance';
 import { getEnvironment } from '../environment';

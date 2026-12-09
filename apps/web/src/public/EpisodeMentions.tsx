@@ -1,9 +1,5 @@
 import type { Mention } from '../shared/mentions';
 
-function mentionListKey(mention: Mention) {
-  return `${mention.name}\u0000${mention.description}\u0000${mention.url ?? ''}`;
-}
-
 export function EpisodeMentions({ mentions }: { mentions: Mention[] }) {
   if (!mentions.length) return null;
   return (
@@ -13,19 +9,18 @@ export function EpisodeMentions({ mentions }: { mentions: Mention[] }) {
       </summary>
       <section className="episode-mentions" aria-label="本期提到">
         <ul>
-          {mentions.map((mention) => {
-            const description = mention.description.trim();
-            const showDescription = description.length > 0 && description !== mention.name.trim();
+          {mentions.map((m) => {
+            const desc = m.description.trim();
             return (
-              <li key={mentionListKey(mention)}>
-                {mention.url ? (
-                  <a href={mention.url} target="_blank" rel="noopener noreferrer">
-                    {mention.name}
+              <li key={`${m.name}\u0000${m.description}\u0000${m.url ?? ''}`}>
+                {m.url ? (
+                  <a href={m.url} target="_blank" rel="noopener noreferrer">
+                    {m.name}
                   </a>
                 ) : (
-                  <strong>{mention.name}</strong>
+                  <strong>{m.name}</strong>
                 )}
-                {showDescription && <span>{description}</span>}
+                {desc && desc !== m.name.trim() && <span>{desc}</span>}
               </li>
             );
           })}

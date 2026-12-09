@@ -4,7 +4,6 @@ import type { ThemeId } from '../shared/appearance';
 import { type CoverCopy, coverArtwork, coverDesignSize, coverText } from '../shared/cover-composition';
 import { useResolvedThemeId } from '../shared/useResolvedThemeId';
 
-/** Whether a prior load error should hide the cover for the current `src`. */
 export function coverErrorHidesSrc(failedCoverSrc: string | null, src: string): boolean {
   return failedCoverSrc === src;
 }
@@ -32,25 +31,18 @@ export function FramedCover({
   episodeNumber,
   categoryName,
   onCoverError,
-  loading,
-  width,
-  height,
-  draggable,
-  srcSet,
-  sizes,
-  fetchPriority,
-  decoding,
+  ...imgProps
 }: FramedCoverProps) {
   const { themeId: resolvedTheme, resolved: themeResolved } = useResolvedThemeId(themeId);
   const frameSrc = themeResolved ? themeCoverFrameSrc(resolvedTheme) : null;
   const [failedFrame, setFailedFrame] = useState<string | null>(null);
   const [failedCoverSrc, setFailedCoverSrc] = useState<string | null>(null);
   const frameFailed = !frameSrc || failedFrame === frameSrc;
-  const coverFailed = coverErrorHidesSrc(failedCoverSrc, src);
-  const art = coverArtwork(resolvedTheme);
-  const text = coverText(resolvedTheme, { title, episodeNumber, categoryName });
+  if (coverErrorHidesSrc(failedCoverSrc, src)) return null;
 
-  if (coverFailed) return null;
+  const art = coverArtwork(resolvedTheme);
+  const pct = (v: number) => `${(v / coverDesignSize) * 100}%`;
+  const text = coverText(resolvedTheme, { title, episodeNumber, categoryName });
 
   return (
     <div
@@ -58,26 +50,14 @@ export function FramedCover({
       data-cover-theme={themeResolved ? resolvedTheme : undefined}
     >
       <img
+        {...imgProps}
         className={`framed-cover-image ${imageClassName}`.trim()}
         src={src}
-        srcSet={srcSet}
-        sizes={sizes}
         alt={alt}
-        loading={loading}
-        fetchPriority={fetchPriority}
-        decoding={decoding}
-        width={width}
-        height={height}
-        draggable={draggable}
         style={
           frameFailed
             ? undefined
-            : {
-                left: `${(art.x / coverDesignSize) * 100}%`,
-                top: `${(art.y / coverDesignSize) * 100}%`,
-                width: `${(art.width / coverDesignSize) * 100}%`,
-                height: `${(art.height / coverDesignSize) * 100}%`,
-              }
+            : { left: pct(art.x), top: pct(art.y), width: pct(art.width), height: pct(art.height) }
         }
         onError={() => {
           setFailedCoverSrc(src);
@@ -91,7 +71,7 @@ export function FramedCover({
             src={frameSrc}
             alt=""
             aria-hidden="true"
-            loading={loading}
+            loading={imgProps.loading}
             width={coverDesignSize}
             height={coverDesignSize}
             onError={() => setFailedFrame(frameSrc)}

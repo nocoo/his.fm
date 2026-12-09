@@ -5,30 +5,19 @@ import { formatEpisodeLabel } from '../shared/episode-display';
 import { categoriesWithIndexableEpisodes } from '../shared/public-index';
 
 export function relatedEpisodes(episodes: PublicEpisodeSummary[], current: PublicEpisodeSummary, limit = 3) {
-  const sameColumn = episodes
-    .filter((episode) => episode.id !== current.id && episode.category === current.category)
-    .sort(compareColumnEpisodes);
-  const fallback = episodes.filter(
-    (episode) => episode.id !== current.id && episode.category !== current.category,
-  );
-  return [...sameColumn, ...fallback].slice(0, limit);
+  const others = episodes.filter((e) => e.id !== current.id);
+  const same = others.filter((e) => e.category === current.category).sort(compareColumnEpisodes);
+  return [...same, ...others.filter((e) => e.category !== current.category)].slice(0, limit);
 }
 
 export function adjacentEpisodesInColumn(episodes: PublicEpisodeSummary[], current: PublicEpisodeSummary) {
-  const column = episodes
-    .filter((episode) => episode.category === current.category)
-    .sort(compareColumnEpisodes);
-  const index = column.findIndex((episode) => episode.id === current.id);
-  if (index < 0) return { previous: null, next: null };
-  return {
-    previous: index < column.length - 1 ? column[index + 1] : null,
-    next: index > 0 ? column[index - 1] : null,
-  };
+  const col = episodes.filter((e) => e.category === current.category).sort(compareColumnEpisodes);
+  const idx = col.findIndex((e) => e.id === current.id);
+  if (idx < 0) return { previous: null, next: null };
+  return { previous: col[idx + 1] ?? null, next: col[idx - 1] ?? null };
 }
 
-export function catalogueCategoryFromSearch(category: string | null) {
-  return category ?? 'all';
-}
+export const catalogueCategoryFromSearch = (category: string | null) => category ?? 'all';
 
 export function catalogueSearchParamsForCategory(searchParams: URLSearchParams, next: string) {
   const params = new URLSearchParams(searchParams);
@@ -39,73 +28,64 @@ export function catalogueSearchParamsForCategory(searchParams: URLSearchParams, 
 }
 
 export function catalogueHref(searchParams: URLSearchParams, category: string) {
-  const params = catalogueSearchParamsForCategory(searchParams, category).toString();
-  return `/episodes${params ? `?${params}` : ''}`;
+  const qs = catalogueSearchParamsForCategory(searchParams, category).toString();
+  return `/episodes${qs ? `?${qs}` : ''}`;
 }
 
-export function categoriesWithEpisodes(categories: PublicCategory[], episodes: PublicEpisodeSummary[]) {
-  return categoriesWithIndexableEpisodes(categories, episodes);
-}
+export const categoriesWithEpisodes = categoriesWithIndexableEpisodes;
 
 export function filterEpisodes(episodes: PublicEpisodeSummary[], category: string, query: string) {
-  const search = query.trim().toLocaleLowerCase();
+  const q = query.trim().toLocaleLowerCase();
   const filtered = episodes.filter(
-    (episode) =>
-      (category === 'all' || episode.category === category) &&
-      [episode.title, episode.summary, ...episode.tags].join(' ').toLocaleLowerCase().includes(search),
+    (e) =>
+      (category === 'all' || e.category === category) &&
+      [e.title, e.summary, ...e.tags].join(' ').toLocaleLowerCase().includes(q),
   );
   return category === 'all' ? filtered : filtered.sort(compareColumnEpisodes);
 }
 
-export function categoryLabel(category: PublicEpisodeSummary['category'], categories: PublicCategory[]) {
-  return categories.find((item) => item.id === category)?.name;
-}
+export const categoryLabel = (category: PublicEpisodeSummary['category'], categories: PublicCategory[]) =>
+  categories.find((c) => c.id === category)?.name;
 
-export function episodeDisplayLabel(
+export const episodeDisplayLabel = (
   episode: Pick<PublicEpisodeSummary, 'category' | 'episodeNumber'>,
   categories: PublicCategory[],
-): string {
-  const name = categoryLabel(episode.category, categories);
-  return name
-    ? formatEpisodeLabel(name, episode.episodeNumber)
-    : formatEpisodeLabel('栏目', episode.episodeNumber);
-}
-export async function getCategories(signal?: AbortSignal): Promise<PublicCategory[]> {
-  const response = await fetch('/api/categories', { signal });
-  if (!response.ok) throw new Error('栏目暂时没有加载出来，请再试一次。');
-  return ((await response.json()) as { categories: PublicCategory[] }).categories;
+) => formatEpisodeLabel(categoryLabel(episode.category, categories) ?? '栏目', episode.episodeNumber);
+
+export const durationLabel = (seconds: number) =>
+  seconds > 0 ? `${Math.ceil(seconds / 60)} 分钟` : '时长待定';
+
+const dateFmt = new Intl.DateTimeFormat('zh-CN', {
+  year: 'numeric',
+  month: '2-digit',
+  day: '2-digit',
+  timeZone: 'Asia/Shanghai',
+});
+export const dateLabel = (date: string | null) =>
+  date ? dateFmt.format(new Date(date)).replaceAll('/', '.') : '即将发布';
+
+async function fetchJson<T>(url: string, errorMessage: string, init?: RequestInit): Promise<T> {
+  const res = await fetch(url, init);
+  if (!res.ok) throw new Error(errorMessage);
+  return (await res.json()) as T;
 }
 
-export function durationLabel(seconds: number) {
-  return seconds > 0 ? `${Math.ceil(seconds / 60)} 分钟` : '时长待定';
-}
+export const getCategories = (signal?: AbortSignal) =>
+  fetchJson<{ categories: PublicCategory[] }>('/api/categories', '栏目暂时没有加载出来，请再试一次。', {
+    signal,
+  }).then((r) => r.categories);
 
-export function dateLabel(date: string | null) {
-  return date
-    ? new Intl.DateTimeFormat('zh-CN', {
-        year: 'numeric',
-        month: '2-digit',
-        day: '2-digit',
-        timeZone: 'Asia/Shanghai',
-      })
-        .format(new Date(date))
-        .replaceAll('/', '.')
-    : '即将发布';
-}
+export const getEpisodes = (signal?: AbortSignal) =>
+  fetchJson<{ episodes: PublicEpisodeSummary[] }>('/api/episodes', '节目暂时没有加载出来，请再试一次。', {
+    signal,
+  }).then((r) => r.episodes);
 
-export async function getEpisodes(signal?: AbortSignal): Promise<PublicEpisodeSummary[]> {
-  const response = await fetch('/api/episodes', { signal });
-  if (!response.ok) throw new Error('节目暂时没有加载出来，请再试一次。');
-  const result = (await response.json()) as { episodes: PublicEpisodeSummary[] };
-  return result.episodes;
-}
-
-export function episodeRequestPath(category?: string, slug?: string) {
-  if (!slug) return null;
-  return category
-    ? `/api/episodes/${encodeURIComponent(category)}/${encodeURIComponent(slug)}`
-    : `/api/episodes/${encodeURIComponent(slug)}`;
-}
+export const episodeRequestPath = (category?: string, slug?: string) =>
+  !slug
+    ? null
+    : category
+      ? `/api/episodes/${encodeURIComponent(category)}/${encodeURIComponent(slug)}`
+      : `/api/episodes/${encodeURIComponent(slug)}`;
 
 export async function getEpisodeDetail(
   category: string | undefined,
@@ -114,18 +94,19 @@ export async function getEpisodeDetail(
 ): Promise<PublicEpisode | null> {
   const path = episodeRequestPath(category, slug);
   if (!path) return null;
-  const response = await fetch(path, { signal });
-  if (response.status === 404) return null;
-  if (!response.ok) throw new Error('这期节目暂时没有加载出来，请再试一次。');
-  const result = (await response.json()) as { episode: PublicEpisode };
-  return result.episode;
+  const res = await fetch(path, { signal });
+  if (res.status === 404) return null;
+  if (!res.ok) throw new Error('这期节目暂时没有加载出来，请再试一次。');
+  return ((await res.json()) as { episode: PublicEpisode }).episode;
 }
 
 export async function getAppearance(signal?: AbortSignal) {
-  const response = await fetch('/api/appearance', { signal, cache: 'no-store' });
-  if (!response.ok) throw new Error('网站外观暂时没有加载出来，请再试一次。');
-  const result = (await response.json()) as { appearance?: unknown };
-  const parsed = publicAppearanceSchema.safeParse(result.appearance);
+  const { appearance } = await fetchJson<{ appearance?: unknown }>(
+    '/api/appearance',
+    '网站外观暂时没有加载出来，请再试一次。',
+    { signal, cache: 'no-store' },
+  );
+  const parsed = publicAppearanceSchema.safeParse(appearance);
   if (!parsed.success) throw new Error('网站外观设置无法识别，请稍后重试。');
   return parsed.data;
 }

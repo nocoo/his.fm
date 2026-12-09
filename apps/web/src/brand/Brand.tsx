@@ -42,3 +42,12 @@ export function BrandSymbol({ className = '' }: { className?: string }) {
     </svg>
   );
 }
+
+export function BrandLockup() {
+  return (
+    <span className="brand-lockup">
+      <Wordmark />
+      <BrandSymbol />
+    </span>
+  );
+}

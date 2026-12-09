@@ -1,13 +1,21 @@
 import { ArrowDown, ArrowUpRight, Headphones } from '@nocoo/basalt/icons';
 import { BrandSymbol, Wordmark } from '../brand/Brand';
 import { themeMedia, themes } from '../brand/themes';
+import type { ThemeId } from '../shared/appearance';
 import type { PublicEpisodeSummary } from '../shared/episode';
 import { episodePublicPath } from '../shared/episode-url';
 import { PublicLink, useAppearance } from './Appearance';
 import { durationLabel } from './model';
 
+const SPLIT_THEMES = new Set<string>(['interval', 'human-sample', 'window-seat']);
+const QUIET_THEMES = new Set<ThemeId>(['stillwood', 'tidal-hours', 'alpine-bloom']);
+const HANDWRITING: Partial<Record<ThemeId, [string, string]>> = {
+  'soft-landing': ['a softer', 'landing.'],
+  'tidal-hours': ['at your', 'own tide.'],
+};
+
 export function heroImageSizes(id: string) {
-  const split = ['interval', 'human-sample', 'window-seat'].includes(id);
+  const split = SPLIT_THEMES.has(id);
   return {
     sizes: split ? 'max(52vw, 825px)' : 'max(100vw, 1290px)',
     mobileSizes: split ? 'max(calc(100vw - 48px), 370px)' : 'max(100vw, 740px)',
@@ -54,10 +62,11 @@ export function ThemeImage({
 export function Hero({ featured, episodeLabel }: { featured?: PublicEpisodeSummary; episodeLabel?: string }) {
   const { id } = useAppearance();
   const theme = themes[id];
-  const imageSizes = heroImageSizes(id);
-  const quiet = ['stillwood', 'tidal-hours', 'alpine-bloom'].includes(id);
+  const quiet = QUIET_THEMES.has(id);
+  const layout = SPLIT_THEMES.has(id) ? 'split' : 'bleed';
+  const script = HANDWRITING[id];
   return (
-    <section className="home-hero">
+    <section className="home-hero" data-hero-layout={layout} data-hero-quiet={quiet || undefined}>
       {id === 'human-sample' && (
         <div className="hero-masthead">
           <Wordmark />
@@ -93,25 +102,15 @@ export function Hero({ featured, episodeLabel }: { featured?: PublicEpisodeSumma
         </PublicLink>
       </div>
       <figure className="hero-visual">
-        <ThemeImage priority {...imageSizes} />
+        <ThemeImage priority {...heroImageSizes(id)} />
         <BrandSymbol />
         <figcaption>{theme.note}</figcaption>
       </figure>
-      {(id === 'soft-landing' || id === 'tidal-hours') && (
+      {script && (
         <p className="hero-handwriting" aria-hidden="true">
-          {id === 'soft-landing' ? (
-            <>
-              a softer
-              <br />
-              <em>landing.</em>
-            </>
-          ) : (
-            <>
-              at your
-              <br />
-              <em>own tide.</em>
-            </>
-          )}
+          {script[0]}
+          <br />
+          <em>{script[1]}</em>
         </p>
       )}
       {quiet && (

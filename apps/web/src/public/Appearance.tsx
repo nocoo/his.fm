@@ -15,25 +15,21 @@ export function useAppearance() {
   return value;
 }
 
-export function useOptionalAppearance() {
-  return useContext(AppearanceContext);
-}
+export const useOptionalAppearance = () => useContext(AppearanceContext);
 
 export function PublicLink({ to, ...props }: Omit<LinkProps, 'to'> & { to: string }) {
-  const { preview } = useAppearance();
-  return <Link {...props} to={appearanceHref(to, preview)} />;
+  return <Link {...props} to={appearanceHref(to, useAppearance().preview)} />;
 }
 
 export function PublicNavLink({ to, ...props }: Omit<NavLinkProps, 'to'> & { to: string }) {
-  const { preview } = useAppearance();
-  return <NavLink {...props} to={appearanceHref(to, preview)} />;
+  return <NavLink {...props} to={appearanceHref(to, useAppearance().preview)} />;
 }
 
 export function SiteAppearance({ children }: { children: ReactNode }) {
   const initial = usePublicData();
-  const location = useLocation();
-  const selected = themeIdSchema.safeParse(new URLSearchParams(location.search).get('theme'));
-  const preview = selected.success ? selected.data : null;
+  const { pathname, search, hash } = useLocation();
+  const parsed = themeIdSchema.safeParse(new URLSearchParams(search).get('theme'));
+  const preview = parsed.success ? parsed.data : null;
   const [appearance, setAppearance] = useState<PublicAppearance | null>(initial?.appearance ?? null);
   const [error, setError] = useState('');
   const [attempt, setAttempt] = useState(0);
@@ -49,17 +45,13 @@ export function SiteAppearance({ children }: { children: ReactNode }) {
     const controller = new AbortController();
     setError('');
     getAppearance(controller.signal)
-      .then((value) => {
-        if (!controller.signal.aborted) setAppearance(value);
-      })
-      .catch(() => {
-        if (!controller.signal.aborted) setError('网站外观暂时无法加载，请重试。');
-      });
+      .then((value) => !controller.signal.aborted && setAppearance(value))
+      .catch(() => !controller.signal.aborted && setError('网站外观暂时无法加载，请重试。'));
     return () => controller.abort();
   }, [attempt, preview, initial?.appearance]);
 
   useEffect(() => {
-    const refresh = () => setAttempt((value) => value + 1);
+    const refresh = () => setAttempt((v) => v + 1);
     window.addEventListener('focus', refresh);
     return () => window.removeEventListener('focus', refresh);
   }, []);
@@ -68,10 +60,9 @@ export function SiteAppearance({ children }: { children: ReactNode }) {
     if (!id) return;
     const root = document.documentElement;
     const meta = document.querySelector<HTMLMetaElement>('meta[name="theme-color"]');
-    const paper = themes[id].palette[0];
-    const chrome = themeChromeColor(id, location.pathname, preview !== null);
+    const chrome = themeChromeColor(id, pathname, preview !== null);
     root.dataset.publicTheme = id;
-    root.style.setProperty('--public-paper', paper);
+    root.style.setProperty('--public-paper', themes[id].palette[0]);
     root.style.setProperty('--public-chrome', chrome);
     meta?.setAttribute('content', chrome);
     return () => {
@@ -80,7 +71,7 @@ export function SiteAppearance({ children }: { children: ReactNode }) {
       root.style.removeProperty('--public-chrome');
       meta?.setAttribute('content', getComputedStyle(root).backgroundColor);
     };
-  }, [id, location.pathname, preview]);
+  }, [id, pathname, preview]);
 
   if (!id) {
     return (
@@ -88,16 +79,16 @@ export function SiteAppearance({ children }: { children: ReactNode }) {
         <BrandSymbol />
         <p role={error ? 'alert' : 'status'}>{error || '正在打开 his.fm…'}</p>
         {error && (
-          <button type="button" onClick={() => setAttempt((value) => value + 1)}>
+          <button type="button" onClick={() => setAttempt((v) => v + 1)}>
             重新加载
           </button>
         )}
       </main>
     );
   }
-  const exit = new URLSearchParams(location.search);
+  const exit = new URLSearchParams(search);
   exit.delete('theme');
-  const exitPath = `${location.pathname}${exit.size ? `?${exit}` : ''}${location.hash}`;
+  const exitPath = `${pathname}${exit.size ? `?${exit}` : ''}${hash}`;
   return (
     <AppearanceContext.Provider value={{ id, preview }}>
       <ThemeFavicon theme={id} />
@@ -105,7 +96,7 @@ export function SiteAppearance({ children }: { children: ReactNode }) {
         className="public-site"
         id="top"
         data-theme={id}
-        data-home={location.pathname === '/'}
+        data-home={pathname === '/'}
         style={themeStyle(id)}
       >
         <a className="public-skip" href="#main">
@@ -123,7 +114,7 @@ export function SiteAppearance({ children }: { children: ReactNode }) {
         {error && !preview && (
           <div className="appearance-preview" role="alert">
             <span>{error}</span>
-            <button type="button" onClick={() => setAttempt((value) => value + 1)}>
+            <button type="button" onClick={() => setAttempt((v) => v + 1)}>
               重试
             </button>
           </div>

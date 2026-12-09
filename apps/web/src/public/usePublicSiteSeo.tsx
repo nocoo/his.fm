@@ -5,26 +5,18 @@ import { usePublicData } from './PublicData';
 const SiteSeoContext = createContext<SiteSeo>(siteSeoSchema.parse({}));
 
 export function PublicSiteSeoProvider({ children }: { children: ReactNode }) {
-  const initial = usePublicData();
-  const [site, setSite] = useState<SiteSeo>(() => initial?.site ?? siteSeoSchema.parse({}));
+  const initial = usePublicData()?.site;
+  const [site, setSite] = useState<SiteSeo>(() => initial ?? siteSeoSchema.parse({}));
   useEffect(() => {
-    if (initial?.site) {
-      setSite(initial.site);
-      return;
-    }
+    if (initial) return setSite(initial);
     const controller = new AbortController();
     fetch('/api/site-seo', { signal: controller.signal })
-      .then((response) => (response.ok ? response.json() : null))
-      .then((data) => {
-        const payload = data as { seo?: unknown } | null;
-        if (payload?.seo) setSite(siteSeoSchema.parse(payload.seo));
-      })
+      .then((r) => (r.ok ? (r.json() as Promise<{ seo?: unknown }>) : null))
+      .then((d) => d?.seo && setSite(siteSeoSchema.parse(d.seo)))
       .catch(() => {});
     return () => controller.abort();
-  }, [initial?.site]);
+  }, [initial]);
   return <SiteSeoContext.Provider value={site}>{children}</SiteSeoContext.Provider>;
 }
 
-export function usePublicSiteSeo() {
-  return useContext(SiteSeoContext);
-}
+export const usePublicSiteSeo = () => useContext(SiteSeoContext);

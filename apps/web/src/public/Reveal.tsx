@@ -1,36 +1,30 @@
 import type { ReactNode } from 'react';
 
-function observeReveal(node: HTMLDivElement | null) {
-  if (!node) return;
-  const element = node;
-  const preference = window.matchMedia('(prefers-reduced-motion: reduce)');
-  if (preference.matches) {
-    element.dataset.revealed = '';
+function observeReveal(el: HTMLDivElement | null) {
+  if (!el) return;
+  const pref = window.matchMedia('(prefers-reduced-motion: reduce)');
+  if (pref.matches) {
+    el.dataset.revealed = '';
     return;
   }
-  element.dataset.revealPending = '';
-  const observer = new IntersectionObserver(
-    (entries) => {
-      if (entries.some((entry) => entry.isIntersecting)) reveal();
-    },
-    { rootMargin: '-40px' },
-  );
-  function cleanup() {
+  el.dataset.revealPending = '';
+  const cleanup = () => {
     observer.disconnect();
-    preference.removeEventListener('change', preferenceChanged);
-    element.removeEventListener('focusin', reveal);
-  }
-  function reveal() {
-    element.dataset.revealed = '';
-    delete element.dataset.revealPending;
+    pref.removeEventListener('change', onPref);
+    el.removeEventListener('focusin', reveal);
+  };
+  const reveal = () => {
+    el.dataset.revealed = '';
+    delete el.dataset.revealPending;
     cleanup();
-  }
-  function preferenceChanged() {
-    if (preference.matches) reveal();
-  }
-  observer.observe(element);
-  preference.addEventListener('change', preferenceChanged);
-  element.addEventListener('focusin', reveal);
+  };
+  const onPref = () => pref.matches && reveal();
+  const observer = new IntersectionObserver((entries) => entries.some((e) => e.isIntersecting) && reveal(), {
+    rootMargin: '-40px',
+  });
+  observer.observe(el);
+  pref.addEventListener('change', onPref);
+  el.addEventListener('focusin', reveal);
   return cleanup;
 }
 

@@ -17,8 +17,7 @@ import {
 } from '@nocoo/basalt/icons';
 import { createContext, type ReactNode, useContext, useEffect, useRef, useState } from 'react';
 import { Outlet, Route, Routes, useLocation, useParams, useSearchParams } from 'react-router';
-import { BrandSymbol } from '../brand/Brand';
-import { BrandLockup } from '../brand/BrandLockup';
+import { BrandLockup, BrandSymbol } from '../brand/Brand';
 import { themeMedia } from '../brand/themes';
 import { AudioPlayer } from '../components/AudioPlayer';
 import {
@@ -60,12 +59,8 @@ import { Reveal } from './Reveal';
 import { useEpisodeDetail, useEpisodes } from './useEpisodes';
 import { PublicSiteSeoProvider, usePublicSiteSeo } from './usePublicSiteSeo';
 
-const applePodcastsUrl = APPLE_PODCASTS_URL;
-
-function chineseCount(value: number) {
-  return ['零', '一', '两', '三', '四', '五', '六', '七', '八', '九'][value] ?? String(value);
-}
-
+const CHINESE_DIGITS = ['零', '一', '两', '三', '四', '五', '六', '七', '八', '九'];
+const QUIET_HOME_THEMES = new Set(['stillwood', 'tidal-hours', 'window-seat', 'alpine-bloom']);
 const EpisodeContext = createContext<ReturnType<typeof useEpisodes> | null>(null);
 
 function useLibrary() {
@@ -74,20 +69,78 @@ function useLibrary() {
   return value;
 }
 
+function useCopyLink(resetKey: string) {
+  const [state, setState] = useState('');
+  const [announcement, setAnnouncement] = useState('');
+  const timer = useRef<number | null>(null);
+  // biome-ignore lint/correctness/useExhaustiveDependencies: Reset transient copy state on episode navigation.
+  useEffect(() => {
+    if (timer.current !== null) window.clearTimeout(timer.current);
+    timer.current = null;
+    setState('');
+    setAnnouncement('');
+    return () => {
+      if (timer.current !== null) window.clearTimeout(timer.current);
+    };
+  }, [resetKey]);
+  async function copy() {
+    let message = '链接已复制';
+    try {
+      await navigator.clipboard.writeText(window.location.href);
+    } catch {
+      message = '请复制浏览器中的地址分享';
+    }
+    setState(message);
+    setAnnouncement((prev) => (prev === message ? `${message}\u00A0` : message));
+    if (timer.current !== null) window.clearTimeout(timer.current);
+    timer.current = window.setTimeout(() => {
+      timer.current = null;
+      setState('');
+    }, 2500);
+  }
+  return { state, announcement, copy };
+}
+
+function SectionHeading({
+  eyebrow,
+  title,
+  reveal = false,
+}: {
+  eyebrow: string;
+  title: string;
+  reveal?: boolean;
+}) {
+  const content = (
+    <>
+      <div>
+        <p className="eyebrow">{eyebrow}</p>
+        <h2>{title}</h2>
+      </div>
+      <Link to="/episodes" className="text-link">
+        全部播客 <ArrowUpRight size={18} />
+      </Link>
+    </>
+  );
+  return reveal ? (
+    <Reveal className="section-heading">{content}</Reveal>
+  ) : (
+    <div className="section-heading">{content}</div>
+  );
+}
+
 function Header() {
   const [open, setOpen] = useState(false);
   const menuButtonRef = useRef<HTMLButtonElement>(null);
-  const location = useLocation();
-  // biome-ignore lint/correctness/useExhaustiveDependencies: Navigation resets the mobile menu, including browser history changes.
-  useEffect(() => {
-    setOpen(false);
-  }, [location.pathname]);
+  const { pathname } = useLocation();
+  // biome-ignore lint/correctness/useExhaustiveDependencies: Navigation resets the mobile menu.
+  useEffect(() => setOpen(false), [pathname]);
   useEffect(() => {
     if (!open) return;
-    const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key !== 'Escape') return;
-      setOpen(false);
-      menuButtonRef.current?.focus();
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        setOpen(false);
+        menuButtonRef.current?.focus();
+      }
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
@@ -129,6 +182,14 @@ function Header() {
 function Footer() {
   const site = usePublicSiteSeo();
   const year = new Date().getFullYear();
+  const extLinks = [
+    { href: APPLE_PODCASTS_URL, label: 'Apple Podcasts' },
+    ...(site.podcastAuthorUrl
+      ? [{ href: site.podcastAuthorUrl, label: `${site.podcastAuthor}的主页`, rel: 'me noopener noreferrer' }]
+      : []),
+    { href: 'https://lizheng.dev', label: '关于李征' },
+    { href: 'https://hexly.ai', label: 'hexly family' },
+  ];
   return (
     <footer className="site-footer">
       <div className="site-footer-inner wrap">
@@ -154,20 +215,11 @@ function Footer() {
             <a href="/feed.xml" type="application/rss+xml">
               RSS
             </a>
-            <a href={applePodcastsUrl} rel="noopener noreferrer" target="_blank">
-              Apple Podcasts
-            </a>
-            {site.podcastAuthorUrl && (
-              <a href={site.podcastAuthorUrl} rel="me noopener noreferrer" target="_blank">
-                {site.podcastAuthor}的主页
+            {extLinks.map((item) => (
+              <a key={item.href} href={item.href} rel={item.rel ?? 'noopener noreferrer'} target="_blank">
+                {item.label}
               </a>
-            )}
-            <a href="https://lizheng.dev" rel="noopener noreferrer" target="_blank">
-              关于李征
-            </a>
-            <a href="https://hexly.ai" rel="noopener noreferrer" target="_blank">
-              hexly family
-            </a>
+            ))}
             <a href="/llms.txt" lang="en">
               llms.txt
             </a>
@@ -193,10 +245,8 @@ function Footer() {
 function Layout() {
   const library = useEpisodes();
   const { pathname } = useLocation();
-  // biome-ignore lint/correctness/useExhaustiveDependencies: A new route resets the scroll position.
-  useEffect(() => {
-    window.scrollTo({ top: 0, behavior: 'instant' });
-  }, [pathname]);
+  // biome-ignore lint/correctness/useExhaustiveDependencies: A new route resets scroll position.
+  useEffect(() => window.scrollTo({ top: 0, behavior: 'instant' }), [pathname]);
   return (
     <EpisodeContext.Provider value={library}>
       <SiteAppearance>
@@ -215,8 +265,8 @@ function LibraryState({ children }: { children: ReactNode }) {
   if (loading)
     return (
       <div className="episode-skeletons" role="status" aria-label="正在加载节目">
-        {[0, 1, 2].map((number) => (
-          <div key={number} className="episode-skeleton" />
+        {[0, 1, 2].map((n) => (
+          <div key={n} className="episode-skeleton" />
         ))}
       </div>
     );
@@ -245,18 +295,13 @@ function LibraryState({ children }: { children: ReactNode }) {
 
 function EpisodeCard({ episode, priority = false }: { episode: PublicEpisodeSummary; priority?: boolean }) {
   const { categories } = useLibrary();
-  const label = episodeDisplayLabel(episode, categories);
+  const path = episodePublicPath(episode.category, episode.slug);
   return (
     <article className="episode-card">
-      <Link
-        to={episodePublicPath(episode.category, episode.slug)}
-        className="episode-art"
-        tabIndex={-1}
-        aria-hidden="true"
-      >
+      <Link to={path} className="episode-art" tabIndex={-1} aria-hidden="true">
         <EpisodeCover
           episode={episode}
-          categoryName={categories.find((item) => item.id === episode.category)?.name ?? ''}
+          categoryName={categories.find((c) => c.id === episode.category)?.name ?? ''}
           priority={priority}
         />
         <span className="art-arrow">
@@ -264,14 +309,14 @@ function EpisodeCard({ episode, priority = false }: { episode: PublicEpisodeSumm
         </span>
       </Link>
       <div className="episode-meta">
-        <span>{label}</span>
+        <span>{episodeDisplayLabel(episode, categories)}</span>
         <span>
           {durationLabel(episode.durationSeconds)}
           {!episode.audioUrl && ' · 摘要'}
         </span>
       </div>
       <h3>
-        <Link to={episodePublicPath(episode.category, episode.slug)}>{episode.title}</Link>
+        <Link to={path}>{episode.title}</Link>
       </h3>
       <p>{episode.summary}</p>
       <div className="episode-bottom">
@@ -282,59 +327,64 @@ function EpisodeCard({ episode, priority = false }: { episode: PublicEpisodeSumm
   );
 }
 
-function ProgrammeGroup({
-  category,
-  episodes,
-  anchor,
-}: {
-  category: PublicCategory;
-  episodes: PublicEpisodeSummary[];
-  anchor?: string;
-}) {
-  const Icon = categoryIconComponents[category.icon];
-  return (
-    <section className="programme-group" id={anchor}>
-      <Reveal className="programme-heading">
-        <h3>
-          <span className="programme-icon" aria-hidden="true">
-            <Icon size={18} strokeWidth={1.5} />
-          </span>
-          {category.name}
-        </h3>
-        <Link to={catalogueHref(new URLSearchParams(), category.id)} className="text-link">
-          全部 {episodes.length} 期 <ArrowUpRight size={18} aria-hidden="true" />
-        </Link>
-      </Reveal>
-      <div className="episode-grid">
-        {episodes.slice(0, 3).map((episode) => (
-          <Reveal key={episode.id}>
-            <EpisodeCard episode={episode} />
-          </Reveal>
-        ))}
-      </div>
-    </section>
-  );
-}
-
 function ProgrammeSections() {
   const { episodes, categories } = useLibrary();
-  const groups = categoriesWithEpisodes(categories, episodes).map((category) => ({
-    category,
-    episodes: episodes.filter((episode) => episode.category === category.id).sort(compareColumnEpisodes),
-  }));
   return (
     <>
-      {groups.map((group, index) => (
-        <ProgrammeGroup
-          key={group.category.id}
-          category={group.category}
-          episodes={group.episodes}
-          anchor={index === 0 ? 'episodes' : undefined}
-        />
-      ))}
+      {categoriesWithEpisodes(categories, episodes).map((category, index) => {
+        const list = episodes.filter((e) => e.category === category.id).sort(compareColumnEpisodes);
+        const Icon = categoryIconComponents[category.icon];
+        return (
+          <section className="programme-group" key={category.id} id={index === 0 ? 'episodes' : undefined}>
+            <Reveal className="programme-heading">
+              <h3>
+                <span className="programme-icon" aria-hidden="true">
+                  <Icon size={18} strokeWidth={1.5} />
+                </span>
+                {category.name}
+              </h3>
+              <Link to={catalogueHref(new URLSearchParams(), category.id)} className="text-link">
+                全部 {list.length} 期 <ArrowUpRight size={18} aria-hidden="true" />
+              </Link>
+            </Reveal>
+            <div className="episode-grid">
+              {list.slice(0, 3).map((episode) => (
+                <Reveal key={episode.id}>
+                  <EpisodeCard episode={episode} />
+                </Reveal>
+              ))}
+            </div>
+          </section>
+        );
+      })}
     </>
   );
 }
+
+const SUBSCRIBE_ITEMS = [
+  {
+    kind: 'link' as const,
+    to: '/episodes',
+    icon: Headphones,
+    title: '在站内收听',
+    note: '打开全部播客',
+    primary: true,
+  },
+  {
+    kind: 'rss' as const,
+    href: '/feed.xml',
+    icon: Rss,
+    title: 'RSS 订阅',
+    note: '任何播客应用 · his.fm/feed.xml',
+  },
+  {
+    kind: 'ext' as const,
+    href: APPLE_PODCASTS_URL,
+    icon: Podcast,
+    title: 'Apple Podcasts',
+    note: 'iPhone、iPad 与 Mac 自带',
+  },
+];
 
 function Subscribe() {
   return (
@@ -350,36 +400,38 @@ function Subscribe() {
           <p>站内就可以直接听。想在通勤和散步时接着听，可以把它放进自己的播客应用。</p>
         </div>
         <div className="subscribe-options">
-          <Link to="/episodes" className="subscribe-option is-primary">
-            <span className="subscribe-mark" aria-hidden="true">
-              <Headphones size={19} strokeWidth={1.4} />
-            </span>
-            <span className="subscribe-text">
-              <strong>在站内收听</strong>
-              <em>打开全部播客</em>
-            </span>
-            <ArrowUpRight size={18} aria-hidden="true" />
-          </Link>
-          <a href="/feed.xml" type="application/rss+xml" className="subscribe-option">
-            <span className="subscribe-mark" aria-hidden="true">
-              <Rss size={19} strokeWidth={1.4} />
-            </span>
-            <span className="subscribe-text">
-              <strong>RSS 订阅</strong>
-              <em>任何播客应用 · his.fm/feed.xml</em>
-            </span>
-            <ArrowUpRight size={18} aria-hidden="true" />
-          </a>
-          <a href={applePodcastsUrl} rel="noopener noreferrer" target="_blank" className="subscribe-option">
-            <span className="subscribe-mark" aria-hidden="true">
-              <Podcast size={19} strokeWidth={1.4} />
-            </span>
-            <span className="subscribe-text">
-              <strong>Apple Podcasts</strong>
-              <em>iPhone、iPad 与 Mac 自带</em>
-            </span>
-            <ArrowUpRight size={18} aria-hidden="true" />
-          </a>
+          {SUBSCRIBE_ITEMS.map((item) => {
+            const Icon = item.icon;
+            const cls = `subscribe-option${item.primary ? ' is-primary' : ''}`;
+            const inner = (
+              <>
+                <span className="subscribe-mark" aria-hidden="true">
+                  <Icon size={19} strokeWidth={1.4} />
+                </span>
+                <span className="subscribe-text">
+                  <strong>{item.title}</strong>
+                  <em>{item.note}</em>
+                </span>
+                <ArrowUpRight size={18} aria-hidden="true" />
+              </>
+            );
+            return item.kind === 'link' ? (
+              <Link key={item.title} to={item.to} className={cls}>
+                {inner}
+              </Link>
+            ) : (
+              <a
+                key={item.title}
+                href={item.href}
+                className={cls}
+                {...(item.kind === 'rss'
+                  ? { type: 'application/rss+xml' }
+                  : { rel: 'noopener noreferrer', target: '_blank' })}
+              >
+                {inner}
+              </a>
+            );
+          })}
         </div>
         <BrandSymbol className="subscribe-symbol" />
       </Reveal>
@@ -390,17 +442,19 @@ function Subscribe() {
 function Home() {
   const { episodes, categories } = useLibrary();
   const { id } = useAppearance();
-  const quiet = ['stillwood', 'tidal-hours', 'window-seat', 'alpine-bloom'].includes(id);
+  const quiet = QUIET_HOME_THEMES.has(id);
   const site = usePublicSiteSeo();
   const origin = usePublicOrigin();
-  const featured = episodes.find((episode) => episode.featured) ?? episodes[0];
-  const featuredLabel = featured ? episodeDisplayLabel(featured, categories) : undefined;
+  const featured = episodes.find((e) => e.featured) ?? episodes[0];
   useEffect(() => {
     applyClientSeo(resolveSiteDefaults(site, origin), [podcastSeriesJsonLd(origin, site, categories)]);
   }, [site, origin, categories]);
   return (
     <>
-      <Hero featured={featured} episodeLabel={featuredLabel} />
+      <Hero
+        featured={featured}
+        episodeLabel={featured ? episodeDisplayLabel(featured, categories) : undefined}
+      />
       <div className="pace-line" aria-hidden="true">
         <span>主理人手札</span>
         <i />
@@ -409,15 +463,7 @@ function Home() {
         <span>生活还在继续</span>
       </div>
       <section className="episode-section wrap">
-        <Reveal className="section-heading">
-          <div>
-            <p className="eyebrow">ON THE OTHER SIDE OF THE SCREEN</p>
-            <h2>把耳朵，借给生活。</h2>
-          </div>
-          <Link to="/episodes" className="text-link">
-            全部播客 <ArrowUpRight size={18} />
-          </Link>
-        </Reveal>
+        <SectionHeading eyebrow="ON THE OTHER SIDE OF THE SCREEN" title="把耳朵，借给生活。" reveal />
         <LibraryState>
           <ProgrammeSections />
         </LibraryState>
@@ -475,14 +521,11 @@ function Catalogue() {
   const category = catalogueCategoryFromSearch(searchParams.get('category'));
   const page = parseCataloguePage(searchParams.get('page'));
   const [query, setQuery] = useState('');
-  const setCategoryFilter = (next: string) => {
-    setSearchParams(catalogueSearchParamsForCategory(searchParams, next), { replace: true });
-  };
   const categoryEpisodes = filterEpisodes(episodes, category, '');
   const filtered = filterEpisodes(categoryEpisodes, 'all', query);
   const paged = query ? filtered : paginateList(filtered, page);
   const totalPages = cataloguePageCount(filtered.length);
-  const activeCategory = category === 'all' ? undefined : categories.find((item) => item.id === category);
+  const activeCategory = category === 'all' ? undefined : categories.find((c) => c.id === category);
   useEffect(() => {
     if (!hasData) return;
     applyClientSeo(
@@ -545,7 +588,7 @@ function Catalogue() {
             type="search"
             enterKeyHint="search"
             value={query}
-            onChange={(event) => setQuery(event.target.value)}
+            onChange={(e) => setQuery(e.target.value)}
             placeholder="找个话题…"
             aria-label="搜索播客"
           />
@@ -557,9 +600,9 @@ function Catalogue() {
         </p>
         {filtered.length ? (
           <div className="episode-grid">
-            {paged.map((episode, index) => (
-              <Reveal key={episode.id}>
-                <EpisodeCard episode={episode} priority={index === 0} />
+            {paged.map((ep, i) => (
+              <Reveal key={ep.id}>
+                <EpisodeCard episode={ep} priority={i === 0} />
               </Reveal>
             ))}
           </div>
@@ -571,7 +614,7 @@ function Catalogue() {
               type="button"
               className="pill-button dark"
               onClick={() => {
-                setCategoryFilter('all');
+                setSearchParams(catalogueSearchParamsForCategory(searchParams, 'all'), { replace: true });
                 setQuery('');
               }}
             >
@@ -611,20 +654,64 @@ function Catalogue() {
   );
 }
 
+function EpisodeBar({ category, actions }: { category?: PublicCategory; actions?: ReactNode }) {
+  return (
+    <nav className="episode-bar" aria-label="节目导航">
+      <ol className="episode-crumbs">
+        <li>
+          <Link to="/episodes">
+            <ArrowLeft size={16} aria-hidden="true" /> 全部播客
+          </Link>
+        </li>
+        {category && (
+          <li>
+            <Link to={cataloguePageHref(category.id, 1)}>{category.name}</Link>
+          </li>
+        )}
+      </ol>
+      {actions}
+    </nav>
+  );
+}
+
+function PagerButton({ target, dir }: { target: PublicEpisodeSummary | null; dir: 'prev' | 'next' }) {
+  const isPrev = dir === 'prev';
+  const label = isPrev ? '上一期' : '下一期';
+  const inner = (
+    <>
+      {isPrev && <ChevronLeft size={18} aria-hidden="true" />}
+      <span className="episode-bar-label">{label}</span>
+      {!isPrev && <ChevronRight size={18} aria-hidden="true" />}
+    </>
+  );
+  return target ? (
+    <Link
+      to={episodePublicPath(target.category, target.slug)}
+      rel={dir}
+      className="episode-bar-button"
+      aria-label={`${label}：${target.title}`}
+      title={`${label}：${target.title}`}
+    >
+      {inner}
+    </Link>
+  ) : (
+    <span className="episode-bar-button" aria-disabled="true">
+      {inner}
+    </span>
+  );
+}
+
 function EpisodeDetail() {
   const { categoryId, slug } = useParams();
   const { id: theme } = useAppearance();
   const { episodes, categories } = useLibrary();
   const { episode, error, loading, retry } = useEpisodeDetail(categoryId, slug);
   const site = usePublicSiteSeo();
-  const cover = episode && episodeThumbnailProps(episode, theme);
-  const [copyState, setCopyState] = useState('');
-  const [copyAnnouncement, setCopyAnnouncement] = useState('');
-  const copyTimer = useRef<number | null>(null);
   const origin = usePublicOrigin();
+  const { state: copyState, announcement, copy } = useCopyLink(`${categoryId ?? ''}/${slug ?? ''}`);
   useEffect(() => {
     if (!episode) return;
-    const category = categories.find((item) => item.id === episode.category) ?? {
+    const category = categories.find((c) => c.id === episode.category) ?? {
       id: episode.category,
       name: episode.category,
       icon: 'mic',
@@ -637,157 +724,76 @@ function EpisodeDetail() {
       podcastSeriesJsonLd(origin, site, categories),
     ]);
   }, [episode, categories, origin, site]);
-  // biome-ignore lint/correctness/useExhaustiveDependencies: Each episode resets share state on navigation.
-  useEffect(() => {
-    if (copyTimer.current !== null) window.clearTimeout(copyTimer.current);
-    copyTimer.current = null;
-    setCopyState('');
-    setCopyAnnouncement('');
-    return () => {
-      if (copyTimer.current !== null) window.clearTimeout(copyTimer.current);
-    };
-  }, [slug, categoryId]);
-  async function share() {
-    let message = '链接已复制';
-    try {
-      await navigator.clipboard.writeText(window.location.href);
-    } catch {
-      message = '请复制浏览器中的地址分享';
-    }
-    setCopyState(message);
-    setCopyAnnouncement((prev) => (prev === message ? `${message}\u00A0` : message));
-    if (copyTimer.current !== null) window.clearTimeout(copyTimer.current);
-    copyTimer.current = window.setTimeout(() => {
-      copyTimer.current = null;
-      setCopyState('');
-    }, 2500);
-  }
-  if (loading)
+
+  if (loading || error)
     return (
       <div className="detail-page wrap">
-        <nav className="episode-bar" aria-label="节目导航">
-          <ol className="episode-crumbs">
-            <li>
-              <Link to="/episodes">
-                <ArrowLeft size={16} aria-hidden="true" /> 全部播客
-              </Link>
-            </li>
-          </ol>
-        </nav>
-        <div className="episode-skeletons" role="status" aria-label="正在加载这一期">
-          <div className="episode-skeleton" />
-        </div>
-      </div>
-    );
-  if (error)
-    return (
-      <div className="detail-page wrap">
-        <nav className="episode-bar" aria-label="节目导航">
-          <ol className="episode-crumbs">
-            <li>
-              <Link to="/episodes">
-                <ArrowLeft size={16} aria-hidden="true" /> 全部播客
-              </Link>
-            </li>
-          </ol>
-        </nav>
-        <div className="library-message" role="alert">
-          <p>{error}</p>
-          <button className="pill-button dark" type="button" onClick={retry}>
-            重新加载 <ArrowRight size={18} />
-          </button>
-        </div>
+        <EpisodeBar />
+        {loading ? (
+          <div className="episode-skeletons" role="status" aria-label="正在加载这一期">
+            <div className="episode-skeleton" />
+          </div>
+        ) : (
+          <div className="library-message" role="alert">
+            <p>{error}</p>
+            <button className="pill-button dark" type="button" onClick={retry}>
+              重新加载 <ArrowRight size={18} />
+            </button>
+          </div>
+        )}
       </div>
     );
   if (!episode) return <NotFound />;
-  const activeCategory = categories.find((item) => item.id === episode.category);
+
+  const activeCategory = categories.find((c) => c.id === episode.category);
+  const cover = episodeThumbnailProps(episode, theme);
   const { previous, next } = adjacentEpisodesInColumn(episodes, episode);
   const suggestions = relatedEpisodes(episodes, episode);
   const hasWriting = Boolean(
-    episode.topics.length > 0 || episode.body.trim() || episode.researchNote.trim() || episode.credits.trim(),
+    episode.topics.length || episode.body.trim() || episode.researchNote.trim() || episode.credits.trim(),
   );
   const shareLabel = copyState ? (copyState === '链接已复制' ? '已复制' : '复制地址') : '分享';
+
   return (
     <div className="detail-page wrap">
-      <nav className="episode-bar" aria-label="节目导航">
-        <ol className="episode-crumbs">
-          <li>
-            <Link to="/episodes">
-              <ArrowLeft size={16} aria-hidden="true" /> 全部播客
-            </Link>
-          </li>
-          {activeCategory && (
-            <li>
-              <Link to={cataloguePageHref(activeCategory.id, 1)}>{activeCategory.name}</Link>
-            </li>
-          )}
-        </ol>
-        <div className="episode-bar-actions">
-          <button
-            type="button"
-            className="episode-bar-button"
-            aria-label={copyState || '分享这一期'}
-            title={copyState || '分享这一期'}
-            onClick={share}
-          >
-            {copyState === '链接已复制' ? (
-              <Check size={16} aria-hidden="true" />
-            ) : (
-              <Copy size={16} aria-hidden="true" />
+      <EpisodeBar
+        category={activeCategory}
+        actions={
+          <div className="episode-bar-actions">
+            <button
+              type="button"
+              className="episode-bar-button"
+              aria-label={copyState || '分享这一期'}
+              title={copyState || '分享这一期'}
+              onClick={copy}
+            >
+              {copyState === '链接已复制' ? (
+                <Check size={16} aria-hidden="true" />
+              ) : (
+                <Copy size={16} aria-hidden="true" />
+              )}
+              <span className="episode-bar-label">{shareLabel}</span>
+            </button>
+            <span className="sr-only" aria-live="polite">
+              {announcement}
+            </span>
+            {(previous || next) && (
+              <div className="episode-bar-pager">
+                <PagerButton target={previous} dir="prev" />
+                <PagerButton target={next} dir="next" />
+              </div>
             )}
-            <span className="episode-bar-label">{shareLabel}</span>
-          </button>
-          <span className="sr-only" aria-live="polite">
-            {copyAnnouncement}
-          </span>
-          {(previous || next) && (
-            <div className="episode-bar-pager">
-              {previous ? (
-                <Link
-                  to={episodePublicPath(previous.category, previous.slug)}
-                  rel="prev"
-                  className="episode-bar-button"
-                  aria-label={`上一期：${previous.title}`}
-                  title={`上一期：${previous.title}`}
-                >
-                  <ChevronLeft size={18} aria-hidden="true" />
-                  <span className="episode-bar-label">上一期</span>
-                </Link>
-              ) : (
-                <span className="episode-bar-button" aria-disabled="true">
-                  <ChevronLeft size={18} aria-hidden="true" />
-                  <span className="episode-bar-label">上一期</span>
-                </span>
-              )}
-              {next ? (
-                <Link
-                  to={episodePublicPath(next.category, next.slug)}
-                  rel="next"
-                  className="episode-bar-button"
-                  aria-label={`下一期：${next.title}`}
-                  title={`下一期：${next.title}`}
-                >
-                  <span className="episode-bar-label">下一期</span>
-                  <ChevronRight size={18} aria-hidden="true" />
-                </Link>
-              ) : (
-                <span className="episode-bar-button" aria-disabled="true">
-                  <span className="episode-bar-label">下一期</span>
-                  <ChevronRight size={18} aria-hidden="true" />
-                </span>
-              )}
-            </div>
-          )}
-        </div>
-      </nav>
+          </div>
+        }
+      />
       <div className="episode-layout">
         <Reveal className="detail-art">
           {episode.audioUrl ? (
             <AudioPlayer
               src={episode.audioUrl}
               title={episode.title}
-              coverUrl={cover?.src}
-              coverSrcSet={cover?.srcSet}
+              coverUrl={cover.src}
+              coverSrcSet={cover.srcSet}
               coverSizes={episodeThumbnailSizes(coverArtwork(theme).width / coverDesignSize, true)}
               mediaArtworkUrl={`${origin}/episodes/${encodeURIComponent(episode.id)}/art.jpg`}
               episodeNumber={episode.episodeNumber}
@@ -900,15 +906,7 @@ function EpisodeDetail() {
         </nav>
       )}
       <section className="related-episodes">
-        <div className="section-heading">
-          <div>
-            <p className="eyebrow">STAY A LITTLE LONGER</p>
-            <h2>再坐一会儿。</h2>
-          </div>
-          <Link to="/episodes" className="text-link">
-            全部播客 <ArrowUpRight size={18} />
-          </Link>
-        </div>
+        <SectionHeading eyebrow="STAY A LITTLE LONGER" title="再坐一会儿。" />
         <div className="episode-grid">
           {suggestions.map((item) => (
             <EpisodeCard key={item.id} episode={item} />
@@ -925,14 +923,21 @@ function About() {
   const origin = usePublicOrigin();
   const active = categoriesWithEpisodes(categories, episodes).map((category) => ({
     category,
-    episodes: episodes.filter((episode) => episode.category === category.id),
+    episodes: episodes.filter((e) => e.category === category.id),
   }));
-  const durations = episodes.map((episode) => episode.durationSeconds).filter((value) => value > 0);
-  const minutes = durations.length ? durations.map((value) => Math.round(value / 60)) : [];
+  const minutes = episodes
+    .filter((e) => e.durationSeconds > 0)
+    .map((e) => Math.round(e.durationSeconds / 60));
   const latest = episodes[0];
   useEffect(() => {
     applyClientSeo(resolveAboutPageSeo(site, origin), [podcastSeriesJsonLd(origin, site, categories)]);
   }, [site, origin, categories]);
+  const facts = [
+    ['已发布', `${episodes.length} 期`],
+    ['在更栏目', active.map((g) => g.category.name).join('、')],
+    ['单期时长', minutes.length ? `${Math.min(...minutes)}–${Math.max(...minutes)} 分钟` : '待定'],
+    ...(latest?.publishedAt ? [['最近更新', dateLabel(latest.publishedAt)]] : []),
+  ];
   return (
     <div className="about-page">
       <section className="about-opening wrap">
@@ -975,24 +980,12 @@ function About() {
           </p>
           {episodes.length > 0 && (
             <dl className="about-facts">
-              <div>
-                <dt>已发布</dt>
-                <dd>{episodes.length} 期</dd>
-              </div>
-              <div>
-                <dt>在更栏目</dt>
-                <dd>{active.map((group) => group.category.name).join('、')}</dd>
-              </div>
-              <div>
-                <dt>单期时长</dt>
-                <dd>{minutes.length ? `${Math.min(...minutes)}–${Math.max(...minutes)} 分钟` : '待定'}</dd>
-              </div>
-              {latest?.publishedAt && (
-                <div>
-                  <dt>最近更新</dt>
-                  <dd>{dateLabel(latest.publishedAt)}</dd>
+              {facts.map(([term, val]) => (
+                <div key={term}>
+                  <dt>{term}</dt>
+                  <dd>{val}</dd>
                 </div>
-              )}
+              ))}
             </dl>
           )}
         </Reveal>
@@ -1044,15 +1037,10 @@ function About() {
       </section>
       {active.length > 0 && (
         <section className="about-programmes wrap">
-          <div className="section-heading">
-            <div>
-              <p className="eyebrow">ON AIR / 在更栏目</p>
-              <h2>现在能听到的{chineseCount(active.length)}档。</h2>
-            </div>
-            <Link to="/episodes" className="text-link">
-              全部播客 <ArrowUpRight size={18} />
-            </Link>
-          </div>
+          <SectionHeading
+            eyebrow="ON AIR / 在更栏目"
+            title={`现在能听到的${CHINESE_DIGITS[active.length] ?? String(active.length)}档。`}
+          />
           <div className="about-programme-grid">
             {active.map((group) => {
               const Icon = categoryIconComponents[group.category.icon];
@@ -1066,10 +1054,10 @@ function About() {
                     <span className="about-programme-count">{group.episodes.length} 期</span>
                   </h3>
                   <ol className="about-programme-recent">
-                    {group.episodes.slice(0, 3).map((episode) => (
-                      <li key={episode.id}>
-                        <Link to={episodePublicPath(episode.category, episode.slug)}>{episode.title}</Link>
-                        <span>{formatEpisodeNumber(episode.episodeNumber)}</span>
+                    {group.episodes.slice(0, 3).map((ep) => (
+                      <li key={ep.id}>
+                        <Link to={episodePublicPath(ep.category, ep.slug)}>{ep.title}</Link>
+                        <span>{formatEpisodeNumber(ep.episodeNumber)}</span>
                       </li>
                     ))}
                   </ol>
@@ -1089,12 +1077,7 @@ function About() {
           <a href="/feed.xml" type="application/rss+xml" className="text-link">
             RSS 订阅 <ArrowUpRight size={16} />
           </a>
-          <a
-            href="https://podcasts.apple.com/us/podcast/his-fm/id6826007787"
-            rel="noopener noreferrer"
-            target="_blank"
-            className="text-link"
-          >
+          <a href={APPLE_PODCASTS_URL} rel="noopener noreferrer" target="_blank" className="text-link">
             Apple Podcasts <ArrowUpRight size={16} />
           </a>
           <Link to="/episodes" className="text-link">
