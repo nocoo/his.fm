@@ -140,9 +140,31 @@ def export_frames(destination: Path, layout_path: Path, quiet: bool = False) -> 
         }
         if not quiet:
             print(f'wrote {theme_id}.svg from docs/design {brand["slug"]} ({brand["name"]})')
-    layout_path.write_text(json.dumps({
-        'size': EXPORT_SIZE, 'designSize': SOURCE_SIZE, 'themes': layouts, 'fontWidths': font_widths,
-    }, indent=2) + '\n')
+    skip_fw = {'noto-sans-sc:550', 'noto-sans-sc:600', 'noto-sans-sc:650', 'space-grotesk:600'}
+    rows: list[str] = []
+    for tid, td in layouts.items():
+        art = td['artwork']
+        art_col = (
+            ''
+            if art == {'x': 0, 'y': 0, 'width': SOURCE_SIZE, 'height': SOURCE_SIZE}
+            else f"{art['x']},{art['y']},{art['width']},{art['height']}"
+        )
+        row = ['theme', tid, td['frameDigest'], td['paper'], td['ink'], td['accent']]
+        if art_col:
+            row.append(art_col)
+        rows.append('\t'.join(row))
+        for slot in td['text']:
+            srow = [
+                'slot', tid, slot['template'], str(slot['x']), str(slot['y']), str(slot['size']),
+                slot['fill'], slot['font'], str(slot['weight']), str(slot['maxWidth']),
+            ]
+            if slot['tracking']:
+                srow.append(str(slot['tracking']))
+            rows.append('\t'.join(srow))
+    for key, vals in font_widths.items():
+        if key not in skip_fw:
+            rows.append(f"widths\t{key}\t" + ','.join(str(v) for v in vals))
+    layout_path.write_text('\n'.join(rows) + '\n')
     if not quiet:
         print(f'wrote {layout_path.relative_to(ROOT)}')
 
@@ -150,7 +172,7 @@ def export_frames(destination: Path, layout_path: Path, quiet: bool = False) -> 
 def verify_committed(destination: Path, layout_path: Path) -> int:
     with tempfile.TemporaryDirectory() as tmp:
         tmp_dest = Path(tmp) / 'frames'
-        tmp_layout = Path(tmp) / 'cover-frame-layouts.json'
+        tmp_layout = Path(tmp) / 'cover-frame-layouts.tsv'
         export_frames(tmp_dest, tmp_layout, quiet=True)
         mismatches: list[str] = []
         for theme_id in THEME_BY_BRAND.values():
@@ -158,7 +180,7 @@ def verify_committed(destination: Path, layout_path: Path) -> int:
             generated = tmp_dest / f'{theme_id}.svg'
             if digest(committed) != digest(generated):
                 mismatches.append(f'{theme_id}.svg')
-        if json.loads(layout_path.read_text()) != json.loads(tmp_layout.read_text()):
+        if layout_path.read_text() != tmp_layout.read_text():
             mismatches.append(layout_path.name)
         if mismatches:
             print('Committed cover frames are out of date. Run:', file=sys.stderr)
@@ -179,7 +201,7 @@ def main() -> None:
     )
     args = parser.parse_args()
     destination = ROOT / 'apps/web/public/brand/frames'
-    layout_path = ROOT / 'apps/web/src/brand/cover-frame-layouts.json'
+    layout_path = ROOT / 'apps/web/src/brand/cover-frame-layouts.tsv'
     if args.check:
         raise SystemExit(verify_committed(destination, layout_path))
     export_frames(destination, layout_path)

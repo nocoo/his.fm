@@ -1,6 +1,6 @@
 import type { CSSProperties } from 'react';
 import type { ThemeId } from '../shared/appearance';
-import assets from './assets.json' with { type: 'json' };
+import { themeMedia } from './assets';
 
 type Theme = {
   number: string;
@@ -157,7 +157,7 @@ export const themes: Record<ThemeId, Theme> = {
   },
 };
 
-export const themeMedia = assets;
+export { themeMedia };
 
 export function themeStyle(id: ThemeId): CSSProperties & Record<`--${string}`, string> {
   const [paper, ink, accent, secondary, surface] = themes[id].palette;

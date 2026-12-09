@@ -4,10 +4,10 @@ import { describe, expect, it } from 'vitest';
 import { themeIds } from '../../src/shared/appearance';
 import {
   parseVoicePreviewStorageKey,
+  voicePreviewEntries,
   voicePreviewStorageKeyMinLength,
   voicePreviewStorageKeyOpenApiPattern,
-} from '../../src/shared/voice-preview-prefix';
-import { voicePreviewEntries } from '../../src/shared/voice-samples';
+} from '../../src/shared/voice-samples';
 import { agentOpenApi, promptSlotContractSummary } from '../../worker/agent-contract';
 
 describe('scoped OpenAPI contract', () => {

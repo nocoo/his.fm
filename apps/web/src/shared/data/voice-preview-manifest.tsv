@@ -1,0 +1,61 @@
+elevenlabs	Alice	Xb7hH8MSUJpSbSDYk0k2	female	female, British, confident	123.84
+elevenlabs	Aria	9BWtsMINqrJLrRacOk9x	female	female, American, expressive	97.28
+elevenlabs	Bill	pqHfZKP75CvOlQylNhV4	male	male, American, trustworthy	122.72
+elevenlabs	Brian	nPczCjzI2devNBz1zQrb	male	male, American, deep	100.16
+elevenlabs	Callum	N2lVS1w4EtoT3dr4eOWO	male	male, transatlantic, intense	116.48
+elevenlabs	Charlie	IKne3meq5aSn9XLyUdCD	male	male, Australian, natural	99.84
+elevenlabs	Charlotte	XB0fDUnXU5powFXDhCwa	female	female, Swedish, seductive	118.96
+elevenlabs	Chris	iP95p4xoKVk53GoZ742B	male	male, American, casual	109.76
+elevenlabs	Daniel	onwK4e9ZLuTAKqWW03F9	male	male, British, authoritative	113.76
+elevenlabs	Eric	cjVigY5qzO86Huf0OWal	male	male, American, friendly	98.56
+elevenlabs	George	JBFqnCBsd6RMkjVDRZzb	male	male, British, warm storyteller	123.92
+elevenlabs	Jessica	cgSgspJ2msm6clMCkdW9	female	female, American, expressive	117.2
+elevenlabs	Laura	FGY2WhTYpPnrIDTdsKH5	female	female, American, upbeat	122
+elevenlabs	Liam	TX3LPaxmHKxFdv7VOQHJ	male	male, American, articulate	85.84
+elevenlabs	Lily	pFZP5JQG7iQjIQuC4Bku	female	female, British, warm	115.12
+elevenlabs	Matilda	XrExE9yKIg1WjnnlVkGX	female	female, American, friendly	127.52
+elevenlabs	River	SAz9YHcvj6GT2YYXdXww	non-binary	non-binary, American, calm	118.64
+elevenlabs	Roger	CwhRBWXzGAHq8TQ4Fs17	male	male, American, confident	96.16
+elevenlabs	Sarah	EXAVITQu4vr4xnSDxMaL	female	female, American, soft news	123.92
+elevenlabs	Will	bIHbv24MWmeRgasZH58o	male	male, American, friendly	112.24
+gemini	Achernar	Achernar	female	Soft	90.48
+gemini	Achird	Achird	male	Friendly	73.2
+gemini	Algenib	Algenib	male	Gravelly	84.04
+gemini	Algieba	Algieba	male	Smooth	90.32
+gemini	Alnilam	Alnilam	male	Firm	87.16
+gemini	Aoede	Aoede	female	Breezy	85.24
+gemini	Autonoe	Autonoe	female	Bright	88.56
+gemini	Callirrhoe	Callirrhoe	female	Easy-going	93.04
+gemini	Charon	Charon	male	Informative	80.32
+gemini	Despina	Despina	female	Smooth	87.72
+gemini	Enceladus	Enceladus	male	Breathy	88.04
+gemini	Erinome	Erinome	female	Clear	92.52
+gemini	Fenrir	Fenrir	male	Excitable	80.92
+gemini	Gacrux	Gacrux	female	Mature	92.12
+gemini	Iapetus	Iapetus	male	Clear	80.92
+gemini	Kore	Kore	female	Firm	90.6
+gemini	Laomedeia	Laomedeia	female	Upbeat	92.52
+gemini	Leda	Leda	female	Youthful	90.16
+gemini	Orus	Orus	male	Firm	78
+gemini	Puck	Puck	male	Upbeat	82.48
+gemini	Pulcherrima	Pulcherrima	female	Forward	84.16
+gemini	Rasalgethi	Rasalgethi	male	Informative	81.96
+gemini	Sadachbia	Sadachbia	male	Lively	81.32
+gemini	Sadaltager	Sadaltager	male	Knowledgeable	88.04
+gemini	Schedar	Schedar	male	Even	78.2
+gemini	Sulafat	Sulafat	female	Warm	85.88
+gemini	Umbriel	Umbriel	male	Easy-going	80.68
+gemini	Vindemiatrix	Vindemiatrix	female	Gentle	84.28
+gemini	Zephyr	Zephyr	female	Bright	92
+gemini	Zubenelgenubi	Zubenelgenubi	male	Casual	85.12
+mai	Bo	zh-CN-Bo:MAI-Voice-2.1	male	male	97.248	reference/voices/mai-2.1-zh-CN-Bo.mp3
+mai	Grant	zh-CN-Grant:MAI-Voice-2.1	male	male	100.296	reference/voices/mai-2.1-zh-CN-Grant.mp3
+mai	Harper	zh-CN-Harper:MAI-Voice-2.1	female	female	99.144	reference/voices/mai-2.1-zh-CN-Harper.mp3
+mai	Lan	zh-CN-Lan:MAI-Voice-2.1	female	female	122.448	reference/voices/mai-2.1-zh-CN-Lan.mp3
+mai	Mei	zh-CN-Mei:MAI-Voice-2.1	female	female	98.568	reference/voices/mai-2.1-zh-CN-Mei.mp3
+doubao	大义	zh_male_dayi_uranus_bigtts	male	male, 沉稳, 播讲	91.608	reference/voices/doubao-dayi.mp3
+doubao	刘飞	zh_male_liufei_uranus_bigtts	male	male, 平实, 播讲	85.728	reference/voices/doubao-liufei.mp3
+doubao	爽快思思	zh_female_shuangkuaisisi_uranus_bigtts	female	female, 爽快, 播讲	90.288	reference/voices/doubao-shuangkuaisisi.mp3
+fish	李征（本地克隆）	lizheng.wav sha256:24872a8a506d423944ca6a105b2590724570d0c3c556714e147b7087694fc3f8	male	male, 参考音克隆, 播讲	86.856	reference/voices/fish-drama3-lizheng.mp3
+fish	刘飞（Fish 本地）	liufei.wav sha256:816d6827d2c8831baed128322e814f419db234d1292064c1d4bec9ca09e69226	male	male, 参考音克隆, 播讲	83.976	reference/voices/fish-drama3-liufei.mp3
+fish	爽快思思（Fish 本地）	shuangkuaisisi.wav sha256:61a79e387e19e2032e288ee28a6f9576f322c2a125226daf0c9b6c254235feac	female	female, 参考音克隆, 播讲	89.52	reference/voices/fish-drama3-shuangkuaisisi.mp3

@@ -1,15 +1,79 @@
-import layouts from '../brand/cover-frame-layouts.json' with { type: 'json' };
+import rawLayouts from '../brand/cover-frame-layouts.tsv?raw';
 import type { ThemeId } from './appearance';
 
-export const coverSize = layouts.size;
-export const coverDesignSize = layouts.designSize;
-export const coverLayouts = layouts.themes;
+export const coverSize = 1600;
+export const coverDesignSize = 1024;
 export const coverFontFamilies: Record<string, string> = {
   'noto-sans-sc': 'Noto Sans SC',
   'noto-serif-sc': 'Noto Serif SC',
   'space-grotesk': 'Space Grotesk',
 };
-const fontWidths: Record<string, number[]> = layouts.fontWidths;
+
+type CoverTextSlot = {
+  template: string;
+  x: number;
+  y: number;
+  size: number;
+  fill: string;
+  font: string;
+  weight: number;
+  maxWidth: number;
+  tracking: number;
+};
+
+type CoverLayout = {
+  frameDigest: string;
+  paper: string;
+  ink: string;
+  accent: string;
+  artwork: { x: number; y: number; width: number; height: number };
+  text: CoverTextSlot[];
+};
+
+const fontWidths: Record<string, number[]> = {};
+const parsedLayouts = {} as Record<ThemeId, CoverLayout>;
+
+for (const line of rawLayouts.trim().split('\n')) {
+  const cols = line.split('\t');
+  if (cols[0] === 'theme') {
+    const [, id, frameDigest, paper, ink, accent, art] = cols;
+    const [x, y, width, height] = art ? art.split(',').map(Number) : [0, 0, coverDesignSize, coverDesignSize];
+    parsedLayouts[id as ThemeId] = {
+      frameDigest,
+      paper,
+      ink,
+      accent,
+      artwork: { x, y, width, height },
+      text: [],
+    };
+  } else if (cols[0] === 'slot') {
+    const [, id, template, x, y, size, fill, font, weight, maxWidth, tracking] = cols;
+    parsedLayouts[id as ThemeId].text.push({
+      template,
+      x: Number(x),
+      y: Number(y),
+      size: Number(size),
+      fill,
+      font,
+      weight: Number(weight),
+      maxWidth: Number(maxWidth),
+      tracking: tracking ? Number(tracking) : 0,
+    });
+  } else if (cols[0] === 'widths') {
+    fontWidths[cols[1]] = cols[2].split(',').map(Number);
+  }
+}
+
+for (const [key, a, b, t] of [
+  ['noto-sans-sc:550', 'noto-sans-sc:500', 'noto-sans-sc:850', 50 / 350],
+  ['noto-sans-sc:600', 'noto-sans-sc:500', 'noto-sans-sc:850', 100 / 350],
+  ['noto-sans-sc:650', 'noto-sans-sc:500', 'noto-sans-sc:850', 150 / 350],
+  ['space-grotesk:600', 'space-grotesk:500', 'space-grotesk:700', 0.5],
+] as const) {
+  fontWidths[key] = fontWidths[a].map((v, i) => v + (fontWidths[b][i] - v) * t);
+}
+
+export const coverLayouts: Record<ThemeId, CoverLayout> = parsedLayouts;
 
 export type CoverCopy = {
   title: string;
@@ -19,21 +83,12 @@ export type CoverCopy = {
 
 export function coverArtwork(theme: ThemeId) {
   const art = coverLayouts[theme].artwork;
-  // Bleed under the frame so independently antialiased edges cannot expose the page.
   const bleed = art.width === coverDesignSize && art.height === coverDesignSize ? 0 : 2;
-  return {
-    x: art.x - bleed,
-    y: art.y - bleed,
-    width: art.width + bleed * 2,
-    height: art.height + bleed * 2,
-  };
+  return { x: art.x - bleed, y: art.y - bleed, width: art.width + bleed * 2, height: art.height + bleed * 2 };
 }
 
 function textWidth(value: string, font = 'noto-sans-sc:500'): number {
-  return Array.from(value).reduce(
-    (sum, character) => sum + (fontWidths[font][character.charCodeAt(0) - 32] ?? 1),
-    0,
-  );
+  return Array.from(value).reduce((sum, ch) => sum + (fontWidths[font][ch.charCodeAt(0) - 32] ?? 1), 0);
 }
 
 export function splitCoverTitle(title: string): [string, string] {
@@ -91,16 +146,14 @@ export function coverText(theme: ThemeId, copy: CoverCopy) {
 }
 
 export function escapeCoverXml(value: string): string {
-  return value.replace(/[&<>"']/g, (character) => {
-    const entities: Record<string, string> = {
-      '&': '&amp;',
-      '<': '&lt;',
-      '>': '&gt;',
-      '"': '&quot;',
-      "'": '&apos;',
-    };
-    return entities[character];
-  });
+  const entities: Record<string, string> = {
+    '&': '&amp;',
+    '<': '&lt;',
+    '>': '&gt;',
+    '"': '&quot;',
+    "'": '&apos;',
+  };
+  return value.replace(/[&<>"']/g, (ch) => entities[ch]);
 }
 
 export function composeCoverSvg(

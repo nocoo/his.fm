@@ -1,6 +1,5 @@
 import { isMp3Container, parseMp3 } from '@his-fm/contracts';
-import brandAssets from '../src/brand/assets.json';
-import voicePreviewManifest from '../src/shared/data/voice-preview-manifest.json';
+import { themeMedia as brandAssets } from '../src/brand/assets';
 import type { Actor } from '../src/shared/production';
 import {
   type StorageCleanupResult,
@@ -10,7 +9,7 @@ import {
   storageKind,
 } from '../src/shared/storage';
 import { collectReferenceKeys } from '../src/shared/storage-references';
-import { parseVoicePreviewStorageKey } from '../src/shared/voice-preview-prefix';
+import { parseVoicePreviewStorageKey, voicePreviewEntries } from '../src/shared/voice-samples';
 import { parseWav } from './audio';
 import { requireScope } from './authorization';
 import { currentArtPrefixes } from './episode-art-cache';
@@ -36,7 +35,7 @@ for (const theme of Object.values(brandAssets)) {
   }
 }
 
-const protectedVoicePreviewKeys = new Set<string>(voicePreviewManifest.map((entry) => entry.objectKey));
+const protectedVoicePreviewKeys = new Set<string>(voicePreviewEntries.map((entry) => entry.objectKey));
 
 type References = {
   keys: Map<string, Set<string>>;

@@ -39,7 +39,7 @@ import {
   voicePreviewStorageKeyMaxLength,
   voicePreviewStorageKeyMinLength,
   voicePreviewStorageKeyOpenApiPattern,
-} from '../src/shared/voice-preview-prefix';
+} from '../src/shared/voice-samples';
 import { tokenSchema } from './agent-tokens';
 import { bumperInputSchema, bumperUpdateSchema } from './bumpers';
 
