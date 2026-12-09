@@ -1,6 +1,5 @@
 import { describe, expect, it } from 'vitest';
 import {
-  initialPromptSlotTitles,
   mergePromptSlots,
   orderedPromptSlots,
   type PromptSlotInput,
@@ -28,16 +27,6 @@ const slot = (input: Partial<PromptSlotInput> = {}): PromptSlotInput => ({
 
 describe('prompt slot schemas', () => {
   it('validates IDs, limits, skills bodies, projections and optimistic mutation payloads', () => {
-    expect(Object.keys(initialPromptSlotTitles)).toEqual([
-      'positioning',
-      'editor',
-      'collector',
-      'voice',
-      'cover',
-      'producer',
-      'brand',
-      'skills',
-    ]);
     for (const id of ['a', 'editor', 'custom-role-2', '123', 'a'.repeat(80)]) {
       expect(promptSlotIdSchema.parse(id)).toBe(id);
     }

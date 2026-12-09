@@ -1,16 +1,5 @@
 import { z } from 'zod';
 
-export const initialPromptSlotTitles = {
-  positioning: '定位',
-  editor: '编辑',
-  collector: '采集',
-  voice: '声音',
-  cover: '封面',
-  producer: '制作',
-  brand: '品牌',
-  skills: '技能名称',
-} as const;
-
 export const promptSlotIdSchema = z
   .string()
   .regex(/^[a-z0-9]+(?:-[a-z0-9]+)*$/)
