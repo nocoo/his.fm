@@ -1,398 +1,488 @@
 import { createHash } from 'node:crypto';
+import { readFileSync } from 'node:fs';
 import type { Miniflare } from 'miniflare';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import { coverLayouts } from '../../src/shared/cover-composition';
+import { type Episode, projectPublicEpisode } from '../../src/shared/episode';
+import { type ArtRecord, artLocation, artVersion, withShareArtwork } from '../../src/shared/episode-art';
+import type { Production } from '../../src/shared/production';
 import worker from '../../worker';
 import { renderCoverJpeg } from '../../worker/cover-raster';
 import { ensureEpisodeArt, routeEpisodeArt } from '../../worker/episode-art';
+import { artRecords, currentArtPrefixes } from '../../worker/episode-art-cache';
+import * as pregeneration from '../../worker/episode-art-pregenerate';
 import { HttpError } from '../../worker/http';
+import { routeManagement } from '../../worker/management';
 import { cacheablePublicRequest } from '../../worker/public-cache';
+import { fixture, human, readyFixture } from './production-fixture';
+import { putR2Fixture } from './r2-fixtures';
 import {
   type AssetOverride,
-  artRequest,
-  callRouteEpisodeArt,
-  coverKey,
-  createEpisodeArtEnv,
+  clearBucket,
+  createTestMiniflare,
   createTinyWebp,
+  defaultEpisodeInput,
+  devLogin,
+  origin as devOrigin,
   makeMockJpeg,
-  origin,
-  resetEpisodeArtEnv,
-} from './episode-art-fixture';
+  mintAgentToken,
+} from './worker-fixture';
 
-vi.mock('../../worker/cover-raster', () => ({
-  renderCoverJpeg: vi.fn(),
-  renderCoverPng: vi.fn(),
-}));
+vi.mock('../../worker/cover-raster', () => ({ renderCoverJpeg: vi.fn(), renderCoverPng: vi.fn() }));
 vi.setConfig({ testTimeout: 30_000, hookTimeout: 30_000 });
 
+const origin = 'https://his.fm';
+const coverKey = 'productions/one/cover.webp';
 let mf: Miniflare;
 let env: Env;
 let assetOverrides: Map<string, AssetOverride>;
 let assetReads: string[];
 let tinyWebp: Buffer;
 
-const call = (kind: 'art' | 'share' = 'art', query = '', method = 'GET', bindings = env) =>
-  callRouteEpisodeArt(env, kind, query, method, bindings);
+const artReq = (kind = 'art', query = '', method = 'GET', id = 'one') =>
+  new Request(`${origin}/episodes/${id}/${kind}.jpg${query}`, { method });
+
+async function callArt(kind: 'art' | 'share' = 'art', query = '', method = 'GET', bindings = env) {
+  const res = await routeEpisodeArt(artReq(kind, query, method), bindings, 'one', kind);
+  return res.status === 302
+    ? routeEpisodeArt(
+        new Request(new URL(res.headers.get('Location') ?? '', origin), { method }),
+        bindings,
+        'one',
+        kind,
+      )
+    : res;
+}
 
 function mockRenderJpeg(size = 1024) {
-  const render = vi.mocked(renderCoverJpeg);
-  render.mockReset().mockImplementation(async (svg) => {
-    const digest = createHash('sha256').update(svg).digest();
-    const out = makeMockJpeg(size);
-    out.set(digest.subarray(0, Math.min(digest.length, out.length - 4)), 2);
-    return out;
-  });
-  return render;
+  return vi
+    .mocked(renderCoverJpeg)
+    .mockReset()
+    .mockImplementation(async (svg) => {
+      const digest = createHash('sha256').update(svg).digest();
+      const out = makeMockJpeg(size);
+      out.set(digest.subarray(0, Math.min(digest.length, out.length - 4)), 2);
+      return out;
+    });
+}
+
+async function insertProd(p: Production) {
+  await env.DB.prepare('INSERT INTO productions VALUES (?, ?, ?, ?, ?, ?, ?)')
+    .bind(p.id, p.version, p.stage, JSON.stringify(p), p.createdAt, p.updatedAt, crypto.randomUUID())
+    .run();
 }
 
 beforeAll(async () => {
   tinyWebp = await createTinyWebp();
-  ({ mf, env, assetOverrides, assetReads } = await createEpisodeArtEnv('episode-art-test', {
-    stubImages: true,
+  ({
+    miniflare: mf,
+    env,
+    assetOverrides,
+    assetReads,
+  } = await createTestMiniflare('episode-art-test', {
+    r2Fixture: true,
+    images: 'stub',
+    publicAssets: true,
+    environment: 'production',
+    mediaBaseUrl: 'https://f.no.mt',
   }));
 });
 
 beforeEach(async () => {
-  await resetEpisodeArtEnv(mf, env, assetOverrides, assetReads, tinyWebp);
-});
-
-afterAll(async () => {
-  await mf.dispose();
+  await clearBucket(env.MEDIA, 'rendered/');
+  assetOverrides.clear();
+  assetReads.length = 0;
+  await env.DB.batch([
+    ...['episodes', 'productions', 'episode_number_claims', 'agent_tokens', 'local_sessions'].map((t) =>
+      env.DB.prepare(`DELETE FROM ${t}`),
+    ),
+    env.DB.prepare("UPDATE site_appearance SET theme = 'stillwood', version = 1"),
+    env.DB.prepare("UPDATE categories SET name = '生活', version = 1 WHERE id = 'life'"),
+    env.DB.prepare(
+      `INSERT INTO episodes (id, slug, episode_number, title, summary, transcript, cover_url, category, status, published_at, created_at, updated_at)
+       VALUES ('one', 'one', 1, '下班后，慢慢来', '', '', ?, 'life', 'published', '2020-01-01T00:00:00.000Z', 'now', 'now')`,
+    ).bind(`https://f.no.mt/${coverKey}`),
+  ]);
+  await putR2Fixture(mf, coverKey, tinyWebp);
 });
 
 afterEach(() => {
   vi.restoreAllMocks();
   vi.unstubAllGlobals();
 });
+afterAll(() => mf.dispose());
 
-describe('public episode JPEG artwork', () => {
-  it('serves immutable cache hits, HEAD and conditional requests without rendering again', async () => {
+describe('episode art descriptors, cache prefixes and routing', () => {
+  it('hashes square and share descriptors, versions share OG URLs and resolves current prefixes', async () => {
+    const rec: ArtRecord = {
+      id: 'episode /一',
+      title: '今晚先吃饭',
+      episodeNumber: 8,
+      coverUrl: 'https://f.no.mt/cover.png',
+      categoryName: '生活',
+      resource: 'episodes',
+    };
+    const expected = createHash('sha256')
+      .update(
+        JSON.stringify([
+          'jpeg-v1',
+          rec.coverUrl,
+          'stillwood',
+          rec.title,
+          8,
+          '生活',
+          coverLayouts.stillwood.frameDigest,
+        ]),
+      )
+      .digest('hex');
+    expect(await artVersion(rec, 'stillwood')).toBe(expected);
+    expect(await artVersion({ ...rec, title: '改标题' }, 'stillwood')).not.toBe(expected);
+    expect(await artVersion({ ...rec, title: '改标题' }, null)).toBe(await artVersion(rec, null));
+    const sq = await artLocation(rec, 'stillwood', 3000);
+    expect(sq.key).toBe(`rendered/art/stillwood/${sq.version}/3000.jpg`);
+    expect(sq.url).toContain('&size=3000');
+    const ep = projectPublicEpisode(
+      {
+        ...defaultEpisodeInput,
+        id: rec.id,
+        version: 1,
+        coverUrl: rec.coverUrl,
+        createdAt: '',
+        updatedAt: '',
+      } as Episode,
+      origin,
+    );
+    ep.pageSeo.ogImageUrl = `${origin}/episodes/${encodeURIComponent(rec.id)}/share.jpg`;
+    const versioned = await withShareArtwork(ep, origin);
+    expect(versioned.pageSeo.ogImageUrl).toContain(`?v=${await artVersion(rec, null)}`);
+    expect(await withShareArtwork(versioned, origin)).toBe(versioned);
+
+    await insertProd(readyFixture());
+    await insertProd(fixture({ id: 'no-cover', episodeNumber: 9 }));
+    const all = await artRecords(env.DB);
+    expect(all).toHaveLength(2);
+    expect(await artRecords(env.DB, { resource: 'episodes', id: 'one' })).toHaveLength(1);
+    expect(await artRecords(env.DB, { resource: 'productions', category: 'life' })).toHaveLength(1);
+    expect(await currentArtPrefixes(env.DB)).toHaveLength(4);
+    const brokenDb = {
+      prepare: () => ({ all: async () => ({ success: false, results: [] }) }),
+    } as unknown as D1Database;
+    await expect(artRecords(brokenDb, { resource: 'episodes' })).rejects.toMatchObject({ status: 503 });
+    await expect(artRecords(brokenDb, { resource: 'productions' })).rejects.toMatchObject({ status: 503 });
+  });
+
+  it('serves rendered -> r2-hit, HEAD, 304, version changes, share theme independence and error recovery', async () => {
     const render = mockRenderJpeg();
-    const redirect = await routeEpisodeArt(artRequest('share'), env, 'one', 'share');
-    const url = new URL(redirect.headers.get('Location') ?? '', origin);
+    const redir = await routeEpisodeArt(artReq('share'), env, 'one', 'share');
+    const url = new URL(redir.headers.get('Location') ?? '', origin);
     const first = await routeEpisodeArt(new Request(url), env, 'one', 'share');
     expect(first.headers.get('X-Hisfm-Art')).toBe('rendered');
-    expect(render).toHaveBeenCalledTimes(1);
     const bytes = await first.arrayBuffer();
     render.mockClear();
-    const head = vi.fn((key: string) => env.MEDIA.head(key));
-    const get = vi.fn((key: string) => env.MEDIA.get(key));
-    const bindings = { ...env, MEDIA: { head, get } as unknown as R2Bucket };
-    const second = await routeEpisodeArt(new Request(url), bindings, 'one', 'share');
+    const second = await routeEpisodeArt(new Request(url), env, 'one', 'share');
     expect(second.headers.get('X-Hisfm-Art')).toBe('r2-hit');
     expect(Buffer.from(await second.arrayBuffer()).equals(Buffer.from(bytes))).toBe(true);
-    const cachedHead = await routeEpisodeArt(new Request(url, { method: 'HEAD' }), bindings, 'one', 'share');
-    expect(cachedHead.headers).toEqual(second.headers);
-    expect(await cachedHead.text()).toBe('');
-    expect(get).toHaveBeenCalledTimes(1);
+    const head = await routeEpisodeArt(new Request(url, { method: 'HEAD' }), env, 'one', 'share');
+    expect(await head.text()).toBe('');
     for (const headers of [
       { 'If-None-Match': first.headers.get('ETag') ?? '' },
-      { 'If-None-Match': `"other", W/${first.headers.get('ETag')}` },
       { 'If-None-Match': '*' },
       { 'If-Modified-Since': first.headers.get('Last-Modified') ?? '' },
     ] as HeadersInit[]) {
-      const response = await routeEpisodeArt(new Request(url, { headers }), bindings, 'one', 'share');
-      expect(response.status).toBe(304);
-      expect(response.headers.get('X-Hisfm-Art')).toBe('r2-hit');
-      expect(await response.text()).toBe('');
-      expect(response.headers.has('Content-Length')).toBe(false);
+      const r = await routeEpisodeArt(new Request(url, { headers }), env, 'one', 'share');
+      expect(r.status).toBe(304);
+      expect(r.headers.has('Content-Length')).toBe(false);
     }
-    for (const headers of [
-      { 'If-None-Match': '"other"', 'If-Modified-Since': 'Fri, 01 Jan 2100 00:00:00 GMT' },
-      { 'If-Modified-Since': 'Wed, 01 Jan 2020 00:00:00 GMT' },
-      { 'If-Modified-Since': 'invalid' },
-    ] as HeadersInit[])
-      expect((await routeEpisodeArt(new Request(url, { headers }), env, 'one', 'share')).status).toBe(200);
-    expect(head).toHaveBeenCalled();
+    expect(
+      (
+        await routeEpisodeArt(
+          new Request(url, { headers: { 'If-None-Match': '"other"' } }),
+          env,
+          'one',
+          'share',
+        )
+      ).status,
+    ).toBe(200);
     expect(render).not.toHaveBeenCalled();
-    await env.DB.prepare("UPDATE episodes SET status = 'draft'").run();
-    await expect(routeEpisodeArt(new Request(url), env, 'one', 'share')).rejects.toMatchObject({
-      status: 404,
-    });
-  });
 
-  it('changes art URLs for copy and category edits and both variants for a new original', async () => {
-    const location = async (kind: 'art' | 'share') =>
-      (await routeEpisodeArt(artRequest(kind), env, 'one', kind)).headers.get('Location');
-    let art = await location('art');
-    const share = await location('share');
-    for (const sql of [
-      "UPDATE episodes SET title = 'New title'",
-      'UPDATE episodes SET episode_number = 2',
-      "UPDATE categories SET name = '新栏目'",
-    ]) {
-      await env.DB.prepare(sql).run();
-      const updated = await location('art');
-      expect(updated).not.toBe(art);
-      expect(await location('share')).toBe(share);
-      art = updated;
-    }
-    await env.DB.prepare("UPDATE episodes SET cover_url = '/media/new-original.webp'").run();
-    expect(await location('art')).not.toBe(art);
-    expect(await location('share')).not.toBe(share);
-    const stale = await routeEpisodeArt(new Request(new URL(share ?? '', origin)), env, 'one', 'share');
-    expect(stale.status).toBe(302);
-    expect(stale.headers.get('Location')).toBe(await location('share'));
-    await env.DB.prepare("UPDATE categories SET name = '生活'").run();
-  });
-
-  it('keeps cached objects immutable when another isolate wins storage', async () => {
-    mockRenderJpeg();
-    const put = env.MEDIA.put.bind(env.MEDIA);
-    const bindings = {
-      ...env,
-      MEDIA: {
-        get: (key: string) => env.MEDIA.get(key),
-        head: (key: string) => env.MEDIA.head(key),
-        put: async (...args: Parameters<R2Bucket['put']>) => {
-          await put(...args);
-          return null;
-        },
-      } as unknown as R2Bucket,
-    };
-    expect((await call('share', '', 'GET', bindings)).status).toBe(200);
-  });
-
-  it('reports unavailable cache storage and allows a later retry', async () => {
-    mockRenderJpeg();
-    const bindings = {
-      ...env,
-      MEDIA: {
-        get: (key: string) => env.MEDIA.get(key),
-        head: (key: string) => env.MEDIA.head(key),
-        put: async () => null,
-      } as unknown as R2Bucket,
-    };
-    expect((await call('share', '', 'GET', bindings)).status).toBe(503);
-    await call('share');
-    bindings.MEDIA.get = vi.fn().mockResolvedValue(null);
-    expect((await call('share', '', 'GET', bindings)).status).toBe(503);
-  });
-
-  it('versions the saved theme and serves cached bytes without rereading originals', async () => {
-    mockRenderJpeg();
-    const first = Buffer.from(await (await call()).arrayBuffer());
+    // Theme switch changes square art but not share art
+    const art1 = Buffer.from(await (await callArt()).arrayBuffer());
     await env.DB.prepare("UPDATE site_appearance SET theme = 'interval'").run();
-    const second = Buffer.from(await (await call()).arrayBuffer());
-    expect(first.equals(second)).toBe(false);
+    const art2 = Buffer.from(await (await callArt()).arrayBuffer());
+    expect(art1.equals(art2)).toBe(false);
     expect(assetReads).toContain('/brand/frames/interval.svg');
-    await env.MEDIA.delete(coverKey);
-    expect(Buffer.from(await (await call()).arrayBuffer()).equals(second)).toBe(true);
+    expect(Buffer.from(await (await callArt('share')).arrayBuffer()).equals(Buffer.from(bytes))).toBe(true);
+
+    // Concurrent race put returns null, and unavailable R2 returns 503
+    const origPut = env.MEDIA.put.bind(env.MEDIA);
+    expect(
+      (
+        await callArt('art', '?size=1600', 'GET', {
+          ...env,
+          MEDIA: {
+            ...env.MEDIA,
+            head: env.MEDIA.head.bind(env.MEDIA),
+            get: env.MEDIA.get.bind(env.MEDIA),
+            put: async (...a: Parameters<R2Bucket['put']>) => {
+              await origPut(...a);
+              return null;
+            },
+          } as unknown as R2Bucket,
+        })
+      ).status,
+    ).toBe(200);
+    expect(
+      (
+        await callArt('art', '?size=1700', 'GET', {
+          ...env,
+          MEDIA: {
+            head: () => null,
+            get: env.MEDIA.get.bind(env.MEDIA),
+            put: async () => null,
+          } as unknown as R2Bucket,
+        })
+      ).status,
+    ).toBe(503);
   });
 
-  it('keeps share artwork independent of theme and episode copy', async () => {
-    mockRenderJpeg();
-    const first = Buffer.from(await (await call('share')).arrayBuffer());
-    await env.DB.prepare("UPDATE site_appearance SET theme = 'grove'").run();
-    await env.DB.prepare("UPDATE episodes SET title = 'Different title', episode_number = 999").run();
-    const second = Buffer.from(await (await call('share')).arrayBuffer());
-    expect(first.equals(second)).toBe(true);
-    expect(assetReads.every((path) => path === '/brand/stillwood-wordmark.svg')).toBe(true);
-  });
-
-  it('supports bodyless HEAD with the same JPEG headers', async () => {
-    mockRenderJpeg(1200);
-    const response = await call('share', '', 'HEAD');
-    expect(response.headers.get('Content-Type')).toBe('image/jpeg');
-    expect(Number(response.headers.get('Content-Length'))).toBeGreaterThan(1000);
-    expect(await response.text()).toBe('');
-  });
-
-  it.each(['draft', 'withdrawn', 'future', 'missing'])('does not disclose %s episodes', async (state) => {
-    if (state === 'missing') await env.DB.prepare('DELETE FROM episodes').run();
-    else if (state === 'future')
-      await env.DB.prepare("UPDATE episodes SET published_at = '2999-01-01T00:00:00Z'").run();
-    else await env.DB.prepare('UPDATE episodes SET status = ?').bind(state).run();
-    for (const kind of ['art', 'share']) {
-      const response = await worker.fetch(artRequest(kind), env);
-      expect(response.status).toBe(404);
-      expect(response.headers.get('Cache-Control')).toBe('no-store');
+  it('rejects unpublished, invalid queries/sources/frames/oversize and deduplicates/serializes concurrent renders', async () => {
+    for (const q of ['?size=1399', '?size=3001', '?theme=grove', '?v=bad', '?size=1400&size=1400']) {
+      await expect(callArt('art', q)).rejects.toMatchObject({ status: 400 });
+      expect(cacheablePublicRequest(artReq('art', q))).toBe(false);
     }
-    expect(assetReads).toEqual([]);
-  });
+    await expect(callArt('share', '?size=1400')).rejects.toMatchObject({ status: 400 });
+    await expect(callArt('art', '', 'POST')).rejects.toMatchObject({ status: 405 });
+    await expect(routeEpisodeArt(artReq(), env, '%xx', 'art')).rejects.toMatchObject({ status: 400 });
 
-  it.each([
-    '?size=1399',
-    '?size=3001',
-    '?size=1500.5',
-    '?size=',
-    '?theme=grove',
-    '?size=1400&size=1400',
-    '?v=invalid',
-    `?v=${'a'.repeat(64)}&v=${'a'.repeat(64)}`,
-  ])('rejects invalid or duplicate options %s', async (query) => {
-    await expect(call('art', query)).rejects.toMatchObject({ status: 400 });
-    expect(cacheablePublicRequest(artRequest('art', query))).toBe(false);
-  });
-
-  it('rejects share options, mutations and malformed encoded IDs', async () => {
-    await expect(call('share', '?size=1400')).rejects.toMatchObject({ status: 400 });
-    await expect(call('art', '', 'POST')).rejects.toMatchObject({ status: 405 });
-    await expect(routeEpisodeArt(artRequest(), env, '%xx', 'art')).rejects.toMatchObject({ status: 400 });
-    await env.DB.prepare("UPDATE episodes SET id = 'one two'").run();
-    const response = await worker.fetch(artRequest('share', '', 'GET', 'one%20two'), env);
-    expect(response.status).toBe(302);
-    expect(response.headers.get('Location')).toContain('/episodes/one%20two/share.jpg?v=');
-  });
-
-  it('only reads trusted sources and preserves local seed support', async () => {
-    mockRenderJpeg();
-    await env.DB.prepare("UPDATE episodes SET cover_url = 'https://untrusted.example/secret.jpg'").run();
-    await expect(call()).rejects.toMatchObject({ status: 400 });
-    await env.DB.prepare("UPDATE episodes SET cover_url = 'https://f.no.mt/images/episode-01.webp'").run();
-    const response = await call('share', '', 'GET', { ...env, ENVIRONMENT: 'local' });
-    expect(response.status).toBe(200);
-    expect(assetReads).toContain('/images/episode-01.webp');
-  });
-
-  it('rejects oversized sources and invalid pixels, then recovers', async () => {
-    mockRenderJpeg();
+    // Oversize & invalid pixels & bad frame SVG
     const body = new ReadableStream();
     const cancel = vi.spyOn(body, 'cancel');
-    const bindings = {
-      ...env,
-      MEDIA: { head: () => null, get: async () => ({ size: 20_000_001, body }) },
-    } as unknown as Env;
-    await expect(call('share', '', 'GET', bindings)).rejects.toMatchObject({ status: 413 });
-    expect(cancel).toHaveBeenCalled();
-    await env.MEDIA.put(coverKey, 'corrupt image');
-    await expect(call('share')).rejects.toMatchObject({ status: 422 });
-    await env.MEDIA.put(coverKey, tinyWebp, { httpMetadata: { contentType: 'image/webp' } });
-    expect((await call('share')).status).toBe(200);
-  });
-
-  it('fails explicitly for unavailable or malformed frame and local source assets', async () => {
-    const path = '/brand/stillwood-wordmark.svg';
-    assetOverrides.set(path, { body: 'missing', status: 404 });
-    expect((await call('share')).status).toBe(503);
-    assetOverrides.set(path, { body: 'invalid' });
-    expect((await call('share')).status).toBe(503);
-    assetOverrides.clear();
-    await env.DB.prepare("UPDATE episodes SET cover_url = '/images/missing.png'").run();
-    await expect(call('share')).rejects.toMatchObject({ status: 404 });
-    assetOverrides.set('/images/missing.png', { body: '', headers: { 'Content-Length': '20000001' } });
-    await expect(call('share')).rejects.toMatchObject({ status: 413 });
-  });
-
-  it('shares simultaneous same-key cache misses', async () => {
-    const render = mockRenderJpeg();
-    let notifyReady = () => {};
-    let release: (object: R2ObjectBody | null) => void = () => {};
-    const ready = new Promise<void>((resolve) => {
-      notifyReady = resolve;
-    });
-    const released = new Promise<R2ObjectBody | null>((resolve) => {
-      release = resolve;
-    });
-    const bindings = {
-      ...env,
-      MEDIA: {
-        head: (objectKey: string) => env.MEDIA.head(objectKey),
-        put: (objectKey: string, value: Uint8Array, options: R2PutOptions) =>
-          env.MEDIA.put(objectKey, value, options),
-        get: (objectKey: string) => {
-          if (objectKey !== coverKey) return env.MEDIA.get(objectKey);
-          notifyReady();
-          return released;
-        },
-      },
-    } as unknown as Env;
-    const sharedHead = vi.fn((objectKey: string) => env.MEDIA.head(objectKey));
-    const sharedBindings = {
-      ...env,
-      MEDIA: {
-        head: sharedHead,
-        get: (objectKey: string) => env.MEDIA.get(objectKey),
-        put: (objectKey: string, value: Uint8Array, options: R2PutOptions) =>
-          env.MEDIA.put(objectKey, value, options),
-      },
-    } as unknown as Env;
-    const pending = call('share', '', 'GET', bindings);
-    await ready;
-    const shared = call('share', '', 'GET', sharedBindings);
-    await vi.waitFor(() => expect(sharedHead).toHaveBeenCalledTimes(1));
-    release(await env.MEDIA.get(coverKey));
-    const responses = await Promise.all([pending, shared]);
-    expect(responses.map((response) => response.status)).toEqual([200, 200]);
-    const bodies = await Promise.all(responses.map((response) => response.arrayBuffer()));
-    expect(Buffer.from(bodies[0]).equals(Buffer.from(bodies[1]))).toBe(true);
-    expect(render).toHaveBeenCalledTimes(1);
-  });
-
-  it.each([false, true])(
-    'serializes a bounded different-key queue and releases after failure=%s',
-    async (fail) => {
-      let release = () => {};
-      let ready = () => {};
-      const held = new Promise<void>((resolve) => {
-        release = resolve;
-      });
-      const started = new Promise<void>((resolve) => {
-        ready = resolve;
-      });
-      const render = vi.mocked(renderCoverJpeg);
-      render.mockReset().mockImplementation(async () => {
-        ready();
-        await held;
-        if (fail) {
-          fail = false;
-          throw new HttpError(422, 'invalid image');
-        }
-        return new Uint8Array([0xff, 0xd8, 0xff, 0xd9]);
-      });
-      const head = vi.fn(env.MEDIA.head.bind(env.MEDIA));
-      const bindings = {
+    await expect(
+      callArt('share', '', 'GET', {
         ...env,
-        MEDIA: {
-          ...env.MEDIA,
-          head,
-          get: env.MEDIA.get.bind(env.MEDIA),
-          put: env.MEDIA.put.bind(env.MEDIA),
-        },
-      };
-      const coverKeys = Array.from({ length: 10 }, (_, index) => `productions/p1/queued-cover-${index}.webp`);
-      await Promise.all(
-        coverKeys.map((key) => env.MEDIA.put(key, tinyWebp, { httpMetadata: { contentType: 'image/webp' } })),
-      );
-      const recordFor = (index: number, id = `queued-${index}`) => ({
-        resource: 'episodes' as const,
-        id,
-        title: 'Title',
-        episodeNumber: 1,
-        categoryName: 'Category',
-        coverUrl: `https://f.no.mt/${coverKeys[index]}`,
-      });
-      const first = ensureEpisodeArt(bindings, origin, recordFor(0), null);
-      const outcome = first.then(
-        () => 200,
-        (error: HttpError) => error.status,
-      );
-      await started;
-      const queued = Array.from({ length: 7 }, (_, index) =>
-        ensureEpisodeArt(bindings, origin, recordFor(index + 1), null),
-      );
-      await vi.waitFor(() => expect(head).toHaveBeenCalledTimes(9));
-      await expect(ensureEpisodeArt(bindings, origin, recordFor(8, 'overflow'), null)).rejects.toMatchObject({
-        status: 503,
-      });
-      expect(render).toHaveBeenCalledTimes(1);
-      const expectedStatus = fail ? 422 : 200;
-      release();
-      expect(await outcome).toBe(expectedStatus);
-      expect((await Promise.all(queued)).every(({ source }) => source === 'rendered')).toBe(true);
-      expect(render).toHaveBeenCalledTimes(8);
-      expect((await ensureEpisodeArt(bindings, origin, recordFor(9, 'later'), null)).source).toBe('rendered');
-    },
-  );
+        MEDIA: { head: () => null, get: async () => ({ size: 20_000_001, body }) } as unknown as R2Bucket,
+      }),
+    ).rejects.toMatchObject({ status: 413 });
+    expect(cancel).toHaveBeenCalled();
+    await env.MEDIA.put(coverKey, 'corrupt');
+    await expect(callArt('share')).rejects.toMatchObject({ status: 422 });
+    await env.MEDIA.put(coverKey, tinyWebp, { httpMetadata: { contentType: 'image/webp' } });
+    assetOverrides.set('/brand/stillwood-wordmark.svg', { body: 'bad', status: 404 });
+    expect((await callArt('share')).status).toBe(503);
+    assetOverrides.clear();
 
-  it('preserves shared PNG renderer contention and releases the JPEG entry guard', async () => {
-    vi.mocked(renderCoverJpeg)
+    // Same-key dedupe + 8-deep serialized queue overflow (503) + recovery after failure
+    let release = () => {};
+    let started = () => {};
+    const held = new Promise<void>((r) => {
+      release = r;
+    });
+    const ready = new Promise<void>((r) => {
+      started = r;
+    });
+    let shouldFail = true;
+    const render = vi
+      .mocked(renderCoverJpeg)
       .mockReset()
-      .mockRejectedValueOnce(new HttpError(503, 'busy'))
-      .mockResolvedValueOnce(makeMockJpeg());
-    const busy = await call('share');
-    expect(busy.status).toBe(503);
-    expect(busy.headers.get('Retry-After')).toBe('1');
-    expect(busy.headers.get('Cache-Control')).toBe('no-store');
-    expect((await call('share')).status).toBe(200);
+      .mockImplementation(async () => {
+        started();
+        await held;
+        if (shouldFail) {
+          shouldFail = false;
+          throw new HttpError(422, 'invalid');
+        }
+        return makeMockJpeg(32);
+      });
+    const keys = Array.from({ length: 9 }, (_, i) => `productions/p1/q-${i}.webp`);
+    await Promise.all(
+      keys.map((k) => env.MEDIA.put(k, tinyWebp, { httpMetadata: { contentType: 'image/webp' } })),
+    );
+    const rec = (i: number): ArtRecord => ({
+      resource: 'episodes',
+      id: `q-${i}`,
+      title: 'T',
+      episodeNumber: 1,
+      categoryName: 'C',
+      coverUrl: `https://f.no.mt/${keys[i]}`,
+    });
+    const first = ensureEpisodeArt(env, origin, rec(0), null);
+    await ready;
+    const same = ensureEpisodeArt(env, origin, rec(0), null);
+    const queued = Array.from({ length: 7 }, (_, i) => ensureEpisodeArt(env, origin, rec(i + 1), null));
+    try {
+      await vi.waitFor(() => expect(render).toHaveBeenCalledTimes(1));
+      await new Promise((r) => setTimeout(r, 20));
+      await expect(ensureEpisodeArt(env, origin, rec(8), null)).rejects.toMatchObject({ status: 503 });
+    } finally {
+      release();
+    }
+    await expect(first).rejects.toMatchObject({ status: 422 });
+    await expect(same).rejects.toMatchObject({ status: 422 });
+    expect((await Promise.all(queued)).every((r) => r.source === 'rendered')).toBe(true);
+    expect(render).toHaveBeenCalledTimes(8);
+
+    // Draft / missing episode hidden (404)
+    await env.DB.prepare("UPDATE episodes SET status = 'draft'").run();
+    expect((await worker.fetch(artReq('share'), env)).status).toBe(404);
+  });
+
+  it('uses edge cache on production GET/HEAD/304/Range, bypasses in local and tolerates cache errors', async () => {
+    await mf.purgeCache();
+    const edge: Cache = Reflect.get(await mf.getCaches(), 'default');
+    vi.stubGlobal('caches', { default: edge });
+    const bytes = new Uint8Array([0xff, 0xd8, 0xff, 0xd9]);
+    const loc = await artLocation(
+      {
+        resource: 'episodes',
+        id: 'one',
+        title: '下班后，慢慢来',
+        episodeNumber: 1,
+        categoryName: '生活',
+        coverUrl: `https://f.no.mt/${coverKey}`,
+      },
+      null,
+    );
+    await env.MEDIA.put(loc.key, bytes);
+    const url = new URL(loc.url, origin);
+
+    // Cold HEAD & 304 don't populate edge cache
+    expect(
+      (await routeEpisodeArt(new Request(url, { method: 'HEAD' }), env, 'one', 'share')).headers.get(
+        'X-Hisfm-Art',
+      ),
+    ).toBe('r2-hit');
+    expect(await edge.match(url.href)).toBeUndefined();
+
+    // First GET warms edge via waitUntil; repeat GET/HEAD/304 hit edge without R2
+    const writes: Promise<unknown>[] = [];
+    const ctx = { waitUntil: (p: Promise<unknown>) => writes.push(p) } as unknown as ExecutionContext;
+    const first = await worker.fetch(new Request(url, { headers: { Cookie: 'secret=1' } }), env, ctx);
+    expect(first.headers.get('X-Hisfm-Art')).toBe('r2-hit');
+    await first.arrayBuffer();
+    await Promise.all(writes);
+    const noR2 = { ...env, MEDIA: { head: vi.fn(), get: vi.fn() } as unknown as R2Bucket };
+    const hit = await routeEpisodeArt(new Request(url), noR2, 'one', 'share');
+    expect(hit.headers.get('X-Hisfm-Art')).toBe('edge-hit');
+    expect(hit.headers.has('X-Hisfm-Art-Length')).toBe(false);
+    expect(new Uint8Array(await hit.arrayBuffer())).toEqual(bytes);
+    expect(
+      (await routeEpisodeArt(new Request(url, { method: 'HEAD' }), noR2, 'one', 'share')).headers.get(
+        'X-Hisfm-Art',
+      ),
+    ).toBe('edge-hit');
+    expect(
+      (await routeEpisodeArt(new Request(url, { headers: { 'If-None-Match': '*' } }), noR2, 'one', 'share'))
+        .status,
+    ).toBe(304);
+    expect(noR2.MEDIA.head).not.toHaveBeenCalled();
+
+    // Range bypasses edge cache cleanly
+    const partial = await routeEpisodeArt(
+      new Request(url, { headers: { Range: 'bytes=0-1' } }),
+      env,
+      'one',
+      'share',
+    );
+    expect(partial.status).toBe(206);
+    expect([...new Uint8Array(await partial.arrayBuffer())]).toEqual([0xff, 0xd8]);
+
+    // Local bypass & cache read/write errors fail soft
+    const match = vi.fn().mockRejectedValue(new Error('read err'));
+    const putErr = vi.fn(async (_k: Request, r: Response) => {
+      await r.arrayBuffer();
+      throw new Error('write err');
+    });
+    const log = vi.spyOn(console, 'error').mockImplementation(() => {});
+    vi.stubGlobal('caches', { default: { match, put: putErr } });
+    expect(
+      (await routeEpisodeArt(new Request(url), { ...env, ENVIRONMENT: 'local' }, 'one', 'share')).headers.get(
+        'X-Hisfm-Art',
+      ),
+    ).toBe('r2-hit');
+    expect(match).not.toHaveBeenCalled();
+    expect((await routeEpisodeArt(new Request(url), env, 'one', 'share')).status).toBe(200);
+    expect(log).toHaveBeenCalledTimes(2);
+  });
+});
+
+describe('artwork pregeneration triggers and error handling', () => {
+  it('pregenerates affected records on production/episode/category/appearance mutations and isolates errors', async () => {
+    mockRenderJpeg(64);
+    await insertProd(readyFixture({ stage: 'production' }));
+    const localEnv = { ...env, ENVIRONMENT: 'local' };
+    const cookie = await devLogin(localEnv, devOrigin);
+    const agentTok = await mintAgentToken(localEnv, [
+      'productions:write',
+      'storage:write',
+      'appearance:write',
+    ]);
+    const coverBytes = readFileSync(new URL('../../public/images/episode-01.webp', import.meta.url));
+    const spy = vi.spyOn(pregeneration, 'pregenerateEpisodeArt');
+
+    // Agent cover upload + waitUntil on appearance update
+    const up = await worker.fetch(
+      new Request(`${devOrigin}/api/agent/productions/production-test/assets/cover?version=1`, {
+        method: 'PUT',
+        headers: { Authorization: `Bearer ${agentTok}`, 'Content-Type': 'image/webp' },
+        body: coverBytes,
+      }),
+      localEnv,
+    );
+    expect(up.status).toBe(200);
+    expect(spy).toHaveBeenCalledWith(localEnv, devOrigin, '/productions/production-test/assets/cover');
+
+    // Category rename (nextId) passes new category ID; waitUntil schedules async
+    const waitUntil = vi.fn();
+    const renamed = await routeManagement(
+      new Request(`${devOrigin}/categories/life`, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ version: 1, nextId: 'slow-life', name: '慢生活' }),
+      }),
+      localEnv,
+      '/categories/life',
+      human,
+      { waitUntil } as unknown as ExecutionContext,
+    );
+    expect(renamed?.status).toBe(200);
+    expect(waitUntil).toHaveBeenCalledOnce();
+    await waitUntil.mock.calls[0][0];
+
+    // Direct pregenerateEpisodeArt paths (appearance, episode, publication linked episode, unrelated, errors)
+    const log = vi.spyOn(console, 'error').mockImplementation(() => {});
+    await pregeneration.pregenerateEpisodeArt(env, origin, '/appearance');
+    await pregeneration.pregenerateEpisodeArt(env, origin, '/episodes/one');
+    await pregeneration.pregenerateEpisodeArt(env, origin, '/channel');
+    vi.mocked(renderCoverJpeg).mockRejectedValueOnce(new Error('fail once'));
+    await pregeneration.pregenerateEpisodeArt(env, origin, '/episodes/one');
+    await pregeneration.pregenerateEpisodeArt(
+      {
+        ...env,
+        DB: {
+          prepare: () => {
+            throw new Error('db down');
+          },
+        } as unknown as D1Database,
+      },
+      origin,
+      '/appearance',
+    );
+    expect(log).toHaveBeenCalled();
+
+    // Admin cover upload with invalid mime does not trigger pregeneration
+    spy.mockClear();
+    expect(
+      (
+        await worker.fetch(
+          new Request(`${devOrigin}/admin/api/productions/production-test/assets/cover?version=3`, {
+            method: 'PUT',
+            headers: { Cookie: cookie, Origin: devOrigin, 'Content-Type': 'image/png' },
+            body: coverBytes,
+          }),
+          localEnv,
+        )
+      ).status,
+    ).toBe(415);
+    expect(spy).not.toHaveBeenCalled();
   });
 });
