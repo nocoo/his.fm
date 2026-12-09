@@ -19,7 +19,6 @@ for (const args of [
     'migrations',
   ],
   ['scripts/seed-local.mjs'],
-  ['scripts/import-example.mjs', '--local'],
 ]) {
   const result = spawnSync(process.execPath, args, { stdio: 'inherit' });
   if (result.error) throw result.error;

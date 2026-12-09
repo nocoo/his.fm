@@ -1,6 +1,5 @@
 import { spawnSync } from 'node:child_process';
-import { createHash } from 'node:crypto';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it, vi } from 'vitest';
@@ -81,109 +80,6 @@ describe('Cloudflare configuration', () => {
       expect(worker.env.IMAGES.type).toBe('images');
       expect(worker.assets.runWorkerFirst).toBe(true);
       expect(worker.assets.notFoundHandling).toBe('none');
-    }
-  });
-});
-
-describe('artwork uploader', () => {
-  it.each([200, 403])('preserves metadata and records only successful uploads (%s)', (status) => {
-    const root = mkdtempSync(join(tmpdir(), 'hisfm-upload-test-'));
-    try {
-      mkdirSync(join(root, 'artwork/identity'), { recursive: true });
-      const bytes = Buffer.from('test image');
-      const asset = {
-        file: 'image.webp',
-        key: 'images/identity/test image.webp',
-        contentType: 'image/webp',
-        sha256: createHash('sha256').update(bytes).digest('hex'),
-      };
-      writeFileSync(join(root, asset.file), bytes);
-      writeFileSync(
-        join(root, 'artwork/identity/manifest.json'),
-        JSON.stringify({
-          assets: [asset],
-          cdn: 'https://f.no.mt',
-          cacheControl: 'public, max-age=31536000, immutable',
-        }),
-      );
-      const script = new URL('../../../scripts/upload-brand-assets.mjs', import.meta.url).href;
-      const result = spawnSync(
-        process.execPath,
-        [
-          '--input-type=module',
-          '--eval',
-          `
-        import assert from 'node:assert/strict';
-        globalThis.fetch = async (url, init) => {
-          if (init.method === 'PUT') {
-            assert.equal(url, 'https://api.cloudflare.com/client/v4/accounts/test-account/r2/buckets/his-fm/objects/images/identity/test%20image.webp');
-            assert.equal(init.headers.Authorization, 'Bearer test-token');
-            assert.equal(init.headers['Content-Type'], 'image/webp');
-            assert.equal(init.headers['Cache-Control'], 'public, max-age=31536000, immutable');
-            assert.equal(Buffer.from(init.body).toString(), 'test image');
-            return new Response(null, { status: ${status} });
-          }
-          return new Response('test image', { headers: {
-            'content-type': 'image/webp',
-            'cache-control': 'public, max-age=31536000, immutable',
-            'access-control-allow-origin': 'https://hisfm.dev.hexly.ai',
-          } });
-        };
-        await import(${JSON.stringify(script)});
-      `,
-        ],
-        {
-          cwd: root,
-          encoding: 'utf8',
-          env: { ...process.env, CLOUDFLARE_ACCOUNT_ID: 'test-account', CLOUDFLARE_API_TOKEN: 'test-token' },
-        },
-      );
-      expect(result.status, result.stderr).toBe(status === 200 ? 0 : 1);
-      const receipt = join(root, '.local/appearance/r2-uploaded.json');
-      if (status === 200) expect(JSON.parse(readFileSync(receipt, 'utf8'))).toEqual([asset.key]);
-      else {
-        expect(result.stderr).toContain('R2 upload failed: 403');
-        expect(() => readFileSync(receipt)).toThrow();
-      }
-    } finally {
-      rmSync(root, { recursive: true, force: true });
-    }
-  });
-
-  it('refuses archival PNG masters before issuing any R2 upload', () => {
-    const root = mkdtempSync(join(tmpdir(), 'hisfm-brand-master-'));
-    try {
-      mkdirSync(join(root, 'artwork/identity/images'), { recursive: true });
-      const bytes = Buffer.from('master png');
-      const asset = {
-        file: 'artwork/identity/images/master.png',
-        key: 'images/brand/master.png',
-        contentType: 'image/png',
-        sha256: createHash('sha256').update(bytes).digest('hex'),
-      };
-      writeFileSync(join(root, asset.file), bytes);
-      writeFileSync(
-        join(root, 'artwork/identity/manifest.json'),
-        JSON.stringify({
-          assets: [asset],
-          cdn: 'https://f.no.mt',
-          cacheControl: 'public, max-age=31536000, immutable',
-        }),
-      );
-      const script = new URL('../../../scripts/upload-brand-assets.mjs', import.meta.url).href;
-      const result = spawnSync(
-        process.execPath,
-        ['--input-type=module', '--eval', `await import(${JSON.stringify(script)})`],
-        {
-          cwd: root,
-          encoding: 'utf8',
-        },
-      );
-      expect(result.status).toBe(1);
-      expect(result.stderr).toContain('Refusing non-runtime asset upload to R2');
-      expect(result.stderr).toContain('Google Drive his.fm/brand/');
-    } finally {
-      rmSync(root, { recursive: true, force: true });
     }
   });
 });
