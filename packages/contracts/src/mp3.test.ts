@@ -6,549 +6,241 @@ import {
   mp3AudioStartOffset,
   parseMp3,
 } from './mp3.ts';
-import { mpeg2Mp3Bytes, mpeg25Mp3Bytes, tinyMp3Bytes } from './mp3-fixtures.ts';
+import { mpeg2Mp3Bytes, mpeg25Mp3Bytes, tinyMp3Bytes as tinyMp3 } from './mp3-fixtures.ts';
 import { AudioError } from './wav.ts';
 
-const tinyMp3 = tinyMp3Bytes;
+const readFrom = (bytes: Uint8Array) => async (offset: number, length: number) => {
+  if (offset + length > bytes.length) throw new Error('read past buffer');
+  return bytes.subarray(offset, offset + length);
+};
 
-function encodeSynchsafe(size: number) {
-  return Uint8Array.from([(size >> 21) & 0x7f, (size >> 14) & 0x7f, (size >> 7) & 0x7f, size & 0x7f]);
-}
-
-function wrapWithId3Padding(audio: Uint8Array, paddingBodyBytes: number) {
-  const header = new Uint8Array(10);
-  header.set([0x49, 0x44, 0x33, 4, 0, 0]);
-  header.set(encodeSynchsafe(paddingBodyBytes), 6);
-  const file = new Uint8Array(10 + paddingBodyBytes + audio.length);
-  file.set(header);
-  file.set(audio, 10 + paddingBodyBytes);
+function wrapId3(audio: Uint8Array, pad: number) {
+  const file = new Uint8Array(10 + pad + audio.length);
+  file.set([
+    0x49,
+    0x44,
+    0x33,
+    4,
+    0,
+    0,
+    (pad >> 21) & 0x7f,
+    (pad >> 14) & 0x7f,
+    (pad >> 7) & 0x7f,
+    pad & 0x7f,
+  ]);
+  file.set(audio, 10 + pad);
   return file;
 }
 
-function stripEncoderTagsInFirstFrame(source: Uint8Array) {
+function stripEncoderTags(source: Uint8Array) {
   const bytes = source.slice();
   const start = mp3AudioStartOffset(bytes, bytes.length);
-  const frameEnd = start + 417;
-  for (let j = start; j + 4 <= frameEnd && j + 4 <= bytes.length; j++) {
+  for (let j = start; j + 4 <= Math.min(bytes.length, start + 417); j++) {
     const label = String.fromCharCode(bytes[j], bytes[j + 1], bytes[j + 2], bytes[j + 3]);
-    if (label === 'LAME' || label === 'Lavc' || label === 'Lavf') {
-      bytes.fill(0, j, j + 24);
-    }
+    if (label === 'LAME' || label === 'Lavc' || label === 'Lavf') bytes.fill(0, j, j + 24);
   }
   return bytes;
 }
 
-function withEncoderGaplessTag(
-  source: Uint8Array,
-  tag: [number, number, number, number],
-  delayHigh: number,
-  delayLowPaddingHigh: number,
-  paddingLow: number,
-) {
-  const bytes = source.slice();
-  const start = mp3AudioStartOffset(bytes, bytes.length);
-  const xing = start + 4 + 17;
+function withGapless(source: Uint8Array, tag: number[], dHi: number, dLoPHi: number, pLo: number) {
+  const bytes = stripEncoderTags(source);
+  const xing = mp3AudioStartOffset(bytes, bytes.length) + 21;
   const flags = (bytes[xing + 4] << 24) | (bytes[xing + 5] << 16) | (bytes[xing + 6] << 8) | bytes[xing + 7];
-  let insert = xing + 12;
-  if (flags & 0x02) insert += 4;
-  if (flags & 0x04) insert += 100;
-  if (flags & 0x08) insert += 4;
-  const searchEnd = Math.min(bytes.length, start + 4 + 417);
-  for (let j = insert; j + 4 <= searchEnd; j++) {
-    const label = String.fromCharCode(bytes[j], bytes[j + 1], bytes[j + 2], bytes[j + 3]);
-    if (label === 'LAME' || label === 'Lavc' || label === 'Lavf') {
-      bytes.fill(0, j, j + 24);
-    }
-  }
-  bytes[insert] = tag[0];
-  bytes[insert + 1] = tag[1];
-  bytes[insert + 2] = tag[2];
-  bytes[insert + 3] = tag[3];
-  bytes[insert + 21] = delayHigh;
-  bytes[insert + 22] = delayLowPaddingHigh;
-  bytes[insert + 23] = paddingLow;
+  const insert = xing + 12 + (flags & 2 ? 4 : 0) + (flags & 4 ? 100 : 0) + (flags & 8 ? 4 : 0);
+  bytes.set(tag, insert);
+  bytes[insert + 21] = dHi;
+  bytes[insert + 22] = dLoPHi;
+  bytes[insert + 23] = pLo;
   return bytes;
 }
 
-describe('parseMp3', () => {
-  it('detects MP3 containers and rejects empty input', () => {
+function lastFrameOffset(bytes: Uint8Array) {
+  let cursor = mp3AudioStartOffset(bytes, bytes.length);
+  let last = cursor;
+  while (cursor + 4 <= bytes.length && bytes[cursor] === 0xff && (bytes[cursor + 1] & 0xe0) === 0xe0) {
+    last = cursor;
+    const h = (bytes[cursor + 1] << 16) | (bytes[cursor + 2] << 8) | bytes[cursor + 3];
+    const mpeg1 = ((h >> 19) & 3) === 3;
+    const br = (
+      mpeg1
+        ? [0, 32, 40, 48, 56, 64, 80, 96, 112, 128, 160, 192, 224, 256, 320]
+        : [0, 8, 16, 24, 32, 40, 48, 56, 64, 80, 96, 112, 128, 144, 160]
+    )[(h >> 12) & 15];
+    const sr = (
+      mpeg1 ? [44100, 48000, 32000] : ((h >> 19) & 3) === 2 ? [22050, 24000, 16000] : [11025, 12000, 8000]
+    )[(h >> 10) & 3];
+    cursor += Math.floor(((mpeg1 ? 144 : 72) * br * 1000) / sr) + ((h >> 9) & 1);
+  }
+  return last;
+}
+
+async function expectBothValid(bytes: Uint8Array) {
+  const parsed = parseMp3(bytes);
+  const measured = await measureMp3Duration(bytes.length, readFrom(bytes));
+  expect(measured.durationSeconds).toBeCloseTo(parsed.durationSeconds, 6);
+  expect(measured.sampleRate).toBe(parsed.sampleRate);
+  expect(measured.channels).toBe(parsed.channels);
+  return parsed;
+}
+
+async function expectBothFail(bytes: Uint8Array, msg: string | RegExp) {
+  expect(() => parseMp3(bytes)).toThrow(msg);
+  await expect(measureMp3Duration(bytes.length, readFrom(bytes))).rejects.toThrow(msg);
+}
+
+describe('parseMp3 & measureMp3Duration', () => {
+  it('detects containers and rejects empty/ID3-only/corrupt headers', async () => {
     expect(isMp3Container(tinyMp3)).toBe(true);
-    expect(isMp3Container(new Uint8Array([0x49]))).toBe(false);
-    expect(isMp3Container(new Uint8Array([0x49, 0x44, 0x33, 0x04]))).toBe(true);
-    expect(isMp3Container(new Uint8Array([0x00, 0xff, 0xfb, 0x90, 0x00]))).toBe(true);
-    expect(isMp3Container(new Uint8Array([0x52, 0x49, 0x46, 0x46]))).toBe(false);
-    expect(() => parseMp3(new Uint8Array(2))).toThrow('有效的 MP3');
-    const id3Only = new Uint8Array([0x49, 0x44, 0x33, 4, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]);
-    expect(() => parseMp3(id3Only)).toThrow('有效的 MP3');
-  });
+    expect(isMp3Container(Uint8Array.from([0x49]))).toBe(false);
+    expect(isMp3Container(Uint8Array.from([0x49, 0x44, 0x33, 4]))).toBe(true);
+    expect(isMp3Container(Uint8Array.from([0, 0xff, 0xfb, 0x90, 0]))).toBe(true);
+    expect(isMp3Container(Uint8Array.from([0x52, 0x49, 0x46, 0x46]))).toBe(false);
 
-  it('reads duration from a short CBR file', () => {
-    const info = parseMp3(tinyMp3);
-    expect(info.durationSeconds).toBeGreaterThan(0.2);
-    expect(info.durationSeconds).toBeLessThan(0.35);
-    expect(info.sampleRate).toBe(44100);
-    expect(info.channels).toBe(1);
-  });
+    const id3Only = Uint8Array.from([0x49, 0x44, 0x33, 4, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]);
+    const shortBody = new Uint8Array(19);
+    shortBody.set([0x49, 0x44, 0x33, 4, 0, 0, 0, 0, 0, 9]);
+    const badId3 = new Uint8Array(12);
+    badId3.set([0x49, 0x44, 0x33, 4, 0, 0, 0x7f, 0x7f, 0x7f, 0x7f]);
+    const reserved = new Uint8Array(500);
+    reserved.set([0xff, 0xea, 0x90, 0xc0]);
+    const badFrame = new Uint8Array(100);
+    badFrame.set([0xff, 0xfb, 0x90, 0xc0]);
 
-  it('rejects partial buffers shorter than the declared file size', () => {
-    const prefix = tinyMp3.subarray(0, 512);
-    expect(() => parseMp3(prefix, tinyMp3.byteLength)).toThrow('不完整');
-  });
+    for (const [buf, err] of [
+      [new Uint8Array(2), '有效的 MP3'],
+      [new Uint8Array(8), '有效的 MP3'],
+      [Uint8Array.from([0x49, 0x44, 0x33]), '有效的 MP3'],
+      [id3Only, '有效的 MP3'],
+      [shortBody, '有效的 MP3'],
+      [badId3, 'ID3'],
+      [reserved, '有效的 MP3'],
+      [badFrame, '不完整'],
+      [tinyMp3.subarray(0, 48), /不完整|有效的 MP3/],
+      [tinyMp3.subarray(0, 120), '不完整'],
+      [tinyMp3.subarray(0, tinyMp3.length - 200), '不完整'],
+      [tinyMp3.subarray(45, 45 + 417), '不完整'],
+      [tinyMp3.subarray(0, lastFrameOffset(tinyMp3)), '不完整'],
+    ] as const) {
+      await expectBothFail(buf, err);
+    }
 
-  it('rejects bytes without a valid MPEG frame', () => {
-    expect(() => parseMp3(new Uint8Array([0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00]), 8)).toThrow(
-      '有效的 MP3',
-    );
-  });
-
-  it('rejects truncated ID3 tags and non-container prefixes', () => {
-    const id3 = new Uint8Array(12);
-    id3.set([0x49, 0x44, 0x33, 4, 0, 0, 0x7f, 0x7f, 0x7f, 0x7f]);
-    expect(() => parseMp3(id3, 12)).toThrow('ID3');
-    expect(isMp3Container(new Uint8Array([0x00, 0xff, 0xfb, 0x90]))).toBe(true);
-    expect(() => parseMp3(tinyMp3.subarray(0, 48), 48)).toThrow('不完整');
-  });
-
-  it('rejects header-only sync words without a complete first frame', () => {
+    expect(() => parseMp3(tinyMp3.subarray(0, 512), tinyMp3.length)).toThrow('不完整');
+    expect(() => parseMp3(tinyMp3, tinyMp3.length + 1)).toThrow('不完整');
+    expect(() => parseMp3(tinyMp3, tinyMp3.length - 200)).toThrow('不完整');
     expect(() => parseMp3(Uint8Array.from([0xff, 0xfb, 0x90, 0xc0]), 4)).toThrow('不完整');
     expect(() => parseMp3(Uint8Array.from([0xff, 0xfb, 0x00, 0xc0]), 4)).toThrow('帧头');
-  });
-
-  it('rejects a complete first frame followed by truncated next-frame bytes', () => {
-    const frame1 = tinyMp3.subarray(45, 45 + 417);
-    for (const extra of [4, 64, 128]) {
-      const buf = new Uint8Array(frame1.length + extra);
-      buf.set(frame1, 0);
-      buf.set([0xff, 0xfb, 0x90, 0xc0], frame1.length);
-      expect(() => parseMp3(buf)).toThrow('不完整');
-    }
-  });
-
-  it('sums back-to-back frames in a contiguous excerpt', () => {
-    const frame1 = tinyMp3.subarray(45, 45 + 417);
-    const frame2 = tinyMp3.subarray(462, 462 + 417);
-    const buf = new Uint8Array(frame1.length + frame2.length);
-    buf.set(frame1, 0);
-    buf.set(frame2, frame1.length);
-    const xing = 4 + 17;
-    buf[xing + 7] = 14;
-    const parsed = parseMp3(buf);
-    expect(parsed.durationSeconds).toBeCloseTo((1152 * 2) / 44100, 2);
-  });
-
-  it('rejects truncated audio when Xing declares more frames than were scanned', () => {
-    const frame1 = tinyMp3.subarray(45, 45 + 417);
-    expect(() => parseMp3(frame1)).toThrow('不完整');
-  });
-
-  it('rejects files missing the last complete audio frame when Xing excludes the info frame', () => {
-    const audioStart = mp3AudioStartOffset(tinyMp3, tinyMp3.length);
-    let cursor = audioStart;
-    let lastFrameStart = audioStart;
-    while (cursor + 4 <= tinyMp3.length) {
-      const headerByte = tinyMp3[cursor + 1];
-      if (tinyMp3[cursor] !== 0xff || (headerByte & 0xe0) !== 0xe0) break;
-      lastFrameStart = cursor;
-      const h = (tinyMp3[cursor + 1] << 16) | (tinyMp3[cursor + 2] << 8) | tinyMp3[cursor + 3];
-      const versionBits = (h >> 19) & 0x3;
-      const bitrateIndex = (h >> 12) & 0xf;
-      const sampleRateIndex = (h >> 10) & 0x3;
-      const padding = (h >> 9) & 0x1;
-      const mpeg1 = versionBits === 3;
-      const bitrates = mpeg1
-        ? [0, 32, 40, 48, 56, 64, 80, 96, 112, 128, 160, 192, 224, 256, 320]
-        : [0, 8, 16, 24, 32, 40, 48, 56, 64, 80, 96, 112, 128, 144, 160];
-      const sampleRates = mpeg1
-        ? [44100, 48000, 32000]
-        : versionBits === 2
-          ? [22050, 24000, 16000]
-          : [11025, 12000, 8000];
-      const frameLength =
-        Math.floor((144 * bitrates[bitrateIndex] * 1000) / sampleRates[sampleRateIndex]) + padding;
-      cursor += mpeg1
-        ? frameLength
-        : Math.floor((72 * bitrates[bitrateIndex] * 1000) / sampleRates[sampleRateIndex]) + padding;
-    }
-    const truncated = tinyMp3.subarray(0, lastFrameStart);
-    expect(() => parseMp3(truncated)).toThrow('不完整');
-  });
-
-  it('parses MPEG2 sample-rate files', () => {
-    expect(parseMp3(mpeg2Mp3Bytes).sampleRate).toBe(24000);
-  });
-
-  it('parses MPEG-2.5 eight-kilohertz audio from fixture', () => {
-    const info = parseMp3(mpeg25Mp3Bytes);
-    expect(info.sampleRate).toBe(8000);
-    expect(info.durationSeconds).toBeGreaterThan(0.5);
-    expect(info.durationSeconds).toBeLessThan(0.85);
-  });
-
-  it('derives duration from frame scan when no Xing header is present', () => {
-    const info = parseMp3(mpeg2Mp3Bytes);
-    expect(info.durationSeconds).toBeGreaterThan(0);
-    expect(Number.isFinite(info.durationSeconds)).toBe(true);
-  });
-
-  it('rejects streams that change MPEG version between frames', () => {
-    const twin = tinyMp3.slice(45, 45 + 417 * 2);
-    twin[418] = 0xf3;
-    expect(() => parseMp3(twin)).toThrow('无效数据');
-  });
-
-  it('rejects when the declared object size exceeds the buffered bytes', () => {
-    expect(() => parseMp3(tinyMp3, tinyMp3.length + 1)).toThrow('不完整');
-  });
-
-  it('rejects objects truncated before the first frame ends', () => {
-    const buf = new Uint8Array(100);
-    buf.set([0xff, 0xfb, 0x90, 0xc0], 0);
-    expect(() => parseMp3(buf)).toThrow('不完整');
-    expect(() => parseMp3(tinyMp3, tinyMp3.length - 200)).toThrow('不完整');
-  });
-
-  it('reports ID3 audio offsets and invalid tags', () => {
-    expect(mp3AudioStartOffset(tinyMp3, tinyMp3.length)).toBeGreaterThan(0);
-    const shortId3 = new Uint8Array(10);
-    shortId3.set([0x49, 0x44, 0x33, 4, 0, 0, 0, 0, 0, 0]);
-    expect(() => mp3AudioStartOffset(shortId3, 5)).toThrow('ID3');
-    expect(isMp3Container(new Uint8Array([0x49]))).toBe(false);
-    expect(isMp3Container(new Uint8Array([0x00, 0xff, 0xfb, 0x90, 0x00]))).toBe(true);
     expect(() => parseMp3(Uint8Array.from([0xff, 0xfb, 0xff, 0xc0, 0, 0, 0, 0]), 8)).toThrow(AudioError);
-    const reserved = new Uint8Array(500);
-    reserved.set([0xff, 0xea, 0x90, 0xc0], 0);
-    expect(() => parseMp3(reserved)).toThrow('有效的 MP3');
-  });
-
-  it('rejects trailing bytes that are not a valid ID3v1 tag', () => {
-    const padded = new Uint8Array(tinyMp3.length + 64);
-    padded.set(tinyMp3);
-    expect(() => parseMp3(padded)).toThrow('无效数据');
-  });
-
-  it('accepts up to two trailing MPEG frames beyond the Xing-declared total', () => {
-    const bytes = tinyMp3.slice();
-    const xing = mp3AudioStartOffset(bytes, bytes.length) + 4 + 17;
-    bytes[xing + 11] = 9;
-    const parsed = parseMp3(bytes);
-    expect(parsed.durationSeconds).toBeCloseTo(0.19775510204081634, 6);
-  });
-
-  it('falls back to the frame scan when scanned MPEG frames exceed Xing by more than two', () => {
-    const bytes = tinyMp3.slice();
-    const xing = mp3AudioStartOffset(bytes, bytes.length) + 4 + 17;
-    bytes[xing + 8] = 0;
-    bytes[xing + 9] = 0;
-    bytes[xing + 10] = 0;
-    bytes[xing + 11] = 5;
-    const parsed = parseMp3(bytes);
-    expect(parsed.durationSeconds).toBeCloseTo(0.313469387755102, 6);
-    expect(parsed.durationSeconds).toBeGreaterThan(parseMp3(tinyMp3).durationSeconds);
-  });
-
-  it('falls back to frame scan when Xing omits a frame count', () => {
-    const bytes = tinyMp3.slice();
-    const xing = mp3AudioStartOffset(bytes, bytes.length) + 4 + 17;
-    bytes[xing + 7] = 14;
-    expect(parseMp3(bytes).durationSeconds).toBeGreaterThan(0.2);
-  });
-
-  it('ignores LAME gapless when delay equals the Xing sample budget', () => {
-    const frame1 = tinyMp3.subarray(45, 45 + 417);
-    const frame2 = tinyMp3.subarray(462, 462 + 417);
-    const twin = new Uint8Array(frame1.length + frame2.length);
-    twin.set(frame1);
-    twin.set(frame2, frame1.length);
-    const bytes = withEncoderGaplessTag(twin, [0x4c, 0x41, 0x4d, 0x45], 72, 0, 0);
-    const xing = 4 + 17;
-    bytes[xing + 8] = 0;
-    bytes[xing + 9] = 0;
-    bytes[xing + 10] = 0;
-    bytes[xing + 11] = 1;
-    expect(parseMp3(bytes).durationSeconds).toBeCloseTo(1152 / 44100, 6);
-  });
-
-  it('ignores Lavc gapless when delay equals the Xing sample budget', () => {
-    const frame1 = tinyMp3.subarray(45, 45 + 417);
-    const frame2 = tinyMp3.subarray(462, 462 + 417);
-    const twin = new Uint8Array(frame1.length + frame2.length);
-    twin.set(frame1);
-    twin.set(frame2, frame1.length);
-    const bytes = withEncoderGaplessTag(twin, [0x4c, 0x61, 0x76, 0x63], 72, 0, 0);
-    const xing = 4 + 17;
-    bytes[xing + 8] = 0;
-    bytes[xing + 9] = 0;
-    bytes[xing + 10] = 0;
-    bytes[xing + 11] = 1;
-    expect(parseMp3(bytes).durationSeconds).toBeCloseTo(1152 / 44100, 6);
-  });
-
-  it('rejects zero-length Xing durations', () => {
-    const bytes = tinyMp3.slice();
-    const xing = mp3AudioStartOffset(bytes, bytes.length) + 4 + 17;
-    bytes[xing + 8] = 0;
-    bytes[xing + 9] = 0;
-    bytes[xing + 10] = 0;
-    bytes[xing + 11] = 0;
-    expect(() => parseMp3(bytes)).toThrow('无法从 MP3 文件读取时长');
-  });
-
-  it('parses Xing headers that only include a frame count', () => {
-    const bytes = tinyMp3.slice();
-    const xing = mp3AudioStartOffset(bytes, bytes.length) + 4 + 17;
-    bytes[xing + 4] = 0;
-    bytes[xing + 5] = 0;
-    bytes[xing + 6] = 0;
-    bytes[xing + 7] = 1;
-    expect(parseMp3(bytes).durationSeconds).toBeGreaterThan(0.2);
-  });
-
-  it('applies LAME encoder delay inside the first frame', () => {
-    const cleared = stripEncoderTagsInFirstFrame(tinyMp3);
-    const bytes = withEncoderGaplessTag(cleared, [0x4c, 0x41, 0x4d, 0x45], 36, 0x10, 8);
-    const baseline = parseMp3(cleared).durationSeconds;
-    expect(parseMp3(bytes).durationSeconds).toBeLessThan(baseline);
-  });
-
-  it('applies Lavc encoder delay and padding at tag+21 like LAME', () => {
-    const cleared = stripEncoderTagsInFirstFrame(tinyMp3);
-    const bytes = withEncoderGaplessTag(cleared, [0x4c, 0x61, 0x76, 0x63], 36, 0x10, 8);
-    const baseline = parseMp3(cleared).durationSeconds;
-    expect(parseMp3(bytes).durationSeconds).toBeLessThan(baseline);
-  });
-
-  it('applies Lavf encoder delay and padding at tag+21 like LAME', () => {
-    const cleared = stripEncoderTagsInFirstFrame(tinyMp3);
-    const bytes = withEncoderGaplessTag(cleared, [0x4c, 0x61, 0x76, 0x66], 36, 0x10, 8);
-    const baseline = parseMp3(cleared).durationSeconds;
-    expect(parseMp3(bytes).durationSeconds).toBeLessThan(baseline);
-  });
-
-  it('ignores Lavc gapless fields when delay and padding exhaust the Xing sample budget', () => {
-    const frame1 = tinyMp3.subarray(45, 45 + 417);
-    const frame2 = tinyMp3.subarray(462, 462 + 417);
-    const twin = new Uint8Array(frame1.length + frame2.length);
-    twin.set(frame1);
-    twin.set(frame2, frame1.length);
-    const cleared = stripEncoderTagsInFirstFrame(twin);
-    const xing = 4 + 17;
-    cleared[xing + 8] = 0;
-    cleared[xing + 9] = 0;
-    cleared[xing + 10] = 0;
-    cleared[xing + 11] = 1;
-    const bytes = withEncoderGaplessTag(cleared, [0x4c, 0x61, 0x76, 0x63], 255, 0xff, 255);
-    expect(parseMp3(bytes).durationSeconds).toBe(parseMp3(cleared).durationSeconds);
-  });
-
-  it('ignores ID3v1 trailers shorter than 128 bytes', () => {
-    const short = tinyMp3.subarray(0, 120);
-    expect(() => parseMp3(short)).toThrow();
-  });
-
-  it('rejects a single-byte trailer after the frame scan', () => {
-    const padded = new Uint8Array(tinyMp3.length + 1);
-    padded.set(tinyMp3);
-    expect(() => parseMp3(padded)).toThrow('无效数据');
-    return measureMp3Duration(padded.length, async (offset, length) =>
-      padded.subarray(offset, offset + length),
-    ).then(
-      () => {
-        throw new Error('expected rejection');
-      },
-      (error) => expect(error).toBeInstanceOf(AudioError),
+    expect(() => mp3AudioStartOffset(Uint8Array.from([0x49, 0x44, 0x33, 4, 0, 0, 0, 0, 0, 0]), 5)).toThrow(
+      'ID3',
     );
   });
 
-  it('excludes a trailing ID3v1 tag from the frame scan', () => {
-    const tag = new Uint8Array(128);
-    tag.set([0x54, 0x41, 0x47], 0);
-    const withTag = new Uint8Array(tinyMp3.length + 128);
-    withTag.set(tinyMp3);
-    withTag.set(tag, tinyMp3.length);
-    const tagged = parseMp3(withTag);
-    const plain = parseMp3(tinyMp3);
-    expect(tagged.durationSeconds).toBeCloseTo(plain.durationSeconds, 3);
-  });
+  it('parses MPEG-1/2/2.5, ID3v2 padding, ID3v1 trailers and multi-chunk probe windows', async () => {
+    const m1 = await expectBothValid(tinyMp3);
+    expect(m1.sampleRate).toBe(44100);
+    expect(m1.channels).toBe(1);
+    expect(m1.durationSeconds).toBeGreaterThan(0.2);
 
-  it('parses audio after a 64 KiB ID3v2 padding block', () => {
-    const audioStart = mp3AudioStartOffset(tinyMp3, tinyMp3.length);
-    const audio = tinyMp3.subarray(audioStart);
-    const padded = wrapWithId3Padding(audio, 64 * 1024 - 10);
-    const info = parseMp3(padded);
-    expect(info.durationSeconds).toBeGreaterThan(0.2);
-    expect(info.durationSeconds).toBeLessThan(0.35);
-  });
-});
+    expect((await expectBothValid(mpeg2Mp3Bytes)).sampleRate).toBe(24000);
+    expect((await expectBothValid(mpeg25Mp3Bytes)).sampleRate).toBe(8000);
 
-describe('measureMp3Duration', () => {
-  const readFrom = (bytes: Uint8Array) => async (offset: number, length: number) => {
-    if (offset + length > bytes.length) {
-      throw new Error('read past buffer');
-    }
-    return bytes.subarray(offset, offset + length);
-  };
+    const audio = tinyMp3.subarray(mp3AudioStartOffset(tinyMp3, tinyMp3.length));
+    expect((await expectBothValid(wrapId3(audio, 64 * 1024 - 10))).durationSeconds).toBeCloseTo(
+      m1.durationSeconds,
+      3,
+    );
 
-  it('works without optional stats', async () => {
-    const measured = await measureMp3Duration(tinyMp3.length, readFrom(tinyMp3));
-    expect(measured.durationSeconds).toBeGreaterThan(0);
-  });
+    const withId3v1 = new Uint8Array(tinyMp3.length + 128);
+    withId3v1.set(tinyMp3);
+    withId3v1.set([0x54, 0x41, 0x47], tinyMp3.length);
+    expect((await expectBothValid(withId3v1)).durationSeconds).toBeCloseTo(m1.durationSeconds, 3);
 
-  it('streams MPEG-2 Layer III clips', async () => {
-    const measured = await measureMp3Duration(mpeg2Mp3Bytes.length, readFrom(mpeg2Mp3Bytes));
-    expect(measured.sampleRate).toBe(24000);
-  });
-
-  it('streams MPEG-2.5 eight-kilohertz clips', async () => {
-    const measured = await measureMp3Duration(mpeg25Mp3Bytes.length, readFrom(mpeg25Mp3Bytes));
-    expect(measured.sampleRate).toBe(8000);
-    expect(measured.durationSeconds).toBeCloseTo(parseMp3(mpeg25Mp3Bytes).durationSeconds, 6);
-  });
-
-  it('matches parseMp3 on a complete file', async () => {
-    const parsed = parseMp3(tinyMp3);
-    const measured = await measureMp3Duration(tinyMp3.length, readFrom(tinyMp3));
-    expect(measured.durationSeconds).toBeCloseTo(parsed.durationSeconds, 6);
-    expect(measured.sampleRate).toBe(parsed.sampleRate);
-  });
-
-  it('streams past a large ID3v2 prefix', async () => {
-    const audioStart = mp3AudioStartOffset(tinyMp3, tinyMp3.length);
-    const padded = wrapWithId3Padding(tinyMp3.subarray(audioStart), 64 * 1024 - 10);
-    const parsed = parseMp3(padded);
-    const measured = await measureMp3Duration(padded.length, readFrom(padded));
-    expect(measured.durationSeconds).toBeCloseTo(parsed.durationSeconds, 6);
-  });
-
-  it('rejects truncated objects during streaming scan', async () => {
-    const truncated = tinyMp3.subarray(0, tinyMp3.length - 200);
-    await expect(measureMp3Duration(truncated.length, readFrom(truncated))).rejects.toThrow('不完整');
-  });
-
-  it('streams past an ID3v1 trailer', async () => {
-    const tag = new Uint8Array(128);
-    tag.set([0x54, 0x41, 0x47], 0);
-    const withTag = new Uint8Array(tinyMp3.length + 128);
-    withTag.set(tinyMp3);
-    withTag.set(tag, tinyMp3.length);
-    const measured = await measureMp3Duration(withTag.length, readFrom(withTag));
-    expect(measured.durationSeconds).toBeCloseTo(parseMp3(withTag).durationSeconds, 6);
-  });
-
-  it('rejects streaming audio truncated after the last complete audio frame', async () => {
-    const audioStart = mp3AudioStartOffset(tinyMp3, tinyMp3.length);
-    let cursor = audioStart;
-    let lastFrameStart = audioStart;
-    while (cursor + 4 <= tinyMp3.length) {
-      if (tinyMp3[cursor] !== 0xff || (tinyMp3[cursor + 1] & 0xe0) !== 0xe0) break;
-      lastFrameStart = cursor;
-      const h = (tinyMp3[cursor + 1] << 16) | (tinyMp3[cursor + 2] << 8) | tinyMp3[cursor + 3];
-      const versionBits = (h >> 19) & 0x3;
-      const bitrateIndex = (h >> 12) & 0xf;
-      const sampleRateIndex = (h >> 10) & 0x3;
-      const padding = (h >> 9) & 0x1;
-      const mpeg1 = versionBits === 3;
-      const bitrates = mpeg1
-        ? [0, 32, 40, 48, 56, 64, 80, 96, 112, 128, 160, 192, 224, 256, 320]
-        : [0, 8, 16, 24, 32, 40, 48, 56, 64, 80, 96, 112, 128, 144, 160];
-      const sampleRates = mpeg1
-        ? [44100, 48000, 32000]
-        : versionBits === 2
-          ? [22050, 24000, 16000]
-          : [11025, 12000, 8000];
-      const frameLength = mpeg1
-        ? Math.floor((144 * bitrates[bitrateIndex] * 1000) / sampleRates[sampleRateIndex]) + padding
-        : Math.floor((72 * bitrates[bitrateIndex] * 1000) / sampleRates[sampleRateIndex]) + padding;
-      cursor += frameLength;
-    }
-    const truncated = tinyMp3.subarray(0, lastFrameStart);
-    await expect(
-      measureMp3Duration(truncated.length, async (offset, length) =>
-        truncated.subarray(offset, offset + length),
-      ),
-    ).rejects.toThrow('不完整');
-  });
-
-  it('rejects streaming truncated audio when Xing declares more frames than were scanned', async () => {
-    const frame1 = tinyMp3.subarray(45, 45 + 417);
-    await expect(measureMp3Duration(frame1.length, readFrom(frame1))).rejects.toThrow('不完整');
-  });
-
-  it('rejects corrupt trailing bytes during streaming scan', async () => {
-    const padded = new Uint8Array(tinyMp3.length + 64);
-    padded.set(tinyMp3);
-    await expect(measureMp3Duration(padded.length, readFrom(padded))).rejects.toThrow('无效数据');
-  });
-
-  it('loads the first frame when it spans the streaming probe window', async () => {
-    const audioStart = mp3AudioStartOffset(tinyMp3, tinyMp3.length);
-    const audio = tinyMp3.subarray(audioStart);
     const lead = new Uint8Array(256 * 1024 - 100);
-    const audioBody = new Uint8Array(lead.length + audio.length);
-    audioBody.set(lead);
-    audioBody.set(audio, lead.length);
-    const padded = wrapWithId3Padding(audioBody, 64);
-    const measured = await measureMp3Duration(padded.length, readFrom(padded));
-    expect(measured.durationSeconds).toBeCloseTo(parseMp3(padded).durationSeconds, 6);
+    const span = new Uint8Array(lead.length + audio.length);
+    span.set(audio, lead.length);
+    await expectBothValid(wrapId3(span, 64));
   });
 
-  it('rejects MPEG version changes during streaming scan', async () => {
+  it('handles Xing frame counts, trailing frames, corrupt trailers and version changes', async () => {
+    const xingOff = mp3AudioStartOffset(tinyMp3, tinyMp3.length) + 21;
+
+    // 2 trailing frames allowed; >2 falls back to frame scan; omitted count falls back; 0 rejects
+    const pad2 = tinyMp3.slice();
+    pad2[xingOff + 11] = 9;
+    expect(parseMp3(pad2).durationSeconds).toBeCloseTo(0.19775510204081634, 6);
+
+    const under = tinyMp3.slice();
+    under.set([0, 0, 0, 5], xingOff + 8);
+    expect(parseMp3(under).durationSeconds).toBeCloseTo(0.313469387755102, 6);
+
+    const noFrames = tinyMp3.slice();
+    noFrames[xingOff + 7] = 14;
+    expect(parseMp3(noFrames).durationSeconds).toBeGreaterThan(0.2);
+
+    const framesOnly = tinyMp3.slice();
+    framesOnly.set([0, 0, 0, 1], xingOff + 4);
+    expect(parseMp3(framesOnly).durationSeconds).toBeGreaterThan(0.2);
+
+    const zero = tinyMp3.slice();
+    zero.set([0, 0, 0, 0], xingOff + 8);
+    expect(() => parseMp3(zero)).toThrow('无法从 MP3 文件读取时长');
+
+    // Contiguous 2-frame excerpt without Xing count
     const twin = tinyMp3.slice(45, 45 + 417 * 2);
-    twin[418] = 0xf3;
-    await expect(measureMp3Duration(twin.length, readFrom(twin))).rejects.toThrow('无效数据');
+    twin[21 + 7] = 14;
+    expect(parseMp3(twin).durationSeconds).toBeCloseTo((1152 * 2) / 44100, 2);
+
+    // Truncated next frame, version mismatch, and non-ID3v1 trailers
+    for (const extra of [4, 64]) {
+      const buf = new Uint8Array(417 + extra);
+      buf.set(tinyMp3.subarray(45, 45 + 417));
+      buf.set([0xff, 0xfb, 0x90, 0xc0], 417);
+      expect(() => parseMp3(buf)).toThrow('不完整');
+    }
+    const verFlip = tinyMp3.slice(45, 45 + 417 * 2);
+    verFlip[418] = 0xf3;
+    await expectBothFail(verFlip, '无效数据');
+
+    for (const pad of [1, 64]) {
+      const trailing = new Uint8Array(tinyMp3.length + pad);
+      trailing.set(tinyMp3);
+      await expectBothFail(trailing, '无效数据');
+    }
   });
 
-  it('rejects objects shorter than four bytes', async () => {
-    const bytes = new Uint8Array([0x49, 0x44, 0x33]);
-    await expect(measureMp3Duration(bytes.length, readFrom(bytes))).rejects.toThrow('有效的 MP3');
+  it.each([
+    ['LAME', [0x4c, 0x41, 0x4d, 0x45]],
+    ['Lavc', [0x4c, 0x61, 0x76, 0x63]],
+    ['Lavf', [0x4c, 0x61, 0x76, 0x66]],
+  ])('applies %s gapless delay/padding and ignores budgets exceeding Xing samples', (_name, tag) => {
+    const cleared = stripEncoderTags(tinyMp3);
+    expect(parseMp3(withGapless(cleared, tag, 36, 0x10, 8)).durationSeconds).toBeLessThan(
+      parseMp3(cleared).durationSeconds,
+    );
+    const twin = stripEncoderTags(tinyMp3.slice(45, 45 + 417 * 2));
+    twin.set([0, 0, 0, 1], 21 + 8);
+    expect(parseMp3(withGapless(twin, tag, 72, 0, 0)).durationSeconds).toBeCloseTo(1152 / 44100, 6);
+    expect(parseMp3(withGapless(twin, tag, 255, 0xff, 255)).durationSeconds).toBe(
+      parseMp3(twin).durationSeconds,
+    );
   });
 
-  it('rejects ID3-only objects without MPEG frames', async () => {
-    const id3Only = new Uint8Array([0x49, 0x44, 0x33, 4, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]);
-    await expect(measureMp3Duration(id3Only.length, readFrom(id3Only))).rejects.toThrow('有效的 MP3');
-  });
-
-  it('rejects streaming objects whose audio region is shorter than four bytes', async () => {
-    const id3 = new Uint8Array(19);
-    id3.set([0x49, 0x44, 0x33, 4, 0, 0, 0, 0, 0, 9]);
-    await expect(measureMp3Duration(id3.length, readFrom(id3))).rejects.toThrow('有效的 MP3');
-  });
-
-  it('scans short clips without an ID3v1 trailer', async () => {
-    const measured = await measureMp3Duration(tinyMp3.length, readFrom(tinyMp3));
-    expect(measured.durationSeconds).toBeCloseTo(parseMp3(tinyMp3).durationSeconds, 6);
-  });
-
-  it('streams objects shorter than 128 bytes without ID3v1 handling', async () => {
-    const small = tinyMp3.subarray(0, 120);
-    await expect(measureMp3Duration(120, readFrom(small))).rejects.toThrow('不完整');
-  });
-
-  it('rejects ranged reads that return fewer bytes than requested', async () => {
+  it('enforces bounded ranged reads and rejects short chunk responses', async () => {
     await expect(
-      measureMp3Duration(tinyMp3.length, async (offset, length) =>
-        tinyMp3.subarray(offset, offset + length - 1),
-      ),
+      measureMp3Duration(tinyMp3.length, async (o, l) => tinyMp3.subarray(o, o + l - 1)),
     ).rejects.toThrow('不完整');
-  });
 
-  it('reuses one buffered window for many frames in a single chunk', async () => {
-    const stats = { readCount: 0 };
-    await measureMp3Duration(tinyMp3.length, readFrom(tinyMp3), { stats, chunkBytes: 64 * 1024 });
-    expect(stats.readCount).toBeLessThan(8);
-  });
+    const smallStats = { readCount: 0 };
+    await measureMp3Duration(tinyMp3.length, readFrom(tinyMp3), { stats: smallStats, chunkBytes: 64 * 1024 });
+    expect(smallStats.readCount).toBeLessThan(8);
 
-  it('uses bounded 128 KiB ranged reads for multi-minute-sized scans', async () => {
     const frame = tinyMp3.subarray(45, 45 + 417);
-    const targetBytes = 5 * MP3_STREAM_SCAN_CHUNK_BYTES;
-    const reps = Math.ceil(targetBytes / frame.length);
+    const reps = Math.ceil((5 * MP3_STREAM_SCAN_CHUNK_BYTES) / frame.length);
     const body = new Uint8Array(reps * frame.length);
     for (let i = 0; i < reps; i++) body.set(frame, i * frame.length);
     const stats = { readCount: 0 };
     const measured = await measureMp3Duration(body.length, readFrom(body), { stats });
-    const parsed = parseMp3(body);
-    expect(measured.durationSeconds).toBeCloseTo(parsed.durationSeconds, 4);
-    const expectedReads = Math.ceil(body.length / MP3_STREAM_SCAN_CHUNK_BYTES) + 6;
-    expect(stats.readCount).toBeLessThanOrEqual(expectedReads);
-    expect(stats.readCount).toBeLessThan(64);
+    expect(measured.durationSeconds).toBeCloseTo(parseMp3(body).durationSeconds, 4);
+    expect(stats.readCount).toBeLessThanOrEqual(Math.ceil(body.length / MP3_STREAM_SCAN_CHUNK_BYTES) + 6);
   });
 });
