@@ -3,12 +3,12 @@ import { feedRoute } from '../../worker/feed-response';
 import {
   maybeRedirectCatalogueCategoryRequest,
   maybeRedirectCategoryFeedRequest,
-} from '../../worker/public-cache-redirects';
+} from '../../worker/public-cache';
 
 const resolveCategoryAlias = vi.fn(async (_db: D1Database, categoryId: string) => categoryId);
 
-vi.mock('../../worker/episode-public', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('../../worker/episode-public')>()),
+vi.mock('../../worker/episodes', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../../worker/episodes')>()),
   resolveCategoryAlias: (...args: Parameters<typeof resolveCategoryAlias>) => resolveCategoryAlias(...args),
 }));
 

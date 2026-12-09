@@ -17,22 +17,24 @@ import {
   productionAudioObjectKey,
   storeUploadedProductionAudio,
 } from './audio';
-import { requireScope } from './authorization';
 import { categoryFence, getCategory } from './categories';
 import {
-  assertEpisodeNumberAvailable,
+  batchInsertWithEpisodeNumberClaim,
   deleteHolderEpisodeNumberClaims,
-  insertEpisodeNumberClaim,
-  nextEpisodeNumberInCategory,
   publishSnapshotClaimSyncStatements,
   resolveProductionPatchEpisodeNumber,
 } from './episode-numbering';
 import { childStatements } from './episodes';
-import { HttpError, json } from './http';
+import { HttpError, isUniqueConflict, json, readBytes, readJson, requireScope, versionQuery } from './http';
 import { rasterType } from './media-validation';
-import { readBytes, readJson } from './production-body';
-import { applyAction, applyPatch, editAssets, requireFinalAssets, requireStage } from './production-model';
-import { productionPrompts } from './production-prompts';
+import {
+  applyAction,
+  applyPatch,
+  editAssets,
+  productionPrompts,
+  requireFinalAssets,
+  requireStage,
+} from './production-model';
 import {
   appendEvent,
   getProduction,
@@ -45,20 +47,30 @@ import {
 } from './production-store';
 import { getPromptSlotTable } from './prompt-slots';
 
-function versionQuery(request: Request) {
-  const value = new URL(request.url).searchParams.get('version');
-  if (!value || !/^[1-9]\d*$/.test(value) || !Number.isSafeInteger(Number(value)))
-    throw new HttpError(400, '请提供当前版本号');
-  return Number(value);
+async function requireAssetEditable(
+  db: D1Database,
+  id: string,
+  expectedVersion: number,
+  actor: Actor,
+  requireApprovedScript = false,
+) {
+  requireScope(actor, 'productions:write');
+  requireScope(actor, 'storage:write');
+  const current = await getProduction(db, id);
+  if (current.version !== expectedVersion) throw new HttpError(409, '内容已更新，请刷新后重试');
+  if (requireApprovedScript) requireStage(current, 'production', 'final_review', 'ready');
+  editAssets(current, actor);
+  if (
+    requireApprovedScript &&
+    (!current.approvals.brief || !current.approvals.script || !current.transcript.trim())
+  )
+    throw new HttpError(409, '请先确认当前逐字稿');
+  return current;
 }
 
 async function uploadCover(request: Request, env: Env, id: string, actor: Actor) {
-  requireScope(actor, 'productions:write');
-  requireScope(actor, 'storage:write');
   const expectedVersion = versionQuery(request);
-  const current = await getProduction(env.DB, id);
-  if (current.version !== expectedVersion) throw new HttpError(409, '内容已更新，请刷新后重试');
-  editAssets(current, actor);
+  const current = await requireAssetEditable(env.DB, id, expectedVersion, actor);
   const bytes = await readBytes(request, 8 * 1024 * 1024);
   const type = rasterType(bytes);
   if (request.headers.get('Content-Type')?.split(';')[0] !== type.mime)
@@ -75,16 +87,16 @@ async function uploadCover(request: Request, env: Env, id: string, actor: Actor)
       id,
       actor,
       'upload_cover',
-      (production) => ({
-        ...editAssets(production, actor),
+      (p) => ({
+        ...editAssets(p, actor),
         assets: {
-          ...production.assets,
+          ...p.assets,
           cover: {
             key,
             url: mediaUrl(env, key),
             mimeType: type.mime,
             size: bytes.length,
-            scriptVersion: production.scriptVersion,
+            scriptVersion: p.scriptVersion,
             createdAt: new Date().toISOString(),
           },
         },
@@ -97,7 +109,7 @@ async function uploadCover(request: Request, env: Env, id: string, actor: Actor)
   }
 }
 
-async function attachProductionAudio(
+async function attachAudio(
   env: Env,
   id: string,
   actor: Actor,
@@ -110,16 +122,16 @@ async function attachProductionAudio(
     id,
     actor,
     'upload_audio',
-    (production) => ({
-      ...editAssets(production, actor),
+    (p) => ({
+      ...editAssets(p, actor),
       assets: {
-        ...production.assets,
+        ...p.assets,
         audio: {
           key,
           url: mediaUrl(env, key),
           mimeType: stored.mimeType,
           size: stored.size,
-          scriptVersion: production.scriptVersion,
+          scriptVersion: p.scriptVersion,
           createdAt: new Date().toISOString(),
           durationSeconds: stored.durationSeconds,
           source: 'upload',
@@ -131,25 +143,16 @@ async function attachProductionAudio(
 }
 
 async function uploadAudio(request: Request, env: Env, id: string, actor: Actor) {
-  requireScope(actor, 'productions:write');
-  requireScope(actor, 'storage:write');
   const expectedVersion = versionQuery(request);
-  const current = await getProduction(env.DB, id);
-  if (current.version !== expectedVersion) throw new HttpError(409, '内容已更新，请刷新后重试');
-  requireStage(current, 'production', 'final_review', 'ready');
-  editAssets(current, actor);
-  if (!current.approvals.brief || !current.approvals.script || !current.transcript.trim())
-    throw new HttpError(409, '请先确认当前逐字稿');
+  const current = await requireAssetEditable(env.DB, id, expectedVersion, actor, true);
   const contentType = request.headers.get('Content-Type')?.split(';')[0];
-  if (contentType !== 'audio/wav' && contentType !== 'audio/mpeg') {
+  if (contentType !== 'audio/wav' && contentType !== 'audio/mpeg')
     throw new HttpError(415, '请上传 WAV 或 MP3 音频');
-  }
-  const mimeType = contentType as ProductionAudioMime;
   const key = productionAudioObjectKey(
     id,
     current.scriptVersion,
     undefined,
-    productionAudioExtension(mimeType),
+    productionAudioExtension(contentType),
   );
   let stored: Awaited<ReturnType<typeof storeUploadedProductionAudio>>;
   try {
@@ -158,14 +161,14 @@ async function uploadAudio(request: Request, env: Env, id: string, actor: Actor)
       env.MEDIA,
       key,
       PRODUCTION_AUDIO_MAX_DURATION_SECONDS,
-      mimeType,
+      contentType,
     );
   } catch (error) {
     if (error instanceof AudioError) throw new HttpError(400, error.message);
     throw error;
   }
   try {
-    return await attachProductionAudio(env, id, actor, expectedVersion, key, stored);
+    return await attachAudio(env, id, actor, expectedVersion, key, stored);
   } catch (error) {
     await env.MEDIA.delete(key);
     throw error;
@@ -176,13 +179,7 @@ async function bindAudio(request: Request, env: Env, id: string, actor: Actor) {
   requireScope(actor, 'productions:write');
   requireScope(actor, 'storage:write');
   const input = await readJson(request, productionAudioBindSchema);
-  const expectedVersion = input.version;
-  const current = await getProduction(env.DB, id);
-  if (current.version !== expectedVersion) throw new HttpError(409, '内容已更新，请刷新后重试');
-  requireStage(current, 'production', 'final_review', 'ready');
-  editAssets(current, actor);
-  if (!current.approvals.brief || !current.approvals.script || !current.transcript.trim())
-    throw new HttpError(409, '请先确认当前逐字稿');
+  const current = await requireAssetEditable(env.DB, id, input.version, actor, true);
   let adopted: Awaited<ReturnType<typeof adoptProductionAudioUpload>>;
   try {
     adopted = await adoptProductionAudioUpload(env.MEDIA, id, current.scriptVersion, input.key);
@@ -196,7 +193,7 @@ async function bindAudio(request: Request, env: Env, id: string, actor: Actor) {
   }
   let attached: Production;
   try {
-    attached = await attachProductionAudio(env, id, actor, expectedVersion, adopted.key, adopted.stored);
+    attached = await attachAudio(env, id, actor, input.version, adopted.key, adopted.stored);
   } catch (error) {
     if (input.key.startsWith('uploads/')) await env.MEDIA.delete(adopted.key);
     throw error;
@@ -209,24 +206,6 @@ async function bindAudio(request: Request, env: Env, id: string, actor: Actor) {
     });
   }
   return attached;
-}
-
-async function detachAsset(request: Request, env: Env, id: string, asset: 'cover' | 'audio', actor: Actor) {
-  requireScope(actor, 'productions:write');
-  requireScope(actor, 'storage:write');
-  return updateProduction(
-    env.DB,
-    id,
-    actor,
-    `detach_${asset}`,
-    (production) => {
-      return {
-        ...editAssets(production, actor),
-        assets: { ...production.assets, [asset]: null },
-      };
-    },
-    { expectedVersion: versionQuery(request) },
-  );
 }
 
 export async function publishProduction(
@@ -244,11 +223,11 @@ export async function publishProduction(
     throw new HttpError(400, '请填写实际已经发布的时间');
   if (input.platform !== 'site') {
     const hostname = new URL(input.url).hostname.toLowerCase();
-    const platformHost = input.platform === 'wechat' ? 'mp.weixin.qq.com' : 'xiaoyuzhoufm.com';
-    if (hostname !== platformHost && !hostname.endsWith(`.${platformHost}`))
+    const host = input.platform === 'wechat' ? 'mp.weixin.qq.com' : 'xiaoyuzhoufm.com';
+    if (hostname !== host && !hostname.endsWith(`.${host}`))
       throw new HttpError(400, '发布链接与所选平台不一致');
   }
-  const previous = production.publications.filter((record) => record.platform === input.platform);
+  const previous = production.publications.filter((r) => r.platform === input.platform);
   if (correction ? !previous.length : previous.length)
     throw new HttpError(correction ? 404 : 409, correction ? '发布记录不存在' : '请使用发布记录修正接口');
   const next = nextVersion(
@@ -256,7 +235,7 @@ export async function publishProduction(
       {
         ...production,
         publications: [
-          ...production.publications.filter((record) => record.platform !== input.platform),
+          ...production.publications.filter((r) => r.platform !== input.platform),
           {
             platform: input.platform,
             url: input.platform === 'site' ? '' : input.url,
@@ -273,14 +252,14 @@ export async function publishProduction(
     ),
     input.version,
   );
-  const eventId = next.events.at(-1)?.id;
   const publishedAt = resolveEpisodePublishedAt(next.publications) ?? input.publishedAt;
   const seo = next.seo === undefined ? null : JSON.stringify(next.seo);
+  const writeId = crypto.randomUUID();
   const snapshot = db
     .prepare(`INSERT INTO episodes (id, slug, episode_number, title, summary, transcript, lead, research_note, credits, body, cover_url, category, tags, seo, duration_seconds, audio_url, status, featured, published_at, created_at, updated_at, source_production_id, version)
-    SELECT ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, COALESCE(?, '{}'), ?, ?, 'published', 0, ?, ?, ?, ?, 1
-    WHERE EXISTS (SELECT 1 FROM productions WHERE id = ? AND version = ? AND json_extract(data, '$.events[#-1].id') = ?)
-    ON CONFLICT(source_production_id) DO UPDATE SET slug = excluded.slug, episode_number = excluded.episode_number, title = excluded.title, summary = excluded.summary, transcript = excluded.transcript, lead = excluded.lead, research_note = excluded.research_note, credits = excluded.credits, body = excluded.body, cover_url = excluded.cover_url, category = excluded.category, tags = excluded.tags, seo = COALESCE(?, episodes.seo), duration_seconds = excluded.duration_seconds, audio_url = excluded.audio_url, status = excluded.status, published_at = excluded.published_at, updated_at = excluded.updated_at, version = episodes.version + 1`)
+      SELECT ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, COALESCE(?, '{}'), ?, ?, 'published', 0, ?, ?, ?, ?, 1
+      WHERE EXISTS (SELECT 1 FROM productions WHERE id = ? AND version = ? AND json_extract(data, '$.events[#-1].id') = ?)
+      ON CONFLICT(source_production_id) DO UPDATE SET slug = excluded.slug, episode_number = excluded.episode_number, title = excluded.title, summary = excluded.summary, transcript = excluded.transcript, lead = excluded.lead, research_note = excluded.research_note, credits = excluded.credits, body = excluded.body, cover_url = excluded.cover_url, category = excluded.category, tags = excluded.tags, seo = COALESCE(?, episodes.seo), duration_seconds = excluded.duration_seconds, audio_url = excluded.audio_url, status = excluded.status, published_at = excluded.published_at, updated_at = excluded.updated_at, version = episodes.version + 1`)
     .bind(
       next.id,
       next.slug,
@@ -304,10 +283,9 @@ export async function publishProduction(
       next.id,
       next.id,
       next.version,
-      eventId,
+      next.events.at(-1)?.id,
       seo,
     );
-  const writeId = crypto.randomUUID();
   try {
     const results = await db.batch([
       categoryFence(db, next.category),
@@ -330,8 +308,7 @@ export async function publishProduction(
     ]);
     if (results[1]?.meta.changes !== 1) throw new HttpError(409, '内容已更新，请刷新后重新确认发布');
   } catch (error) {
-    if (error instanceof Error && error.message.includes('UNIQUE constraint failed'))
-      throw new HttpError(409, '公开节目存在相同链接名称或记录标识，尚未登记发布');
+    if (isUniqueConflict(error)) throw new HttpError(409, '公开节目存在相同链接名称或记录标识，尚未登记发布');
     throw error;
   }
   return next;
@@ -345,14 +322,11 @@ async function withdrawPublication(
   actor: Actor,
 ) {
   requireScope(actor, 'publications:delete');
-  const previous = production.publications.filter((record) => record.platform === platform);
+  const previous = production.publications.filter((r) => r.platform === platform);
   if (!previous.length) throw new HttpError(404, '发布记录不存在');
   const next = nextVersion(
     appendEvent(
-      {
-        ...production,
-        publications: production.publications.filter((record) => record.platform !== platform),
-      },
+      { ...production, publications: production.publications.filter((r) => r.platform !== platform) },
       actor,
       `withdraw_publication:${platform}`,
       JSON.stringify({ previous }),
@@ -360,22 +334,23 @@ async function withdrawPublication(
     version,
   );
   const publishedAt = resolveEpisodePublishedAt(next.publications);
-  const snapshot = db
-    .prepare(`UPDATE episodes SET status = ?, published_at = ?, updated_at = ?, version = version + 1
-      WHERE source_production_id = ? AND EXISTS (
-        SELECT 1 FROM productions WHERE id = ? AND version = ? AND json_extract(data, '$.events[#-1].id') = ?
-      )`)
-    .bind(
-      publishedAt ? 'published' : 'draft',
-      publishedAt,
-      next.updatedAt,
-      next.id,
-      next.id,
-      next.version,
-      next.events.at(-1)?.id,
-    );
-  const writeId = crypto.randomUUID();
-  const results = await db.batch([updateStatement(db, next, version, writeId), snapshot]);
+  const results = await db.batch([
+    updateStatement(db, next, version, crypto.randomUUID()),
+    db
+      .prepare(`UPDATE episodes SET status = ?, published_at = ?, updated_at = ?, version = version + 1
+        WHERE source_production_id = ? AND EXISTS (
+          SELECT 1 FROM productions WHERE id = ? AND version = ? AND json_extract(data, '$.events[#-1].id') = ?
+        )`)
+      .bind(
+        publishedAt ? 'published' : 'draft',
+        publishedAt,
+        next.updatedAt,
+        next.id,
+        next.id,
+        next.version,
+        next.events.at(-1)?.id,
+      ),
+  ]);
   if (results[0]?.meta.changes !== 1) throw new HttpError(409, '内容已更新，请刷新后重试');
   return next;
 }
@@ -405,74 +380,57 @@ export async function routeProductions(
       const brief = await readJson(request, briefCreateSchema);
       await getCategory(env.DB, brief.category);
       const now = new Date().toISOString();
-      const productionId = crypto.randomUUID();
-      const maxAttempts = brief.episodeNumber === undefined ? 16 : 1;
-      for (let attempt = 0; attempt < maxAttempts; attempt++) {
-        const episodeNumber =
-          brief.episodeNumber ??
-          (await nextEpisodeNumberInCategory(env.DB, brief.category, { productionId: productionId }));
-        if (brief.episodeNumber !== undefined) {
-          await assertEpisodeNumberAvailable(env.DB, brief.category, episodeNumber, {
-            productionId: productionId,
-          });
-        }
-        const production = appendEvent(
-          {
-            ...brief,
-            mentions: brief.mentions ?? [],
-            episodeNumber,
-            id: productionId,
-            version: 1,
-            stage: 'draft',
-            transcript: '',
-            scriptVersion: 0,
-            summary: '',
-            lead: '',
-            researchNote: '',
-            credits: '',
-            body: '',
-            topics: [],
-            assets: { cover: null, audio: null },
-            approvals: { brief: null, script: null, final: null },
-            publications: [],
-            events: [],
-            createdAt: now,
-            updatedAt: now,
-          },
-          actor,
-          'create',
-        );
-        const writeId = crypto.randomUUID();
-        const insert = env.DB.prepare(
-          'INSERT INTO productions (id, version, stage, data, created_at, updated_at, write_id) VALUES (?, ?, ?, ?, ?, ?, ?)',
-        ).bind(
-          production.id,
-          production.version,
-          production.stage,
-          JSON.stringify(production),
-          now,
-          now,
-          writeId,
-        );
-        try {
-          await env.DB.batch([
-            categoryFence(env.DB, brief.category),
-            insertEpisodeNumberClaim(env.DB, brief.category, episodeNumber, productionId, 'production'),
-            insert,
-          ]);
-          return respond(production, 201);
-        } catch (error) {
-          const message = error instanceof Error ? error.message : '';
-          const unique = /UNIQUE constraint failed/.test(message);
-          if (brief.episodeNumber !== undefined) {
-            if (unique) throw new HttpError(409, '该栏目下已有相同期数');
-            throw error;
-          }
-          if (!unique) throw error;
-        }
-      }
-      /* v8 ignore next */
-      throw new HttpError(503, '栏目期数暂时无法分配，请稍后重试');
+      const id = crypto.randomUUID();
+      const production = await batchInsertWithEpisodeNumberClaim<Production>(
+        env.DB,
+        brief.category,
+        id,
+        (episodeNumber) => {
+          const record = appendEvent(
+            {
+              ...brief,
+              mentions: brief.mentions ?? [],
+              episodeNumber,
+              id,
+              version: 1,
+              stage: 'draft',
+              transcript: '',
+              scriptVersion: 0,
+              summary: '',
+              lead: '',
+              researchNote: '',
+              credits: '',
+              body: '',
+              topics: [],
+              assets: { cover: null, audio: null },
+              approvals: { brief: null, script: null, final: null },
+              publications: [],
+              events: [],
+              createdAt: now,
+              updatedAt: now,
+            },
+            actor,
+            'create',
+          );
+          return {
+            value: record,
+            statement: env.DB.prepare(
+              'INSERT INTO productions (id, version, stage, data, created_at, updated_at, write_id) VALUES (?, ?, ?, ?, ?, ?, ?)',
+            ).bind(
+              record.id,
+              record.version,
+              record.stage,
+              JSON.stringify(record),
+              now,
+              now,
+              crypto.randomUUID(),
+            ),
+          };
+        },
+        brief.episodeNumber,
+        { holderKind: 'production', prefix: [categoryFence(env.DB, brief.category)] },
+      );
+      return respond(production, 201);
     }
     throw new HttpError(405, '不支持这个请求方式');
   }
@@ -480,60 +438,71 @@ export async function routeProductions(
     /^\/productions\/([^/]+)(?:\/(actions|prompts|assets\/(?:cover|audio(?:\/bind)?)|publications(?:\/(?:site|wechat|xiaoyuzhou))?))?$/,
   );
   if (!match) return null;
-  const id = match[1];
-  const operation = match[2];
-  if (operation === 'assets/cover' && request.method === 'PUT')
+  const [, id, op] = match;
+  if (op === 'assets/cover' && request.method === 'PUT')
     return respond(await uploadCover(request, env, id, actor));
-  if (operation === 'assets/audio/bind' && request.method === 'POST')
+  if (op === 'assets/audio/bind' && request.method === 'POST')
     return respond(await bindAudio(request, env, id, actor));
-  if (operation === 'assets/audio' && request.method === 'PUT')
+  if (op === 'assets/audio' && request.method === 'PUT')
     return respond(await uploadAudio(request, env, id, actor));
-  if ((operation === 'assets/cover' || operation === 'assets/audio') && request.method === 'DELETE')
+  if ((op === 'assets/cover' || op === 'assets/audio') && request.method === 'DELETE') {
+    requireScope(actor, 'productions:write');
+    requireScope(actor, 'storage:write');
+    const asset = op === 'assets/cover' ? 'cover' : 'audio';
     return respond(
-      await detachAsset(request, env, id, operation === 'assets/cover' ? 'cover' : 'audio', actor),
+      await updateProduction(
+        env.DB,
+        id,
+        actor,
+        `detach_${asset}`,
+        (p) => ({ ...editAssets(p, actor), assets: { ...p.assets, [asset]: null } }),
+        { expectedVersion: versionQuery(request) },
+      ),
     );
-  if (operation === 'actions' && request.method === 'POST') {
+  }
+  if (op === 'actions' && request.method === 'POST') {
     const action = await readJson(request, productionActionSchema);
-    const changes = action.changes;
-    if (changes) {
-      const patch = changes;
-      const current = await getProduction(env.DB, id);
-      const editedKeys = Object.keys(patch);
-      const episodeNumber = await resolveProductionPatchEpisodeNumber(env.DB, current, patch);
-      const merged = { ...patch, episodeNumber };
-      const production = await updateProduction(
+    let patch: {
+      merged: NonNullable<typeof action.changes> & { episodeNumber: number };
+      keys: string[];
+    } | null = null;
+    if (action.changes) {
+      const episodeNumber = await resolveProductionPatchEpisodeNumber(
+        env.DB,
+        await getProduction(env.DB, id),
+        action.changes,
+      );
+      patch = { merged: { ...action.changes, episodeNumber }, keys: Object.keys(action.changes) };
+    }
+    return respond(
+      await updateProduction(
         env.DB,
         id,
         actor,
         action.action,
-        (current) => applyAction(applyPatch(current, merged, actor, editedKeys), action, actor),
+        (current) =>
+          applyAction(patch ? applyPatch(current, patch.merged, actor, patch.keys) : current, action, actor),
         { expectedVersion: action.version, feedback: action.feedback },
-      );
-      return respond(production);
-    }
-    const production = await updateProduction(
-      env.DB,
-      id,
-      actor,
-      action.action,
-      (current) => {
-        return applyAction(current, action, actor);
-      },
-      { expectedVersion: action.version, feedback: action.feedback },
+      ),
     );
-    return respond(production);
   }
-  if (operation === 'publications' && request.method === 'POST') {
+  if (op === 'publications' && request.method === 'POST') {
     requireScope(actor, 'publications:write');
-    const input = await readJson(request, publicationSchema);
-    return respond(await publishProduction(env.DB, await getProduction(env.DB, id), input, actor));
+    return respond(
+      await publishProduction(
+        env.DB,
+        await getProduction(env.DB, id),
+        await readJson(request, publicationSchema),
+        actor,
+      ),
+    );
   }
-  if (operation === 'publications' && request.method === 'GET') {
+  if (op === 'publications' && request.method === 'GET') {
     requireScope(actor, 'publications:read');
     return json({ publications: (await getProduction(env.DB, id)).publications });
   }
-  if (operation?.startsWith('publications/')) {
-    const platform = operation.split('/')[1];
+  if (op?.startsWith('publications/')) {
+    const platform = op.split('/')[1];
     if (request.method === 'PATCH') {
       requireScope(actor, 'publications:write');
       const input = await readJson(request, publicationSchema);
@@ -553,7 +522,7 @@ export async function routeProductions(
       );
     }
   }
-  if (operation === 'prompts' && request.method === 'GET') {
+  if (op === 'prompts' && request.method === 'GET') {
     requireScope(actor, 'productions:read');
     requireScope(actor, 'prompts:read');
     const production = await getProduction(env.DB, id);
@@ -566,14 +535,14 @@ export async function routeProductions(
         {
           ...production,
           events: production.events.filter(
-            (event) => hasScope(actor, 'publications:read') || !event.action.includes('publication:'),
+            (e) => hasScope(actor, 'publications:read') || !e.action.includes('publication:'),
           ),
         },
         mergePromptSlots(channelSlots.slots, categorySlots.slots),
       ),
     );
   }
-  if (operation) throw new HttpError(405, '不支持这个请求方式');
+  if (op) throw new HttpError(405, '不支持这个请求方式');
   if (request.method === 'GET') {
     requireScope(actor, 'productions:read');
     const production = await getProduction(env.DB, id);
@@ -584,19 +553,22 @@ export async function routeProductions(
   }
   if (request.method === 'PUT') {
     requireScope(actor, 'productions:write');
-    const patch = await readJson(request, productionPatchSchema);
-    const { version, ...fields } = patch;
-    const current = await getProduction(env.DB, id);
-    const episodeNumber = await resolveProductionPatchEpisodeNumber(env.DB, current, fields);
-    const production = await updateProduction(
+    const { version, ...fields } = await readJson(request, productionPatchSchema);
+    const episodeNumber = await resolveProductionPatchEpisodeNumber(
       env.DB,
-      id,
-      actor,
-      'edit',
-      (production) => applyPatch(production, { ...fields, episodeNumber }, actor, Object.keys(fields)),
-      { expectedVersion: version },
+      await getProduction(env.DB, id),
+      fields,
     );
-    return respond(production);
+    return respond(
+      await updateProduction(
+        env.DB,
+        id,
+        actor,
+        'edit',
+        (p) => applyPatch(p, { ...fields, episodeNumber }, actor, Object.keys(fields)),
+        { expectedVersion: version },
+      ),
+    );
   }
   if (request.method === 'DELETE') {
     requireScope(actor, 'productions:delete');

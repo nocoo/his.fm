@@ -5,7 +5,7 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } 
 import { tinyMp3Bytes } from '../../../../packages/contracts/src/mp3-fixtures.ts';
 import type { Actor, Production } from '../../src/shared/production';
 import { productionCapabilities } from '../../worker/agent-api';
-import { readStoredWav, storeUploadedWav } from '../../worker/audio';
+import { readStoredProductionAudio, storeUploadedProductionAudio } from '../../worker/audio';
 import { HttpError, json } from '../../worker/http';
 import { publishProduction, routeProductions } from '../../worker/production';
 import { getProduction, projectProduction, saveProduction } from '../../worker/production-store';
@@ -763,22 +763,24 @@ describe('manual assets and safe detach', () => {
 });
 
 it('bounds uploaded WAV streams and removes only newly stored invalid audio', async () => {
+  const storeWav = (request: Request, bucket: R2Bucket, key: string, maxSec: number) =>
+    storeUploadedProductionAudio(request, bucket, key, maxSec, 'audio/wav');
   for (const size of ['0', '43', 'invalid', '172865537', '44.5']) {
     const request = new Request(origin, { method: 'PUT', headers: { 'Content-Length': size }, body: wav });
-    await expect(storeUploadedWav(request, env.MEDIA, `invalid-${size}.wav`, 1800)).rejects.toThrow('大小');
+    await expect(storeWav(request, env.MEDIA, `invalid-${size}.wav`, 1800)).rejects.toThrow('大小');
   }
-  await expect(storeUploadedWav(new Request(origin), env.MEDIA, 'no-body.wav', 1800)).rejects.toThrow('大小');
+  await expect(storeWav(new Request(origin), env.MEDIA, 'no-body.wav', 1800)).rejects.toThrow('大小');
   const tooLong = new Request(origin, {
     method: 'PUT',
     headers: { 'Content-Length': String(wav.length) },
     body: wav,
   });
-  await expect(storeUploadedWav(tooLong, env.MEDIA, 'too-long.wav', 0.000001)).rejects.toThrow('时长');
+  await expect(storeWav(tooLong, env.MEDIA, 'too-long.wav', 0.000001)).rejects.toThrow('时长');
   expect(await env.MEDIA.head('too-long.wav')).toBeNull();
   const trailing = new Uint8Array(wav.length + 2);
   trailing.set(wav);
   await expect(
-    storeUploadedWav(
+    storeWav(
       new Request(origin, {
         method: 'PUT',
         headers: { 'Content-Length': String(trailing.length) },
@@ -790,14 +792,14 @@ it('bounds uploaded WAV streams and removes only newly stored invalid audio', as
     ),
   ).rejects.toThrow('数据大小');
   expect(await env.MEDIA.head('trailing.wav')).toBeNull();
-  await expect(readStoredWav(env.MEDIA, 'missing.wav')).rejects.toThrow('不存在');
+  await expect(readStoredProductionAudio(env.MEDIA, 'missing.wav', 'audio/wav')).rejects.toThrow('不存在');
   const missingBucket = new Proxy(env.MEDIA, {
     get(target, property) {
       return property === 'get' ? async () => null : Reflect.get(target, property);
     },
   });
   await expect(
-    storeUploadedWav(
+    storeWav(
       new Request(origin, { method: 'PUT', headers: { 'Content-Length': String(wav.length) }, body: wav }),
       missingBucket,
       'disappeared.wav',
@@ -806,5 +808,5 @@ it('bounds uploaded WAV streams and removes only newly stored invalid audio', as
   ).rejects.toThrow('不存在');
   expect(await env.MEDIA.head('disappeared.wav')).toBeNull();
   const mismatch = new Request(origin, { method: 'PUT', headers: { 'Content-Length': '44' }, body: wav });
-  await expect(storeUploadedWav(mismatch, env.MEDIA, 'mismatch.wav', 1800)).rejects.toThrow('Too many bytes');
+  await expect(storeWav(mismatch, env.MEDIA, 'mismatch.wav', 1800)).rejects.toThrow('Too many bytes');
 });

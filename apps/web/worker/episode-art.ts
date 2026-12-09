@@ -5,47 +5,17 @@ import { composeCoverSvg, coverArtwork, coverDesignSize, coverText } from '../sr
 import { type ArtRecord, artLocation } from '../src/shared/episode-art';
 import { composeShareSvg } from '../src/shared/share-composition';
 import { getAppearance } from './appearance';
-import { coverSource } from './cover';
+import { readAssetSvg, readCoverSourceStream } from './cover';
 import { loadCoverFonts } from './cover-fonts';
-import { HttpError, json } from './http';
+import { HttpError, json, readBytes } from './http';
 import { streamMedia } from './media';
 import { coverDimensions } from './media-validation';
-import { readBytes } from './production-body';
 
 export const episodeArtRoute = /^\/episodes\/([^/]+)\/(art|share)\.jpg$/;
 const maxSourceBytes = 20_000_000;
 type ArtResult = { object: R2Object; source: 'r2-hit' | 'rendered' };
 const pendingRenders = new Map<string, Promise<ArtResult>>();
-const maxPendingRenders = 8;
 let renderTail = Promise.resolve();
-
-async function readSvg(env: Env, origin: string, path: string) {
-  const response = await env.ASSETS.fetch(new Request(new URL(path, origin)));
-  if (!response.ok) throw new HttpError(503, '品牌框架暂时不可用，请稍后重试');
-  const svg = new TextDecoder().decode(await readBytes(response, 256 * 1024));
-  if (!svg.startsWith('<svg ')) throw new HttpError(503, '品牌框架格式无效');
-  return svg;
-}
-
-async function sourceStream(env: Env, origin: string, source: string) {
-  const { assetPath, key } = coverSource(origin, env.MEDIA_BASE_URL, source, env.ENVIRONMENT === 'local');
-  if (assetPath !== null) {
-    const response = await env.ASSETS.fetch(new Request(new URL(assetPath, origin)));
-    if (!response.ok || !response.body) throw new HttpError(404, '封面原图不存在');
-    if (Number(response.headers.get('Content-Length')) > maxSourceBytes) {
-      await response.body.cancel();
-      throw new HttpError(413, '封面原图不能超过 20 MB');
-    }
-    return response.body;
-  }
-  const object = await env.MEDIA.get(key);
-  if (!object) throw new HttpError(404, '封面原图不存在');
-  if (object.size > maxSourceBytes) {
-    await object.body.cancel();
-    throw new HttpError(413, '封面原图不能超过 20 MB');
-  }
-  return object.body;
-}
 
 export async function routeEpisodeArt(
   request: Request,
@@ -56,21 +26,20 @@ export async function routeEpisodeArt(
 ): Promise<Response> {
   if (!['GET', 'HEAD'].includes(request.method)) throw new HttpError(405, '节目图片只支持 GET 或 HEAD');
   const url = new URL(request.url);
-  const parameters = [...url.searchParams];
+  const params = [...url.searchParams];
   const sizeValue = url.searchParams.get('size') ?? '1400';
   const size = Number(sizeValue);
   const version = url.searchParams.get('v');
   if (
     (kind === 'share' && url.searchParams.has('size')) ||
-    parameters.some(([key]) => key !== 'size' && key !== 'v') ||
-    parameters.length !== new Set(parameters.map(([key]) => key)).size ||
+    params.some(([key]) => key !== 'size' && key !== 'v') ||
+    params.length !== new Set(params.map(([key]) => key)).size ||
     (version !== null && !/^[a-f0-9]{64}$/.test(version)) ||
     !/^\d{4}$/.test(sizeValue) ||
     size < 1400 ||
     size > 3000
-  ) {
+  )
     throw new HttpError(400, '方形封面 size 必须为 1400–3000 的整数；分享图不接受参数');
-  }
   let id: string;
   try {
     id = decodeURIComponent(encodedId);
@@ -177,12 +146,13 @@ export async function ensureEpisodeArt(
   if (cached) return { object: cached, source: 'r2-hit' };
   const pending = pendingRenders.get(key);
   if (pending) return pending;
-  if (pendingRenders.size >= maxPendingRenders) throw new HttpError(503, '封面正在生成，请稍后重试');
+  if (pendingRenders.size >= 8) throw new HttpError(503, '封面正在生成，请稍后重试');
   const render = renderTail
     .then(async (): Promise<ArtResult> => {
-      const cached = await env.MEDIA.head(key);
-      if (cached) return { object: cached, source: 'r2-hit' };
-      return renderEpisodeArt(env, origin, episode, theme, size, key);
+      const hit = await env.MEDIA.head(key);
+      return hit
+        ? { object: hit, source: 'r2-hit' }
+        : renderEpisodeArt(env, origin, episode, theme, size, key);
     })
     .finally(() => {
       pendingRenders.delete(key);
@@ -207,19 +177,17 @@ async function renderEpisodeArt(
   const height = theme ? size : 630;
   const renderWidth = Math.min(width, 1600);
   const renderHeight = Math.min(height, 1600);
-  const frame = await readSvg(
-    env,
-    origin,
-    theme ? themeCoverFrameSrc(theme) : '/brand/stillwood-wordmark.svg',
-  );
-  const { fonts, families } = theme
-    ? await loadCoverFonts(env, origin, coverText(theme, episode))
-    : { fonts: [], families: {} };
-  const stream = await sourceStream(env, origin, episode.coverUrl);
+  const [frame, { fonts, families }, sourceRes] = await Promise.all([
+    readAssetSvg(env, origin, theme ? themeCoverFrameSrc(theme) : '/brand/stillwood-wordmark.svg'),
+    theme
+      ? loadCoverFonts(env, origin, coverText(theme, episode))
+      : Promise.resolve({ fonts: [], families: {} }),
+    readCoverSourceStream(env, origin, episode.coverUrl, maxSourceBytes, '封面原图不能超过 20 MB'),
+  ]);
   let jpeg: Uint8Array;
   try {
     const artwork = theme ? coverArtwork(theme) : null;
-    const source = await env.IMAGES.input(stream)
+    const source = await env.IMAGES.input(sourceRes.body as ReadableStream<Uint8Array>)
       .transform({
         width: artwork ? Math.ceil((renderWidth * artwork.width) / coverDesignSize) : 1600,
         height: artwork ? Math.ceil((renderHeight * artwork.height) / coverDesignSize) : 1600,

@@ -6,8 +6,7 @@ import { episodeThumbnailKey, episodeThumbnailWidths } from '../src/shared/episo
 import { episodeCanonicalUrl } from '../src/shared/episode-url';
 import { getAppearance } from './appearance';
 import { getCategory } from './categories';
-import { resolveCategoryAlias } from './episode-public';
-import { getEpisode } from './episodes';
+import { getEpisode, resolveCategoryAlias } from './episodes';
 import { absoluteMedia, enclosureForEpisode } from './feed';
 import { HttpError } from './http';
 

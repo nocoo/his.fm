@@ -1,7 +1,6 @@
 import manifest from '../public/brand/fonts/cover/manifest.json';
 import type { coverText } from '../src/shared/cover-composition';
-import { HttpError } from './http';
-import { readBytes } from './production-body';
+import { HttpError, readBytes } from './http';
 
 const maxFontBytes = 2 * 1024 * 1024;
 

@@ -8,9 +8,8 @@ import {
   nextEpisodeNumberInCategory,
   publishSnapshotClaimSyncStatements,
 } from '../../worker/episode-numbering';
-import { HttpError, json } from '../../worker/http';
+import { HttpError, json, readBytes, readJson } from '../../worker/http';
 import { publishProduction, routeProductions } from '../../worker/production';
-import { readBytes, readJson } from '../../worker/production-body';
 import { getProduction, saveProduction, updateProduction } from '../../worker/production-store';
 import { agent, brief, fixture, fullAgent, human, readyFixture } from './production-fixture';
 

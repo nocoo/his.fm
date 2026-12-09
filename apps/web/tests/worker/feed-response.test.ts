@@ -6,8 +6,8 @@ import { conditionalFeedResponse, feedResponse, feedRoute } from '../../worker/f
 
 vi.mock('../../worker/categories', () => ({ getCategory: vi.fn() }));
 vi.mock('../../worker/feed', () => ({ buildCategoryRssFeed: vi.fn(), buildRssFeed: vi.fn() }));
-vi.mock('../../worker/episode-public', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('../../worker/episode-public')>()),
+vi.mock('../../worker/episodes', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../../worker/episodes')>()),
   resolveCategoryAlias: vi.fn(async (_db: D1Database, categoryId: string) => categoryId),
 }));
 

@@ -1,10 +1,10 @@
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
-import { preparePublicShellHead, publicCriticalCssForTests } from '../../worker/public-shell-head';
+import { preparePublicShellHead, publicCriticalCssForTests } from '../../worker/public-html';
 
 const shellHeadSource = readFileSync(
-  fileURLToPath(new URL('../../worker/public-shell-head.ts', import.meta.url)),
+  fileURLToPath(new URL('../../worker/public-html.ts', import.meta.url)),
   'utf8',
 );
 

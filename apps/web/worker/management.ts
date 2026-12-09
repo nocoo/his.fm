@@ -1,18 +1,25 @@
-import type { Actor } from '../src/shared/production';
+import { type Actor, editorialPriority } from '../src/shared/production';
 import { routeAgentTokens } from './agent-tokens';
 import { routeAppearance } from './appearance';
-import { requireScope } from './authorization';
 import { routeBumpers } from './bumpers';
 import { routeCategories } from './categories';
-import { routeChannel } from './channel';
 import { routeCover } from './cover';
 import { pregenerateEpisodeArt } from './episode-art-pregenerate';
 import { getEpisode, listAllEpisodes, mutateEpisode } from './episodes';
-import { HttpError, json } from './http';
+import { HttpError, json, requireScope } from './http';
 import { routeProductions } from './production';
 import { routePromptSlots } from './prompt-slots';
 import { routeSiteSeo } from './seo-store';
 import { routeStorage } from './storage';
+
+export async function routeChannel(request: Request, _env: Env, actor: Actor): Promise<Response> {
+  if (request.method === 'GET') {
+    requireScope(actor, 'prompts:read');
+    return json({ priority: editorialPriority });
+  }
+  requireScope(actor, 'prompts:write');
+  throw new HttpError(405, '旧提示词字段已只读，请使用 /channel/prompt-slots');
+}
 
 export async function routeManagement(
   request: Request,
@@ -29,13 +36,7 @@ export async function routeManagement(
   const promptSlots = /^\/(?:channel|categories\/([a-z0-9-]+))\/prompt-slots(\/.*)?$/.exec(path);
   if (promptSlots) response = await routePromptSlots(request, env, actor, promptSlots[1], promptSlots[2]);
   else if (cover)
-    response = await routeCover(
-      request,
-      env,
-      actor,
-      cover[1] === 'productions' ? 'productions' : 'episodes',
-      cover[2],
-    );
+    response = await routeCover(request, env, actor, cover[1] as 'productions' | 'episodes', cover[2]);
   else if (category) response = await routeCategories(request, env, actor, category[1]);
   else if (path === '/channel') response = await routeChannel(request, env, actor);
   else if (path === '/seo') response = await routeSiteSeo(request, env, actor);

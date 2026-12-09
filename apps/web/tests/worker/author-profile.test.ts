@@ -1,10 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import {
-  AUTHOR_PROFILE_ENDPOINT,
-  fetchAuthorProfile,
-  hashEmail,
-  normalizeEmail,
-} from '../../worker/author-profile';
+import { AUTHOR_PROFILE_ENDPOINT, fetchAuthorProfile, hashEmail, normalizeEmail } from '../../worker/auth';
 
 const KNOWN_EMAIL = 'owner@example.com';
 const KNOWN_HASH = 'c8cd3c6427301eaf6665bccacd65ddb614527acc843a15463e3faba57124c351';

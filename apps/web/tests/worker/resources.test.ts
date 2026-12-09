@@ -8,13 +8,13 @@ import { editorialPriority } from '../../src/shared/production';
 import { routeAppearance } from '../../worker/appearance';
 import { routeBumpers } from '../../worker/bumpers';
 import { routeCategories } from '../../worker/categories';
-import { routeChannel } from '../../worker/channel';
 import {
   getEpisode,
   listAllEpisodes,
   listPublishedEpisodeSummaries,
   mutateEpisode,
 } from '../../worker/episodes';
+import { routeChannel } from '../../worker/management';
 import { routeStorage } from '../../worker/storage';
 import { agent, human } from './production-fixture';
 

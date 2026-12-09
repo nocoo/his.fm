@@ -1,8 +1,6 @@
 import type { Actor } from '../src/shared/production';
 import { type SiteSeoRecord, siteSeoSchema, siteSeoUpdateSchema } from '../src/shared/seo';
-import { requireScope } from './authorization';
-import { HttpError, json } from './http';
-import { readJson } from './production-body';
+import { HttpError, json, readJson, requireScope } from './http';
 
 const defaults = siteSeoSchema.parse({});
 

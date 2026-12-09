@@ -7,8 +7,13 @@ import {
   sourceSchema,
 } from '../../src/shared/production';
 import { agentOpenApi } from '../../worker/agent-contract';
-import { applyAction, applyPatch, editAssets, requireFinalAssets } from '../../worker/production-model';
-import { productionPrompts } from '../../worker/production-prompts';
+import {
+  applyAction,
+  applyPatch,
+  editAssets,
+  productionPrompts,
+  requireFinalAssets,
+} from '../../worker/production-model';
 import { appendEvent, mediaUrl, nextVersion } from '../../worker/production-store';
 import { agent, fixture, fullAgent, human, readyFixture } from './production-fixture';
 

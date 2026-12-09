@@ -1,9 +1,9 @@
 import { createHash } from 'node:crypto';
 import { PUBLIC_FEED_CACHE_CONTROL, PUBLIC_RSS_ROBOTS } from '../src/shared/public-cache-policy';
 import { getCategory } from './categories';
-import { redirect, resolveCategoryAlias } from './episode-public';
+import { resolveCategoryAlias } from './episodes';
 import { buildCategoryRssFeed, buildRssFeed } from './feed';
-import { HttpError } from './http';
+import { HttpError, redirect } from './http';
 
 export const feedRoute = /^\/(?:feed|feeds\/[a-z0-9-]+)\.xml$/;
 

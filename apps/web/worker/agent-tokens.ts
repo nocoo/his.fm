@@ -1,9 +1,7 @@
 import { grantsSchema } from '@his-fm/contracts';
 import { z } from 'zod';
 import type { Actor, AgentTokenRecord } from '../src/shared/production';
-import { requireScope } from './authorization';
-import { HttpError, json } from './http';
-import { readJson } from './production-body';
+import { HttpError, json, readJson, requireScope, sha256Hex } from './http';
 
 export const tokenSchema = z.strictObject({
   name: z.string().trim().min(1).max(100),
@@ -13,11 +11,6 @@ export const tokenSchema = z.strictObject({
 const publicFields =
   'id, name, prefix, scopes, created_at AS createdAt, expires_at AS expiresAt, last_used_at AS lastUsedAt, revoked_at AS revokedAt';
 
-async function hashToken(token: string) {
-  const hash = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(token));
-  return Array.from(new Uint8Array(hash), (byte) => byte.toString(16).padStart(2, '0')).join('');
-}
-
 export async function authenticateAgent(request: Request, env: Env): Promise<Actor> {
   const token = request.headers.get('Authorization')?.match(/^Bearer (hisfm_[a-f0-9]{64})$/i)?.[1];
   if (!token) throw new HttpError(401, '需要有效的 Agent Token');
@@ -25,7 +18,7 @@ export async function authenticateAgent(request: Request, env: Env): Promise<Act
   const record = await env.DB.prepare(
     'UPDATE agent_tokens SET last_used_at = ? WHERE token_hash = ? AND revoked_at IS NULL AND expires_at > ? AND json_array_length(scopes) > 0 RETURNING id, name, scopes, expires_at AS expiresAt',
   )
-    .bind(now, await hashToken(token), now)
+    .bind(now, await sha256Hex(token), now)
     .first<{ id: string; name: string; scopes: string; expiresAt: string }>();
   if (!record) throw new HttpError(401, 'Agent Token 已失效或被撤销');
   const grants = grantsSchema.safeParse(JSON.parse(record.scopes));
@@ -61,8 +54,8 @@ export async function routeAgentTokens(
             scopes: grants.success ? grants.data : [],
             ...(!grants.success
               ? {
-                  invalidScopes: (Array.isArray(stored) ? stored : [stored]).map((value) =>
-                    typeof value === 'string' ? value : JSON.stringify(value),
+                  invalidScopes: (Array.isArray(stored) ? stored : [stored]).map((v) =>
+                    typeof v === 'string' ? v : JSON.stringify(v),
                   ),
                 }
               : {}),
@@ -83,7 +76,7 @@ export async function routeAgentTokens(
           input.scopes.some((scope) => !actor.scopes?.includes(scope)))
       )
         throw new HttpError(403, 'Issued token must stay within issuer grants and expiry');
-      const token = `hisfm_${Array.from(crypto.getRandomValues(new Uint8Array(32)), (byte) => byte.toString(16).padStart(2, '0')).join('')}`;
+      const token = `hisfm_${Array.from(crypto.getRandomValues(new Uint8Array(32)), (b) => b.toString(16).padStart(2, '0')).join('')}`;
       const record: AgentTokenRecord = {
         id: crypto.randomUUID(),
         name: input.name,
@@ -95,6 +88,7 @@ export async function routeAgentTokens(
         scopes: input.scopes,
       };
       const issuerId = actor.kind === 'agent' ? actor.tokenId : null;
+      const scopesJson = JSON.stringify(record.scopes);
       const inserted = await env.DB.prepare(
         `INSERT INTO agent_tokens (id, name, prefix, token_hash, created_at, expires_at, scopes, parent_id)
         SELECT ?, ?, ?, ?, ?, ?, ?, ? WHERE ? IS NULL OR EXISTS (
@@ -110,15 +104,15 @@ export async function routeAgentTokens(
           record.id,
           record.name,
           record.prefix,
-          await hashToken(token),
+          await sha256Hex(token),
           record.createdAt,
           record.expiresAt,
-          JSON.stringify(record.scopes),
+          scopesJson,
           issuerId,
           issuerId,
           issuerId,
           record.expiresAt,
-          JSON.stringify(record.scopes),
+          scopesJson,
         )
         .first();
       if (!inserted) throw new HttpError(403, 'Issuer authority changed before token issuance');
@@ -127,35 +121,34 @@ export async function routeAgentTokens(
     throw new HttpError(405, '不支持这个请求方式');
   }
   const target = path.match(/^\/agent-tokens\/([^/]+)(\/revoke)?$/);
-  if (target) {
-    const revoking = Boolean(target[2]);
-    if (request.method !== (revoking ? 'POST' : 'DELETE')) throw new HttpError(405, '不支持这个请求方式');
-    requireScope(actor, revoking ? 'tokens:revoke' : 'tokens:delete');
-    const id = decodeURIComponent(target[1]);
-    const record = await env.DB.prepare('SELECT scopes FROM agent_tokens WHERE id = ?')
-      .bind(id)
-      .first<{ scopes: string }>();
-    if (!record) throw new HttpError(404, 'Token 不存在');
-    if (actor.kind === 'agent') {
-      const targetGrants = grantsSchema.safeParse(JSON.parse(record.scopes));
-      if (!targetGrants.success || targetGrants.data.some((scope) => !actor.scopes?.includes(scope)))
-        throw new HttpError(403, 'Cannot manage a token outside your grants');
-    }
-    if (!revoking) {
-      const removed = await env.DB.prepare(
-        'UPDATE agent_tokens SET deleted_at = COALESCE(deleted_at, ?) WHERE id = ? AND revoked_at IS NOT NULL RETURNING id',
-      )
-        .bind(new Date().toISOString(), id)
-        .first();
-      if (!removed) throw new HttpError(409, '请先撤销令牌，再删除记录');
-      return new Response(null, { status: 204 });
-    }
-    await env.DB.prepare(
-      'WITH RECURSIVE descendants(id) AS (SELECT id FROM agent_tokens WHERE id = ? UNION ALL SELECT child.id FROM agent_tokens child JOIN descendants parent ON child.parent_id = parent.id) UPDATE agent_tokens SET revoked_at = COALESCE(revoked_at, ?) WHERE id IN (SELECT id FROM descendants)',
+  if (!target) throw new HttpError(404, '接口不存在');
+  const revoking = Boolean(target[2]);
+  if (request.method !== (revoking ? 'POST' : 'DELETE')) throw new HttpError(405, '不支持这个请求方式');
+  requireScope(actor, revoking ? 'tokens:revoke' : 'tokens:delete');
+  const id = decodeURIComponent(target[1]);
+  const record = await env.DB.prepare('SELECT scopes FROM agent_tokens WHERE id = ?')
+    .bind(id)
+    .first<{ scopes: string }>();
+  if (!record) throw new HttpError(404, 'Token 不存在');
+  if (actor.kind === 'agent') {
+    const targetGrants = grantsSchema.safeParse(JSON.parse(record.scopes));
+    if (!targetGrants.success || targetGrants.data.some((scope) => !actor.scopes?.includes(scope)))
+      throw new HttpError(403, 'Cannot manage a token outside your grants');
+  }
+  const now = new Date().toISOString();
+  if (!revoking) {
+    const removed = await env.DB.prepare(
+      'UPDATE agent_tokens SET deleted_at = COALESCE(deleted_at, ?) WHERE id = ? AND revoked_at IS NOT NULL RETURNING id',
     )
-      .bind(id, new Date().toISOString())
-      .run();
+      .bind(now, id)
+      .first();
+    if (!removed) throw new HttpError(409, '请先撤销令牌，再删除记录');
     return new Response(null, { status: 204 });
   }
-  throw new HttpError(404, '接口不存在');
+  await env.DB.prepare(
+    'WITH RECURSIVE descendants(id) AS (SELECT id FROM agent_tokens WHERE id = ? UNION ALL SELECT child.id FROM agent_tokens child JOIN descendants parent ON child.parent_id = parent.id) UPDATE agent_tokens SET revoked_at = COALESCE(revoked_at, ?) WHERE id IN (SELECT id FROM descendants)',
+  )
+    .bind(id, now)
+    .run();
+  return new Response(null, { status: 204 });
 }

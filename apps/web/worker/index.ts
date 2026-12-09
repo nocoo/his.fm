@@ -4,37 +4,36 @@ import { PUBLIC_HTML_CACHE_CONTROL } from '../src/shared/public-cache-policy';
 import { withPublicCacheRevision } from '../src/shared/public-cache-revision';
 import { discoveryLinks, routeAgent, routeDiscovery } from './agent-api';
 import { getAppearance } from './appearance';
-import { accessLogin, authenticate, isLocal, localLogin, logout } from './auth';
+import { accessLogin, authenticate, enrichSession, isLocal, localLogin, logout } from './auth';
 import { routeEpisodeCard } from './card';
 import { listCategories } from './categories';
+import { buildLlmsFull, buildRobotsTxt, buildSitemap } from './discovery';
 import { episodeArtRoute, routeEpisodeArt } from './episode-art';
 import { routeEpisodeThumbnail } from './episode-thumbnails';
 import { getEpisode, listPublishedEpisodeSummaries } from './episodes';
 import { conditionalFeedResponse, feedResponse, feedRoute } from './feed-response';
 import { HttpError, json, requireSameOrigin } from './http';
-import { buildLlmsFull } from './llms-full';
 import { routeManagement } from './management';
 import { streamMedia } from './media';
 import {
   cacheablePublicRequest,
   freshPublicHtml,
   invalidatesPublicContent,
-  thumbnailRoute,
-} from './public-cache';
-import {
   maybeRedirectCatalogueCategoryRequest,
   maybeRedirectCategoryFeedRequest,
-} from './public-cache-redirects';
+  thumbnailRoute,
+} from './public-cache';
 import { maybeServePublicHtml } from './public-html';
-import { buildRobotsTxt } from './robots';
 import { getSiteSeo } from './seo-store';
-import { enrichSession } from './session';
-import { buildSitemap } from './sitemap';
 import { runStorageGc } from './storage';
 
-async function media(request: Request, env: Env) {
-  if (request.method !== 'GET' && request.method !== 'HEAD') throw new HttpError(405, '不支持这个请求方式');
-  const key = new URL(request.url).pathname.slice('/media/'.length);
+const isGetOrHead = (request: Request) => request.method === 'GET' || request.method === 'HEAD';
+const headAware = (request: Request, response: Response) =>
+  request.method === 'HEAD' ? new Response(null, response) : response;
+
+async function media(request: Request, env: Env, path: string) {
+  if (!isGetOrHead(request)) throw new HttpError(405, '不支持这个请求方式');
+  const key = path.slice('/media/'.length);
   if (!key || key.includes('..') || !/^[a-zA-Z0-9/_.-]+$/.test(key)) throw new HttpError(404, '媒体不存在');
   const object = await env.MEDIA.head(key);
   if (!object) throw new HttpError(404, '媒体不存在');
@@ -53,52 +52,40 @@ async function media(request: Request, env: Env) {
   return streamMedia(request, env.MEDIA, object, headers);
 }
 
-function xmlResponse(body: string, request: Request) {
-  const response = new Response(body, {
-    headers: {
-      'Content-Type': 'application/xml; charset=utf-8',
-      'Cache-Control': 'public, max-age=600',
-    },
-  });
-  return request.method === 'HEAD' ? new Response(null, response) : response;
-}
-
-async function route(request: Request, env: Env, ctx?: ExecutionContext): Promise<Response> {
-  const url = new URL(request.url);
-  const path = url.pathname;
-  const origin = url.origin;
+async function route(request: Request, env: Env, url: URL, ctx?: ExecutionContext): Promise<Response> {
+  const { pathname: path, origin } = url;
   if (import.meta.env.DEV && /^\/(?:@|src\/|node_modules\/)/.test(path)) return env.ASSETS.fetch(request);
   if (url.hostname === 'www.his.fm' || (url.hostname === 'his.fm' && url.protocol === 'http:')) {
-    url.protocol = 'https:';
-    url.hostname = 'his.fm';
-    return Response.redirect(url.href, 308);
+    const canonical = new URL(url);
+    canonical.protocol = 'https:';
+    canonical.hostname = 'his.fm';
+    return Response.redirect(canonical.href, 308);
   }
   if (path === '/favicon.svg') {
-    if (request.method !== 'GET' && request.method !== 'HEAD') throw new HttpError(405, '不支持这个请求方式');
+    if (!isGetOrHead(request)) throw new HttpError(405, '不支持这个请求方式');
     const { theme } = await getAppearance(env.DB);
     return new Response(null, {
       status: 302,
       headers: { Location: new URL(themeFaviconSrc(theme), origin).href, 'Cache-Control': 'no-store' },
     });
   }
-  if (
-    (request.method === 'GET' || request.method === 'HEAD') &&
-    /^\/(?:about|login|episodes(?:\/[^/]+){0,2})\/+$/i.test(path)
-  ) {
-    url.pathname = path.replace(/\/+$/, '');
-    return Response.redirect(url.href, 308);
+  if (isGetOrHead(request) && /^\/(?:about|login|episodes(?:\/[^/]+){0,2})\/+$/i.test(path)) {
+    const trimmed = new URL(url);
+    trimmed.pathname = path.replace(/\/+$/, '');
+    return Response.redirect(trimmed.href, 308);
   }
   const episodeArt = episodeArtRoute.exec(path);
   if (episodeArt) return routeEpisodeArt(request, env, episodeArt[1], episodeArt[2] as 'art' | 'share', ctx);
   if (env.ENVIRONMENT !== 'local') {
-    const catalogueRedirect = await maybeRedirectCatalogueCategoryRequest(request, env.DB);
-    if (catalogueRedirect) return catalogueRedirect;
-    const feedRedirect = await maybeRedirectCategoryFeedRequest(request, env.DB);
-    if (feedRedirect) return feedRedirect;
+    const redirected =
+      (await maybeRedirectCatalogueCategoryRequest(request, env.DB)) ??
+      (await maybeRedirectCategoryFeedRequest(request, env.DB));
+    if (redirected) return redirected;
   }
   if (ctx && env.ENVIRONMENT !== 'local' && cacheablePublicRequest(request)) {
-    const cacheUrl = withPublicCacheRevision(url, __BUILD_REVISION__);
-    const cached = await ctx.exports.PublicContent.fetch(new Request(cacheUrl, { method: 'GET' }));
+    const cached = await ctx.exports.PublicContent.fetch(
+      new Request(withPublicCacheRevision(url, __BUILD_REVISION__), { method: 'GET' }),
+    );
     const response = new Response(cached.body, cached);
     response.headers.set('X-Public-Cache', cached.headers.get('CF-Cache-Status') ?? 'UNKNOWN');
     if (feedRoute.test(path)) return conditionalFeedResponse(request, response);
@@ -117,23 +104,20 @@ async function route(request: Request, env: Env, ctx?: ExecutionContext): Promis
     await env.DB.prepare('SELECT 1').first();
     return json({ status: 'ok', service: 'his.fm', version, revision: __BUILD_REVISION__ });
   }
-  if (path === '/robots.txt') {
-    if (request.method !== 'GET' && request.method !== 'HEAD') throw new HttpError(405, '不支持这个请求方式');
-    const response = new Response(buildRobotsTxt(origin), {
-      headers: { 'Content-Type': 'text/plain; charset=utf-8', 'Cache-Control': 'public, max-age=3600' },
-    });
-    return request.method === 'HEAD' ? new Response(null, response) : response;
-  }
-  if (path === '/sitemap.xml') {
-    if (request.method !== 'GET' && request.method !== 'HEAD') throw new HttpError(405, '不支持这个请求方式');
-    return xmlResponse(await buildSitemap(env.DB, origin), request);
-  }
-  if (path === '/llms-full.txt') {
-    if (request.method !== 'GET' && request.method !== 'HEAD') throw new HttpError(405, '不支持这个请求方式');
-    const response = new Response(await buildLlmsFull(env.DB, origin), {
-      headers: { 'Content-Type': 'text/markdown; charset=utf-8', 'Cache-Control': 'public, max-age=600' },
-    });
-    return request.method === 'HEAD' ? new Response(null, response) : response;
+  if (path === '/robots.txt' || path === '/sitemap.xml' || path === '/llms-full.txt') {
+    if (!isGetOrHead(request)) throw new HttpError(405, '不支持这个请求方式');
+    const [body, contentType, maxAge] =
+      path === '/robots.txt'
+        ? [buildRobotsTxt(origin), 'text/plain; charset=utf-8', 3600]
+        : path === '/sitemap.xml'
+          ? [await buildSitemap(env.DB, origin), 'application/xml; charset=utf-8', 600]
+          : [await buildLlmsFull(env.DB, origin), 'text/markdown; charset=utf-8', 600];
+    return headAware(
+      request,
+      new Response(body, {
+        headers: { 'Content-Type': contentType, 'Cache-Control': `public, max-age=${maxAge}` },
+      }),
+    );
   }
   if (feedRoute.test(path)) return feedResponse(request, env);
   if (path === '/api/episodes') {
@@ -146,60 +130,44 @@ async function route(request: Request, env: Env, ctx?: ExecutionContext): Promis
   }
   if (path === '/api/appearance') {
     if (request.method !== 'GET') throw new HttpError(405, '不支持这个请求方式');
-    const { theme } = await getAppearance(env.DB);
-    return json({ appearance: { theme } });
+    return json({ appearance: { theme: (await getAppearance(env.DB)).theme } });
   }
   if (path === '/api/site-seo') {
-    if (request.method !== 'GET' && request.method !== 'HEAD') throw new HttpError(405, '不支持这个请求方式');
-    const {
-      version: _version,
-      updatedAt: _updatedAt,
-      updatedBy: _updatedBy,
-      ...seo
-    } = await getSiteSeo(env.DB);
-    const response = json({ seo });
-    return request.method === 'HEAD' ? new Response(null, response) : response;
+    if (!isGetOrHead(request)) throw new HttpError(405, '不支持这个请求方式');
+    const { version: _v, updatedAt: _a, updatedBy: _b, ...seo } = await getSiteSeo(env.DB);
+    return headAware(request, json({ seo }));
   }
   if (path === '/api/card') return routeEpisodeCard(request, env);
-  const nestedEpisode = /^\/api\/episodes\/([^/]+)\/([^/]+)$/.exec(path);
-  if (nestedEpisode) {
+  const apiEpisode = /^\/api\/episodes\/([^/]+)(?:\/([^/]+))?$/.exec(path);
+  if (apiEpisode) {
     if (request.method !== 'GET') throw new HttpError(405, '不支持这个请求方式');
+    const [, first, second] = apiEpisode;
     return json({
-      episode: await getEpisode(env.DB, nestedEpisode[2], true, undefined, {
-        category: nestedEpisode[1],
+      episode: await getEpisode(env.DB, second ?? first, true, undefined, {
+        ...(second ? { category: first } : {}),
         origin,
       }),
-    });
-  }
-  if (/^\/api\/episodes\/[^/]+$/.test(path)) {
-    if (request.method !== 'GET') throw new HttpError(405, '不支持这个请求方式');
-    return json({
-      episode: await getEpisode(env.DB, path.slice('/api/episodes/'.length), true, undefined, { origin }),
     });
   }
   const thumbnail = thumbnailRoute.exec(path);
   if (thumbnail)
     return routeEpisodeThumbnail(request, env, thumbnail[1], thumbnail[2], thumbnail[3], thumbnail[4]);
-  if (path.startsWith('/media/')) return media(request, env);
+  if (path.startsWith('/media/')) return media(request, env, path);
   if (path === '/admin' || path.startsWith('/admin/')) {
     if (path === '/admin/api/dev-login' && request.method === 'POST') return localLogin(request, env);
     const session = await authenticate(request, env);
     const api = path === '/admin/api' || path.startsWith('/admin/api/');
     if (!session) {
       if (api) throw new HttpError(401, '请先登录管理后台');
-      if (!isLocal(request, env)) return accessLogin();
-      return shell();
+      return isLocal(request, env) ? shell() : accessLogin();
     }
-    if (api && path.startsWith('/admin/api/')) {
-      if (!['GET', 'HEAD'].includes(request.method)) requireSameOrigin(request);
+    if (path.startsWith('/admin/api/')) {
+      if (!isGetOrHead(request)) requireSameOrigin(request);
       const response = await routeManagement(
         request,
         env,
         path.slice('/admin/api'.length),
-        {
-          kind: 'human',
-          name: session.user.email,
-        },
+        { kind: 'human', name: session.user.email },
         ctx,
       );
       if (response) return response;
@@ -217,46 +185,33 @@ async function route(request: Request, env: Env, ctx?: ExecutionContext): Promis
       {
         error: '接口不存在，请读取服务发现',
         code: 'not_found',
-        documentation: `${url.origin}/api/agent/instructions`,
+        documentation: `${origin}/api/agent/instructions`,
       },
       404,
-      { Link: discoveryLinks(url.origin) },
+      { Link: discoveryLinks(origin) },
     );
   if (path === '/login') return shell();
-  const html = await maybeServePublicHtml(request, env);
-  if (html) return html;
-  return env.ASSETS.fetch(request);
+  return (await maybeServePublicHtml(request, env)) ?? env.ASSETS.fetch(request);
 }
 
-function isPublicDocumentPath(pathname: string) {
-  return (
-    pathname === '/' ||
-    pathname === '/about' ||
-    pathname === '/episodes' ||
-    /^\/episodes\/[^/]+(?:\/[^/]+)?$/.test(pathname)
-  );
-}
+const isPublicDocumentPath = (path: string) =>
+  path === '/' || path === '/about' || path === '/episodes' || /^\/episodes\/[^/]+(?:\/[^/]+)?$/.test(path);
 
-function publicErrorResponse(status: number, message: string) {
-  return new Response(message, {
+const publicErrorResponse = (status: number, message: string) =>
+  new Response(message, {
     status,
-    headers: {
-      'Content-Type': 'text/plain; charset=utf-8',
-      'Cache-Control': 'no-store',
-    },
+    headers: { 'Content-Type': 'text/plain; charset=utf-8', 'Cache-Control': 'no-store' },
   });
-}
 
-async function respond(request: Request, env: Env, ctx?: ExecutionContext): Promise<Response> {
-  const pathname = new URL(request.url).pathname;
+async function respond(request: Request, env: Env, url: URL, ctx?: ExecutionContext): Promise<Response> {
+  const { pathname, origin } = url;
   try {
-    return await route(request, env, ctx);
+    return await route(request, env, url, ctx);
   } catch (error) {
     if (error instanceof HttpError) {
-      if (isPublicDocumentPath(pathname) && error.status >= 500) {
-        return publicErrorResponse(error.status, error.message);
-      }
-      return json({ error: error.message }, error.status);
+      return isPublicDocumentPath(pathname) && error.status >= 500
+        ? publicErrorResponse(error.status, error.message)
+        : json({ error: error.message }, error.status);
     }
     console.error(
       JSON.stringify({
@@ -265,28 +220,24 @@ async function respond(request: Request, env: Env, ctx?: ExecutionContext): Prom
         message: error instanceof Error ? error.message : 'Unknown error',
       }),
     );
-    if (isPublicDocumentPath(pathname)) {
-      return publicErrorResponse(503, '页面暂时无法加载，请稍后重试。');
-    }
+    if (isPublicDocumentPath(pathname)) return publicErrorResponse(503, '页面暂时无法加载，请稍后重试。');
     return json(
       {
         error: '暂时无法完成操作，请稍后重试',
-        ...(new URL(request.url).pathname.startsWith('/api/agent/')
-          ? {
-              code: 'internal_error',
-              documentation: `${new URL(request.url).origin}/api/agent/instructions`,
-            }
+        ...(pathname.startsWith('/api/agent/')
+          ? { code: 'internal_error', documentation: `${origin}/api/agent/instructions` }
           : {}),
       },
       500,
-      { Link: discoveryLinks(new URL(request.url).origin) },
+      { Link: discoveryLinks(origin) },
     );
   }
 }
 
 export default {
   async fetch(request: Request, env: Env, ctx?: ExecutionContext): Promise<Response> {
-    let response = await respond(request, env, ctx);
+    const url = new URL(request.url);
+    let response = await respond(request, env, url, ctx);
     if (ctx && env.ENVIRONMENT !== 'local' && invalidatesPublicContent(request, response)) {
       try {
         await ctx.exports.PublicContent.invalidate();
@@ -296,17 +247,18 @@ export default {
         response.headers.set('X-Public-Cache', 'invalidation-failed');
       }
     }
-    const pathname = new URL(request.url).pathname;
     const html = response.headers.get('Content-Type')?.startsWith('text/html');
     if (html && env.ENVIRONMENT !== 'local') response = await freshPublicHtml(response);
     const headers = new Headers(response.headers);
     const publicPage =
-      html && response.status === 200 && !pathname.startsWith('/admin') && !pathname.startsWith('/login');
+      html &&
+      response.status === 200 &&
+      !url.pathname.startsWith('/admin') &&
+      !url.pathname.startsWith('/login');
     if (publicPage) headers.set('Cache-Control', PUBLIC_HTML_CACHE_CONTROL);
-    else if (html) headers.set('Cache-Control', 'no-store');
-    if (response.status >= 300 && response.status < 400) headers.set('Cache-Control', 'no-store');
-    if (new URL(request.url).protocol === 'https:')
-      headers.set('Strict-Transport-Security', 'max-age=31536000');
+    else if (html || (response.status >= 300 && response.status < 400))
+      headers.set('Cache-Control', 'no-store');
+    if (url.protocol === 'https:') headers.set('Strict-Transport-Security', 'max-age=31536000');
     headers.set('X-Content-Type-Options', 'nosniff');
     headers.set('X-Frame-Options', 'DENY');
     headers.set('Referrer-Policy', 'strict-origin-when-cross-origin');

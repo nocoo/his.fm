@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { enrichSession } from '../../worker/session';
+import { enrichSession } from '../../worker/auth';
 
 describe('worker/session', () => {
   it('merges author profile into the admin session', async () => {

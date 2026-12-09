@@ -2,9 +2,7 @@ import { hasScope } from '@his-fm/contracts';
 import { z } from 'zod';
 import type { Actor } from '../src/shared/production';
 import { parseWav } from './audio';
-import { requireScope } from './authorization';
-import { HttpError, json } from './http';
-import { readBytes, readJson } from './production-body';
+import { HttpError, json, readBytes, readJson, requireScope, versionQuery } from './http';
 import { mediaUrl } from './production-store';
 
 export const bumperInputSchema = z.strictObject({
@@ -13,6 +11,7 @@ export const bumperInputSchema = z.strictObject({
 });
 export const bumperUpdateSchema = bumperInputSchema.extend({ version: z.number().int().positive() });
 type BumperRow = { id: string; name: string; position: string; version: number; data: string };
+const fields = 'id, name, position, version, data';
 const fromRow = ({ data, ...row }: BumperRow) => ({ ...JSON.parse(data), ...row });
 
 export async function routeBumpers(request: Request, env: Env, actor: Actor, id?: string) {
@@ -20,22 +19,20 @@ export async function routeBumpers(request: Request, env: Env, actor: Actor, id?
   if (request.method === 'GET') {
     requireScope(actor, 'bumpers:read');
     if (id) {
-      const row = await env.DB.prepare('SELECT id, name, position, version, data FROM bumpers WHERE id = ?')
+      const row = await env.DB.prepare(`SELECT ${fields} FROM bumpers WHERE id = ?`)
         .bind(id)
         .first<BumperRow>();
       if (!row) throw new HttpError(404, '贴片不存在');
       return json({ bumper: fromRow(row) });
     }
-    const rows = await env.DB.prepare(
-      'SELECT id, name, position, version, data FROM bumpers ORDER BY name, id',
-    ).all<{ id: string; name: string; position: string; version: number; data: string }>();
+    const rows = await env.DB.prepare(`SELECT ${fields} FROM bumpers ORDER BY name, id`).all<BumperRow>();
     return json({ bumpers: rows.results.map(fromRow) });
   }
   if (id && request.method === 'PUT') {
     requireScope(actor, 'bumpers:write');
     const input = await readJson(request, bumperUpdateSchema);
     const row = await env.DB.prepare(
-      'UPDATE bumpers SET name = ?, position = ?, version = version + 1 WHERE id = ? AND version = ? RETURNING id, name, position, version, data',
+      `UPDATE bumpers SET name = ?, position = ?, version = version + 1 WHERE id = ? AND version = ? RETURNING ${fields}`,
     )
       .bind(input.name, input.position, id, input.version)
       .first<BumperRow>();
@@ -46,28 +43,22 @@ export async function routeBumpers(request: Request, env: Env, actor: Actor, id?
   }
   if (id && request.method === 'DELETE') {
     requireScope(actor, 'bumpers:delete');
-    const version = url.searchParams.get('version');
-    if (!version || !/^[1-9]\d*$/.test(version) || !Number.isSafeInteger(Number(version)))
-      throw new HttpError(400, '请提供贴片版本');
-    const current = await env.DB.prepare('SELECT id, name, position, version, data FROM bumpers WHERE id = ?')
+    const version = versionQuery(request, '请提供贴片版本');
+    const current = await env.DB.prepare(`SELECT ${fields} FROM bumpers WHERE id = ?`)
       .bind(id)
       .first<BumperRow>();
     if (!current) throw new HttpError(404, '贴片不存在');
     const { key, url: media } = JSON.parse(current.data) as { key: string; url: string };
-    const sources = [
-      ['productions', 'data'],
-      ['media_provenance', 'data'],
-    ] as const;
-    const references = sources
+    const refs = ['productions', 'media_provenance']
       .map(
-        ([table, column]) =>
-          `NOT EXISTS (SELECT 1 FROM ${table} AS source, json_tree(source.${column}) AS ref WHERE ref.type = 'text' AND ref.value IN (?, ?, ?))`,
+        (table) =>
+          `NOT EXISTS (SELECT 1 FROM ${table} AS s, json_tree(s.data) AS ref WHERE ref.type = 'text' AND ref.value IN (?, ?, ?))`,
       )
       .join(' AND ');
     const removed = await env.DB.prepare(
-      `DELETE FROM bumpers WHERE id = ? AND version = ? AND ${references} RETURNING id`,
+      `DELETE FROM bumpers WHERE id = ? AND version = ? AND ${refs} RETURNING id`,
     )
-      .bind(id, Number(version), ...sources.flatMap(() => [id, key, media]))
+      .bind(id, version, id, key, media, id, key, media)
       .first();
     if (!removed) throw new HttpError(409, '贴片已被引用、修改或删除，不能直接删除');
     return new Response(null, { status: 204 });
@@ -86,8 +77,8 @@ export async function routeBumpers(request: Request, env: Env, actor: Actor, id?
       throw new HttpError(400, '请上传 24 kHz 单声道 16-bit PCM WAV');
     }
     if (durationSeconds > 30) throw new HttpError(400, '贴片不能超过 30 秒');
-    const id = crypto.randomUUID();
-    const key = `bumpers/${id}.wav`;
+    const newId = crypto.randomUUID();
+    const key = `bumpers/${newId}.wav`;
     const object = await env.MEDIA.put(key, bytes, {
       onlyIf: { etagDoesNotMatch: '*' },
       httpMetadata: { contentType: 'audio/wav', cacheControl: 'public, max-age=31536000, immutable' },
@@ -95,13 +86,13 @@ export async function routeBumpers(request: Request, env: Env, actor: Actor, id?
     if (!object) throw new HttpError(409, '贴片路径已存在，请重试');
     const data = { key, url: mediaUrl(env, key), durationSeconds, size: bytes.byteLength };
     await env.DB.prepare('INSERT INTO bumpers (id, name, position, data) VALUES (?, ?, ?, ?)')
-      .bind(id, input.data.name, input.data.position, JSON.stringify(data))
+      .bind(newId, input.data.name, input.data.position, JSON.stringify(data))
       .run();
     return json(
       {
         bumper: hasScope(actor, 'bumpers:read')
-          ? { id, ...input.data, version: 1, ...data }
-          : { id, version: 1 },
+          ? { id: newId, ...input.data, version: 1, ...data }
+          : { id: newId, version: 1 },
       },
       201,
     );

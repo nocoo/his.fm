@@ -17,9 +17,8 @@ import {
 import { PUBLIC_FEED_CACHE_CONTROL } from '../src/shared/public-cache-policy';
 import { agentOpenApi } from './agent-contract';
 import { authenticateAgent } from './agent-tokens';
-import { requireScope } from './authorization';
-import { HttpError, json } from './http';
-import { buildLlmsTxt } from './llms-full';
+import { buildLlmsTxt } from './discovery';
+import { HttpError, json, requireScope } from './http';
 import { routeManagement } from './management';
 import { applyAction } from './production-model';
 import { getProduction } from './production-store';

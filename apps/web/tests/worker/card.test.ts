@@ -4,15 +4,13 @@ import { type Episode, projectPublicEpisode } from '../../src/shared/episode';
 import { getAppearance } from '../../worker/appearance';
 import { buildEpisodeCard, parseEpisodePageUrl, routeEpisodeCard } from '../../worker/card';
 import { getCategory } from '../../worker/categories';
-import { resolveCategoryAlias } from '../../worker/episode-public';
-import { getEpisode } from '../../worker/episodes';
+import { getEpisode, resolveCategoryAlias } from '../../worker/episodes';
 import { enclosureForEpisode } from '../../worker/feed';
 import { HttpError } from '../../worker/http';
 
-vi.mock('../../worker/episodes', () => ({ getEpisode: vi.fn() }));
+vi.mock('../../worker/episodes', () => ({ getEpisode: vi.fn(), resolveCategoryAlias: vi.fn() }));
 vi.mock('../../worker/appearance', () => ({ getAppearance: vi.fn() }));
 vi.mock('../../worker/categories', () => ({ getCategory: vi.fn() }));
-vi.mock('../../worker/episode-public', () => ({ resolveCategoryAlias: vi.fn() }));
 vi.mock('../../worker/feed', async (importOriginal) => {
   const actual = await importOriginal<typeof import('../../worker/feed')>();
   return { ...actual, enclosureForEpisode: vi.fn() };

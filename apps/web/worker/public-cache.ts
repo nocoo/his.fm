@@ -3,23 +3,48 @@ import { PUBLIC_HTML_CACHE_CONTROL } from '../src/shared/public-cache-policy';
 import { PUBLIC_CACHE_REVISION_PARAM, publicContentRequestUrl } from '../src/shared/public-cache-revision';
 import { episodeArtRoute } from './episode-art';
 import { routeEpisodeThumbnail } from './episode-thumbnails';
+import { resolveCategoryAlias } from './episodes';
 import { feedResponse, feedRoute } from './feed-response';
-import { HttpError, json } from './http';
+import { HttpError, json, redirect } from './http';
 import { maybeServePublicHtml } from './public-html';
 
 export const thumbnailRoute = /^\/media\/episode-thumbnails\/([^/]+)\/([^/]+)\/([^/]+)\/([^/]+)\.webp$/;
 const publicPage = /^\/(?:about|episodes(?:\/[^/]+){0,2})?$/;
 const legacyEpisodePath = /^\/episodes\/[^/]+$/;
 
+export async function maybeRedirectCatalogueCategoryRequest(
+  request: Request,
+  db: D1Database,
+): Promise<Response | null> {
+  const url = new URL(request.url);
+  if (url.pathname !== '/episodes' || !['GET', 'HEAD'].includes(request.method)) return null;
+  const raw = url.searchParams.get('category');
+  if (!raw || raw === 'all') return null;
+  const canonical = await resolveCategoryAlias(db, raw);
+  if (canonical === raw) return null;
+  const next = new URL(url);
+  next.searchParams.set('category', canonical);
+  return redirect(`${next.pathname}${next.search}`);
+}
+
+export async function maybeRedirectCategoryFeedRequest(
+  request: Request,
+  db: D1Database,
+): Promise<Response | null> {
+  const url = new URL(request.url);
+  if (!feedRoute.test(url.pathname) || !['GET', 'HEAD'].includes(request.method)) return null;
+  const categoryId = /^\/feeds\/([a-z0-9-]+)\.xml$/.exec(url.pathname)?.[1];
+  if (!categoryId) return null;
+  const canonical = await resolveCategoryAlias(db, categoryId);
+  return canonical === categoryId ? null : redirect(`/feeds/${canonical}.xml${url.search}`);
+}
+
 export function cacheablePublicRequest(request: Request): boolean {
   const url = new URL(request.url);
   if (!['GET', 'HEAD'].includes(request.method) || url.origin !== 'https://his.fm') return false;
   if (episodeArtRoute.test(url.pathname)) return false;
-  if (thumbnailRoute.test(url.pathname)) return !url.search;
-  if (feedRoute.test(url.pathname)) return !url.search;
-  if (!publicPage.test(url.pathname)) return false;
-  // Legacy slugs answer with a 301; caching that entry point served stale 200 pages.
-  if (legacyEpisodePath.test(url.pathname)) return false;
+  if (thumbnailRoute.test(url.pathname) || feedRoute.test(url.pathname)) return !url.search;
+  if (!publicPage.test(url.pathname) || legacyEpisodePath.test(url.pathname)) return false;
   const seen = new Set<string>();
   for (const [key, value] of url.searchParams) {
     if (seen.has(key)) return false;
@@ -71,11 +96,11 @@ export async function publicContentResponse(request: Request, env: Env): Promise
     return response;
   } catch (error) {
     if (error instanceof HttpError) {
-      const headers = new Headers({ 'Cache-Control': 'no-store' });
-      if (error.status >= 500) {
-        headers.set('Content-Type', 'text/plain; charset=utf-8');
-        return new Response(error.message, { status: error.status, headers });
-      }
+      if (error.status >= 500)
+        return new Response(error.message, {
+          status: error.status,
+          headers: { 'Content-Type': 'text/plain; charset=utf-8', 'Cache-Control': 'no-store' },
+        });
       return json({ error: error.message }, error.status);
     }
     throw error;
@@ -88,17 +113,16 @@ export async function freshPublicHtml(response: Response): Promise<Response> {
   const nonce = crypto.randomUUID();
   const headers = new Headers(response.headers);
   headers.set('Cache-Control', PUBLIC_HTML_CACHE_CONTROL);
-  headers.delete('Content-Length');
-  headers.delete('Content-Encoding');
-  headers.delete('ETag');
-  headers.delete('Age');
+  for (const name of ['Content-Length', 'Content-Encoding', 'ETag', 'Age']) headers.delete(name);
   const htmlBody = await response.text();
   const traks = htmlBody.includes('track-collect.nocoo.cloud');
-  const scriptSrc = `'self' 'nonce-${nonce}'${traks ? ' https://track-collect.nocoo.cloud' : ''}`;
   headers.set(
     'Content-Security-Policy',
-    `base-uri 'none'; object-src 'none'; frame-ancestors 'none'; script-src ${scriptSrc}`,
+    `base-uri 'none'; object-src 'none'; frame-ancestors 'none'; script-src 'self' 'nonce-${nonce}'${traks ? ' https://track-collect.nocoo.cloud' : ''}`,
   );
-  const html = htmlBody.replaceAll(`nonce="${CSP_NONCE_PLACEHOLDER}"`, `nonce="${nonce}"`);
-  return new Response(html, { status: response.status, statusText: response.statusText, headers });
+  return new Response(htmlBody.replaceAll(`nonce="${CSP_NONCE_PLACEHOLDER}"`, `nonce="${nonce}"`), {
+    status: response.status,
+    statusText: response.statusText,
+    headers,
+  });
 }

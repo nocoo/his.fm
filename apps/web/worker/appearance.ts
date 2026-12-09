@@ -1,8 +1,6 @@
 import { type Appearance, appearanceUpdateSchema } from '../src/shared/appearance';
 import type { Actor } from '../src/shared/production';
-import { requireScope } from './authorization';
-import { HttpError, json } from './http';
-import { readJson } from './production-body';
+import { HttpError, json, readJson, requireScope } from './http';
 
 export async function getAppearance(db: D1Database): Promise<Appearance> {
   const appearance = await db
