@@ -25,7 +25,6 @@ import { useDeferredValue, useMemo, useRef, useState, useSyncExternalStore } fro
 import { ReadingText } from '../../shared/ReadingText';
 import { CopyButton } from '../production/controls';
 import { prefixLines, wrapSelection } from './commands';
-import './markdown.css';
 
 const query = '(min-width: 1024px)';
 const subscribe = (change: () => void) => {

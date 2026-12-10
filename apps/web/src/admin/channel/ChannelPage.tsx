@@ -11,7 +11,6 @@ import { MarkdownEditor } from '../markdown/MarkdownEditor';
 import { moveSlot } from '../model';
 import { Choice, Confirm, CopyButton, Failure } from '../production/controls';
 import { usePromptSlots } from './usePromptSlots';
-import './channel.css';
 
 export default function ChannelPage() {
   const [params, setParams] = useSearchParams();

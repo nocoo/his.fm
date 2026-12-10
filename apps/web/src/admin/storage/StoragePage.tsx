@@ -22,7 +22,6 @@ import { dateLabel, filterStorage, storageStateLabels, storageSummary } from '..
 import { Choice, Confirm, CopyButton, Failure } from '../production/controls';
 import { storageMediaUrl } from '../service';
 import { useStorage } from './useStorage';
-import './storage.css';
 
 const icons = { image: ImageIcon, audio: AudioLines, video: Video, other: File };
 const stateColor = { unused: 'amber', referenced: 'success', protected: 'slate', recent: 'slate' } as const;

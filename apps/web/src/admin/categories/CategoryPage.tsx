@@ -14,7 +14,6 @@ import { SeoOverrideFields } from '../seo/SocialPreview';
 import { categoryService } from '../service';
 import { CategoryBadge } from './CategoryBadge';
 import { useCategory } from './useCategory';
-import './categories.css';
 
 const iconOptions = categoryIcons.map((value) => {
   const Icon = categoryIconComponents[value];

@@ -10,7 +10,6 @@ import { getEnvironment } from '../environment';
 import { useAppearancePreviews, useAppearanceSettings } from '../hooks';
 import { Failure } from '../production/controls';
 import { ThemeCoverPreview } from './ThemeCoverPreview';
-import './appearance.css';
 
 export default function AppearancePage() {
   const vm = useAppearanceSettings();

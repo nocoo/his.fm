@@ -49,14 +49,14 @@ function buildFontCss(groups: readonly (keyof typeof shardSpecs)[], includeStati
 
 function fontFacesPlugin(): Plugin {
   const publicCss = resolve(import.meta.dirname, 'src/public/public.css');
-  const productionCss = resolve(import.meta.dirname, 'src/admin/production/production.css');
+  const adminCss = resolve(import.meta.dirname, 'src/admin/admin.css');
   return {
     name: 'hisfm-font-faces',
     enforce: 'pre',
     transform(code, id) {
       const cleanId = id.split('?', 1)[0];
       if (cleanId === publicCss) return `${buildFontCss(['sans', 'serif'], true)}${code}`;
-      if (cleanId === productionCss) return `${buildFontCss(['jinkai'])}${code}`;
+      if (cleanId === adminCss) return `${buildFontCss(['jinkai'])}${code}`;
       return null;
     },
   };

@@ -1,5 +1,4 @@
 import { TagBadge } from '@nocoo/basalt/components/tag-badge';
-import './categories.css';
 import type { PublicCategory } from '../../shared/category';
 import { categoryIconComponents } from '../../shared/category-icons';
 export function CategoryBadge({ category }: { category: PublicCategory }) {

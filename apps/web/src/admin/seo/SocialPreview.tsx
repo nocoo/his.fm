@@ -8,7 +8,6 @@ import { useCategories } from '../hooks';
 import { episodeSocialPreview, errorMessage, type SocialPlatform, socialPlatforms } from '../model';
 import { Choice, Failure } from '../production/controls';
 import { siteSeoService } from '../service';
-import './social-preview.css';
 
 export function SeoOverrideFields({
   value,

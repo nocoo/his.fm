@@ -17,7 +17,6 @@ import { ProductionEditor } from './production/ProductionEditor';
 import { ProductionList } from './production/ProductionList';
 import { ApiError, adminService, type Session } from './service';
 import './admin.css';
-import './production/production.css';
 
 const CategoryPage = lazy(() => import('./categories/CategoryPage'));
 const ChannelPage = lazy(() => import('./channel/ChannelPage'));
