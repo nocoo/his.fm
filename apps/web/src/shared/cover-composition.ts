@@ -1,8 +1,11 @@
 import rawLayouts from '../brand/cover-frame-layouts.tsv?raw';
 import type { ThemeId } from './appearance';
+import { escapeXml } from './primitives';
 
 export const coverSize = 1600;
 export const coverDesignSize = 1024;
+export const shareArtworkFocusY = 0.4;
+export const escapeCoverXml = escapeXml;
 export const coverFontFamilies: Record<string, string> = {
   'noto-sans-sc': 'Noto Sans SC',
   'noto-serif-sc': 'Noto Serif SC',
@@ -20,7 +23,6 @@ type CoverTextSlot = {
   maxWidth: number;
   tracking: number;
 };
-
 type CoverLayout = {
   frameDigest: string;
   paper: string;
@@ -74,12 +76,7 @@ for (const [key, a, b, t] of [
 }
 
 export const coverLayouts: Record<ThemeId, CoverLayout> = parsedLayouts;
-
-export type CoverCopy = {
-  title: string;
-  episodeNumber?: number;
-  categoryName?: string;
-};
+export type CoverCopy = { title: string; episodeNumber?: number; categoryName?: string };
 
 export function coverArtwork(theme: ThemeId) {
   const art = coverLayouts[theme].artwork;
@@ -87,30 +84,30 @@ export function coverArtwork(theme: ThemeId) {
   return { x: art.x - bleed, y: art.y - bleed, width: art.width + bleed * 2, height: art.height + bleed * 2 };
 }
 
-function textWidth(value: string, font = 'noto-sans-sc:500'): number {
-  return Array.from(value).reduce((sum, ch) => sum + (fontWidths[font][ch.charCodeAt(0) - 32] ?? 1), 0);
-}
+const textWidth = (value: string, font = 'noto-sans-sc:500') =>
+  Array.from(value).reduce((sum, ch) => sum + (fontWidths[font][ch.charCodeAt(0) - 32] ?? 1), 0);
 
 export function splitCoverTitle(title: string): [string, string] {
   const value = title.replace(/\s+/gu, ' ').trim();
-  const characters = Array.from(value);
+  const chars = Array.from(value);
   const width = textWidth(value);
   if (width <= 8) return [value, ''];
   let split = 1;
   let best = Number.POSITIVE_INFINITY;
-  for (let index = 1; index < characters.length; index++) {
-    const left = characters.slice(0, index).join('');
-    const proportion = textWidth(left) / width;
-    if (proportion < 0.3 || proportion > 0.7) continue;
-    const boundary = /[，。？！；：、,!?;:\s—–-]$/u.test(left);
-    const wordBreak = /[a-z0-9]$/i.test(left) && /^[a-z0-9]/i.test(characters[index]);
-    const score = Math.abs(proportion - 0.5) + (boundary ? -0.14 : 0) + (wordBreak ? 0.5 : 0);
+  for (let i = 1; i < chars.length; i++) {
+    const left = chars.slice(0, i).join('');
+    const p = textWidth(left) / width;
+    if (p < 0.3 || p > 0.7) continue;
+    const score =
+      Math.abs(p - 0.5) +
+      (/[，。？！；：、,!?;:\s—–-]$/u.test(left) ? -0.14 : 0) +
+      (/[a-z0-9]$/i.test(left) && /^[a-z0-9]/i.test(chars[i]) ? 0.5 : 0);
     if (score < best) {
       best = score;
-      split = index;
+      split = i;
     }
   }
-  return [characters.slice(0, split).join('').trim(), characters.slice(split).join('').trim()];
+  return [chars.slice(0, split).join('').trim(), chars.slice(split).join('').trim()];
 }
 
 export function coverText(theme: ThemeId, copy: CoverCopy) {
@@ -120,7 +117,7 @@ export function coverText(theme: ThemeId, copy: CoverCopy) {
       ? String(copy.episodeNumber).padStart(3, '0')
       : '';
   const category = copy.categoryName?.trim() ?? '';
-  const titleSlots = coverLayouts[theme].text.filter((slot) => slot.template.startsWith('{title'));
+  const titleSlots = coverLayouts[theme].text.filter((s) => s.template.startsWith('{title'));
   return coverLayouts[theme].text.flatMap((slot) => {
     if (slot.template.includes('{number}') && !number && !slot.template.includes('{category}')) return [];
     let value = slot.template
@@ -134,27 +131,17 @@ export function coverText(theme: ThemeId, copy: CoverCopy) {
     }
     if (!value) return [];
     const font = `${slot.font}:${slot.weight}`;
-    const availableWidth = () => slot.maxWidth - Math.max(0, Array.from(value).length - 1) * slot.tracking;
-    const minimumSize = slot.size * 0.65;
-    while (value.length > 1 && textWidth(value, font) * minimumSize > availableWidth()) {
+    const avail = () => slot.maxWidth - Math.max(0, Array.from(value).length - 1) * slot.tracking;
+    while (value.length > 1 && textWidth(value, font) * slot.size * 0.65 > avail()) {
       value = `${Array.from(value.replace(/…$/u, '')).slice(0, -1).join('')}…`;
     }
-    const fontSize = Math.min(slot.size, availableWidth() / textWidth(value, font));
+    const fontSize = Math.min(slot.size, avail() / textWidth(value, font));
     const y = slot.template === '{title1}' && !title2 ? (titleSlots[0].y + titleSlots[1].y) / 2 : slot.y;
     return [{ ...slot, y, value, fontSize, fontFamily: coverFontFamilies[slot.font] }];
   });
 }
 
-export function escapeCoverXml(value: string): string {
-  const entities: Record<string, string> = {
-    '&': '&amp;',
-    '<': '&lt;',
-    '>': '&gt;',
-    '"': '&quot;',
-    "'": '&apos;',
-  };
-  return value.replace(/[&<>"']/g, (ch) => entities[ch]);
-}
+const unwrapSvg = (svg: string) => svg.replace(/<svg\b[^>]*>/, '').replace(/<\/svg>\s*$/, '');
 
 export function composeCoverSvg(
   theme: ThemeId,
@@ -167,10 +154,38 @@ export function composeCoverSvg(
   const art = coverArtwork(theme);
   const text = coverText(theme, copy)
     .map(
-      (slot) =>
-        `<text x="${slot.x}" y="${slot.y}" fill="${slot.fill}" font-family="${escapeCoverXml(fontFamilies[slot.font])}" font-size="${slot.fontSize}" font-weight="${slot.weight}" letter-spacing="${slot.tracking}">${escapeCoverXml(slot.value)}</text>`,
+      (s) =>
+        `<text x="${s.x}" y="${s.y}" fill="${s.fill}" font-family="${escapeXml(fontFamilies[s.font])}" font-size="${s.fontSize}" font-weight="${s.weight}" letter-spacing="${s.tracking}">${escapeXml(s.value)}</text>`,
     )
     .join('');
-  const frame = frameSvg.replace(/<svg\b[^>]*>/, '').replace(/<\/svg>\s*$/, '');
-  return `<svg xmlns="http://www.w3.org/2000/svg" width="${coverSize}" height="${coverSize}" viewBox="0 0 ${coverDesignSize} ${coverDesignSize}"><rect width="1024" height="1024" fill="${layout.paper}"/><svg x="${art.x}" y="${art.y}" width="${art.width}" height="${art.height}" overflow="hidden"><image width="${art.width}" height="${art.height}" preserveAspectRatio="xMidYMid slice" href="${escapeCoverXml(artworkDataUrl)}"/></svg>${frame}${text}</svg>`;
+  return `<svg xmlns="http://www.w3.org/2000/svg" width="${coverSize}" height="${coverSize}" viewBox="0 0 ${coverDesignSize} ${coverDesignSize}"><rect width="1024" height="1024" fill="${layout.paper}"/><svg x="${art.x}" y="${art.y}" width="${art.width}" height="${art.height}" overflow="hidden"><image width="${art.width}" height="${art.height}" preserveAspectRatio="xMidYMid slice" href="${escapeXml(artworkDataUrl)}"/></svg>${unwrapSvg(frameSvg)}${text}</svg>`;
+}
+
+export function composeShareSvg(
+  wordmarkSvg: string,
+  artwork?: { dataUrl: string; width: number; height: number },
+  width = 1200,
+  height = 630,
+): string {
+  const dims = [width, height, ...(artwork ? [artwork.width, artwork.height] : [])];
+  if (!dims.every((v) => Number.isSafeInteger(v) && v > 0)) {
+    throw new RangeError('Share artwork dimensions must be positive safe integers');
+  }
+  const shortSide = Math.min(width, height);
+  const inset = shortSide * 0.05;
+  const pos = shortSide * 0.1;
+  const wordmarkWidth = shortSide * 0.42;
+  const ink = artwork ? '#ECEBE1' : '#263C35';
+  const wordmark = unwrapSvg(wordmarkSvg).replace(/fill="#263C35"/gi, `fill="${ink}"`);
+  const scale = artwork ? Math.max(width / artwork.width, height / artwork.height) : 1;
+  const imgW = artwork ? artwork.width * scale : width;
+  const imgH = artwork ? artwork.height * scale : height;
+  const top = Math.max(0, Math.min(imgH - height, imgH * shareArtworkFocusY - height / 2));
+  const bg = artwork
+    ? `<image x="${(width - imgW) / 2}" y="${-top}" width="${imgW}" height="${imgH}" href="${escapeXml(artwork.dataUrl)}"/>`
+    : `<defs><filter id="flax-paper"><feTurbulence type="fractalNoise" baseFrequency=".7 .35" numOctaves="3" seed="5"/><feColorMatrix type="saturate" values="0"/><feComponentTransfer><feFuncA type="linear" slope=".07"/></feComponentTransfer><feBlend in="SourceGraphic" mode="multiply"/></filter></defs><rect width="${width}" height="${height}" fill="#ECEBE1" filter="url(#flax-paper)"/>`;
+  const outline = artwork
+    ? ' stroke="#263C35" stroke-width="6" stroke-linejoin="round" paint-order="stroke fill"'
+    : '';
+  return `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}" viewBox="0 0 ${width} ${height}">${bg}<rect x="${inset}" y="${inset}" width="${width - inset * 2}" height="${height - inset * 2}" fill="none" stroke="${ink}" stroke-opacity=".6" stroke-width="${shortSide * 0.0012}"/><svg x="${pos}" y="${pos}" width="${wordmarkWidth}" height="${(wordmarkWidth * 146) / 384}" viewBox="108 12 384 146"><g${outline}>${wordmark}</g></svg></svg>`;
 }

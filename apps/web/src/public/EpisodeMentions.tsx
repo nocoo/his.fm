@@ -1,4 +1,4 @@
-import type { Mention } from '../shared/mentions';
+import type { Mention } from '../shared/episode';
 
 export function EpisodeMentions({ mentions }: { mentions: Mention[] }) {
   if (!mentions.length) return null;

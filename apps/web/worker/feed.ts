@@ -1,11 +1,9 @@
 import { Buffer } from 'node:buffer';
 import { createHash } from 'node:crypto';
-import type { PublicEpisode } from '../src/shared/episode';
+import { categoryFeedPath, episodePublicPath, type Mention, type PublicEpisode } from '../src/shared/episode';
 import { artLocation } from '../src/shared/episode-art';
-import { categoryFeedPath, episodePublicPath } from '../src/shared/episode-url';
-import type { Mention } from '../src/shared/mentions';
-import { programmeColumnDescriptionForEpisodes } from '../src/shared/public-copy';
-import { isEpisodeSeoIndexable } from '../src/shared/public-index';
+import { escapeXml } from '../src/shared/primitives';
+import { isEpisodeSeoIndexable, programmeColumnDescriptionForEpisodes } from '../src/shared/public-runtime';
 import { parseSeoOverride } from '../src/shared/seo';
 import { getAppearance } from './appearance';
 import { listCategories } from './categories';
@@ -75,14 +73,6 @@ export function podcastGuid(path: string) {
   return `${h.slice(0, 8)}-${h.slice(8, 12)}-${h.slice(12, 16)}-${h.slice(16, 20)}-${h.slice(20)}`;
 }
 
-const xmlMap: Record<string, string> = {
-  '&': '&amp;',
-  '<': '&lt;',
-  '>': '&gt;',
-  '"': '&quot;',
-  "'": '&apos;',
-};
-const escapeXml = (value: string) => value.replace(/[&<>"']/g, (ch) => xmlMap[ch]);
 const absoluteUrl = (origin: string, path: string) => new URL(path, origin).href;
 
 export function absoluteMedia(origin: string, mediaBase: string, value: string) {

@@ -1,7 +1,6 @@
 import { version } from '../../../package.json';
 import { themeFaviconSrc } from '../src/brand/themes';
-import { PUBLIC_HTML_CACHE_CONTROL } from '../src/shared/public-cache-policy';
-import { withPublicCacheRevision } from '../src/shared/public-cache-revision';
+import { PUBLIC_HTML_CACHE_CONTROL, withPublicCacheRevision } from '../src/shared/public-runtime';
 import { discoveryLinks, routeAgent, routeDiscovery } from './agent-api';
 import { getAppearance } from './appearance';
 import { accessLogin, authenticate, enrichSession, isLocal, localLogin, logout } from './auth';

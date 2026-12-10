@@ -1,8 +1,12 @@
 import { publicAppearanceSchema, type ThemeId } from '../shared/appearance';
 import type { PublicCategory } from '../shared/category';
-import { compareColumnEpisodes, type PublicEpisode, type PublicEpisodeSummary } from '../shared/episode';
-import { formatEpisodeLabel } from '../shared/episode-display';
-import { categoriesWithIndexableEpisodes } from '../shared/public-index';
+import {
+  compareColumnEpisodes,
+  formatEpisodeLabel,
+  type PublicEpisode,
+  type PublicEpisodeSummary,
+} from '../shared/episode';
+import { categoriesWithIndexableEpisodes } from '../shared/public-runtime';
 
 export function relatedEpisodes(episodes: PublicEpisodeSummary[], current: PublicEpisodeSummary, limit = 3) {
   const others = episodes.filter((e) => e.id !== current.id);

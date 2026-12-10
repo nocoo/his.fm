@@ -1,21 +1,20 @@
 import { AUDIO_SAMPLE_RATE, type Principal, type Scope } from '@his-fm/contracts';
 import { z } from 'zod';
 import { categoryIdSchema } from './category';
-import { type EpisodeTopic, episodeTopicsSchema } from './episode';
-import { mentionsSchema } from './mentions';
-import { seoOverrideSchema } from './seo';
+import { type EpisodeTopic, episodeTopicsSchema, mentionsSchema } from './episode';
+import { httpsUrlSchema, seoOverrideSchema, stripDefaults } from './primitives';
 
 export const editorialPriority = ['channel', 'category', 'intent', 'sources'] as const;
 
-const productionAudioHeaderScanBytes = 64 * 1024;
+const audioHeaderScanBytes = 64 * 1024;
 export const productionAudioMaxDurationSeconds = 7200;
 /** Small slack so frame-scanned MP3 duration near the cap is not rejected vs ffprobe/Xing rounding. */
 export const productionAudioDurationCapSlackSeconds = 0.25;
 export const productionAudioMaxBytes =
-  productionAudioMaxDurationSeconds * AUDIO_SAMPLE_RATE * 2 + productionAudioHeaderScanBytes;
+  productionAudioMaxDurationSeconds * AUDIO_SAMPLE_RATE * 2 + audioHeaderScanBytes;
 /** Allows up to 320 kbps mono for the full duration cap; avoids rejecting valid 128 kbps hour-long files. */
 export const productionAudioMp3MaxBytes =
-  Math.ceil((productionAudioMaxDurationSeconds * 320_000) / 8) + productionAudioHeaderScanBytes;
+  Math.ceil((productionAudioMaxDurationSeconds * 320_000) / 8) + audioHeaderScanBytes;
 const productionAudioBindKey =
   /^(?:uploads\/[0-9a-f-]{36}\.(?:wav|mp3)|productions\/[^/]+\/audio-\d+-[0-9a-f-]{36}\.(?:wav|mp3))$/;
 
@@ -38,6 +37,7 @@ export const stageLabels: Record<ProductionStage, string> = {
   final_review: '最终检查',
   ready: '可以发布',
 };
+
 export const sourceSchema = z
   .strictObject({
     id: z.string().min(1).max(160),
@@ -49,6 +49,7 @@ export const sourceSchema = z
     (source) => source.type === 'text' || /^https:\/\/[^\s]+$/.test(source.content),
     '素材链接需要使用 HTTPS',
   );
+
 export const briefSchema = z.strictObject({
   title: z.string().trim().min(1).max(160),
   slug: z
@@ -66,19 +67,16 @@ export const briefSchema = z.strictObject({
   seo: seoOverrideSchema.optional(),
 });
 export type ProductionBrief = z.infer<typeof briefSchema>;
-export const briefCreateSchema = briefSchema
-  .omit({ episodeNumber: true })
-  .extend({ episodeNumber: briefSchema.shape.episodeNumber.optional() });
+
+export const briefCreateSchema = briefSchema.extend({
+  episodeNumber: briefSchema.shape.episodeNumber.optional(),
+});
 export type ProductionBriefCreate = z.infer<typeof briefCreateSchema>;
-export const productionPatchSchema = briefSchema
+
+export const productionPatchSchema = z
+  .strictObject(stripDefaults(briefSchema.shape))
   .partial()
   .extend({
-    category: briefSchema.shape.category.optional(),
-    tags: briefSchema.shape.tags.removeDefault().optional(),
-    targetDurationSeconds: briefSchema.shape.targetDurationSeconds.removeDefault().optional(),
-    sources: briefSchema.shape.sources.removeDefault().optional(),
-    intent: briefSchema.shape.intent.removeDefault().optional(),
-    mentions: briefSchema.shape.mentions.removeDefault().optional(),
     version: z.number().int().min(1),
     transcript: z.string().max(50000).optional(),
     summary: z.string().trim().max(2000).optional(),
@@ -89,6 +87,7 @@ export const productionPatchSchema = briefSchema
     topics: episodeTopicsSchema.optional(),
   })
   .strict();
+
 export const actionNames = [
   'submit_brief',
   'approve_brief',
@@ -110,6 +109,7 @@ export const productionActionSchema = z.strictObject({
   changes: productionPatchSchema.omit({ version: true }).optional(),
 });
 export type ProductionAction = z.infer<typeof productionActionSchema>;
+
 export type Actor = Principal;
 export type Approval = { at: string; by: string };
 export type ProductionAsset = {
@@ -139,14 +139,16 @@ export function resolveEpisodePublishedAt(
   publications: ReadonlyArray<Pick<Publication, 'platform' | 'publishedAt'>>,
 ): string | null {
   if (!publications.length) return null;
-  const site = publications.find((record) => record.platform === 'site');
-  if (site) return site.publishedAt;
-  return publications.reduce<string>(
-    (earliest, record) =>
-      Date.parse(record.publishedAt) < Date.parse(earliest) ? record.publishedAt : earliest,
-    publications[0].publishedAt,
+  const site = publications.find((r) => r.platform === 'site');
+  return (
+    site?.publishedAt ??
+    publications.reduce(
+      (min, r) => (Date.parse(r.publishedAt) < Date.parse(min) ? r.publishedAt : min),
+      publications[0].publishedAt,
+    )
   );
 }
+
 export type ProductionEvent = {
   id: string;
   at: string;
@@ -173,6 +175,7 @@ export type Production = ProductionBrief & {
   createdAt: string;
   updatedAt: string;
 };
+
 const publicationPublishedAt = z.iso
   .datetime({ offset: true })
   .transform((value) => new Date(value).toISOString());
@@ -185,14 +188,7 @@ export const publicationSchema = z.union([
   z.strictObject({
     version: z.number().int().min(1),
     platform: z.enum(['wechat', 'xiaoyuzhou']),
-    url: z
-      .string()
-      .url()
-      .max(2048)
-      .refine((value) => {
-        const url = new URL(value);
-        return url.protocol === 'https:' && !url.username && !url.password;
-      }),
+    url: httpsUrlSchema('请使用 HTTPS 链接'),
     publishedAt: publicationPublishedAt,
   }),
 ]);

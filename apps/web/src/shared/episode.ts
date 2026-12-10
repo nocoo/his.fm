@@ -1,43 +1,28 @@
 import { z } from 'zod';
 import { categoryIdSchema } from './category';
-import { episodeCanonicalUrl } from './episode-url';
-import { mentionsSchema } from './mentions';
-import { type SeoOverride, type SiteSeo, seoOverrideSchema, siteSeoSchema } from './seo';
-import type { ResolvedPageSeo } from './seo-resolve';
-import { resolveEpisodePageSeo, resolveSiteDefaults } from './seo-resolve';
+import { httpsUrlSchema, mediaUrlSchema, type SeoOverride, seoOverrideSchema } from './primitives';
+import {
+  type ResolvedPageSeo,
+  resolveEpisodePageSeo,
+  resolveSiteDefaults,
+  type SiteSeo,
+  siteSeoSchema,
+} from './seo';
 
-const mediaUrl = z
-  .string()
-  .max(2048)
-  .refine((value) => {
-    if (/^\/(?:images|media)\/[a-zA-Z0-9/_.-]+$/.test(value) && !value.includes('..')) {
-      return true;
-    }
-    try {
-      const url = new URL(value);
-      return url.protocol === 'https:' && !url.username && !url.password;
-    } catch {
-      return false;
-    }
-  }, '请使用 HTTPS 地址或站内图片、媒体路径');
+const mediaUrl = mediaUrlSchema(false);
 
-const episodeSourceUrl = z
-  .string()
-  .trim()
-  .max(2048)
-  .refine((value) => {
-    try {
-      const url = new URL(value);
-      return url.protocol === 'https:' && !url.username && !url.password;
-    } catch {
-      return false;
-    }
-  }, '来源链接需使用 HTTPS 地址');
+export const mentionSchema = z.strictObject({
+  name: z.string().trim().min(1).max(200),
+  description: z.string().trim().min(1).max(500),
+  url: httpsUrlSchema('链接需使用 http 或 https', true).optional(),
+});
+export const mentionsSchema = z.array(mentionSchema).max(50);
+export type Mention = z.infer<typeof mentionSchema>;
 
 export const episodeTopicSchema = z.strictObject({
   title: z.string().trim().min(1).max(120),
   detail: z.string().trim().max(2000).default(''),
-  sourceUrls: z.array(episodeSourceUrl).max(8).default([]),
+  sourceUrls: z.array(httpsUrlSchema('来源链接需使用 HTTPS 地址')).max(8).default([]),
 });
 export const episodeTopicsSchema = z.array(episodeTopicSchema).max(30);
 export type EpisodeTopic = z.infer<typeof episodeTopicSchema>;
@@ -73,37 +58,28 @@ const episodeBodySchema = z.strictObject({
     .nullable(),
 });
 
-function requirePublishedAt(episode: {
-  status: z.infer<typeof episodeBodySchema.shape.status>;
-  publishedAt: string | null;
-}) {
-  return episode.status !== 'published' || episode.publishedAt !== null;
-}
+const publishedAtRule: [
+  (ep: { status: 'draft' | 'published'; publishedAt: string | null }) => boolean,
+  { message: string; path: string[] },
+] = [
+  (ep) => ep.status !== 'published' || ep.publishedAt !== null,
+  { message: '发布前请填写发布时间', path: ['publishedAt'] },
+];
 
-export const episodeInputSchema = episodeBodySchema.refine(requirePublishedAt, {
-  message: '发布前请填写发布时间',
-  path: ['publishedAt'],
-});
-
+export const episodeInputSchema = episodeBodySchema.refine(...publishedAtRule);
 export type EpisodeInput = z.infer<typeof episodeInputSchema>;
 export const episodeCreateSchema = episodeBodySchema
   .extend({ episodeNumber: episodeBodySchema.shape.episodeNumber.optional() })
-  .refine(requirePublishedAt, {
-    message: '发布前请填写发布时间',
-    path: ['publishedAt'],
-  });
+  .refine(...publishedAtRule);
 export type EpisodeCreateInput = z.infer<typeof episodeCreateSchema>;
-/**
- * Updates keep the mention and topic lists when the caller omits them, so a client that only
- * edits the prose cannot erase the collections it does not know about.
- */
+/** Updates keep omitted mention/topic lists so prose-only clients cannot erase them. */
 export const episodeUpdateSchema = episodeBodySchema
   .extend({
     version: z.number().int().positive(),
     mentions: episodeBodySchema.shape.mentions.removeDefault().optional(),
     topics: episodeBodySchema.shape.topics.removeDefault().optional(),
   })
-  .refine(requirePublishedAt, { message: '发布前请填写发布时间', path: ['publishedAt'] });
+  .refine(...publishedAtRule);
 export const episodeDisplaySchema = z.strictObject({
   version: z.number().int().positive(),
   featured: z.boolean(),
@@ -124,10 +100,6 @@ export type PublicEpisode = Omit<Episode, 'transcript' | 'seo'> & {
   pageSeo: ResolvedPageSeo;
 };
 
-/**
- * Catalogue payloads stay small: the long-form body, source list and resolved SEO belong to the
- * single-episode endpoints and the server-rendered detail page.
- */
 export type PublicEpisodeSummary = Pick<
   PublicEpisode,
   | 'id'
@@ -145,21 +117,47 @@ export type PublicEpisodeSummary = Pick<
   | 'publishedAt'
 >;
 
-export function projectPublicEpisodeSummary(episode: Episode): PublicEpisodeSummary {
+export const formatEpisodeNumber = (episodeNumber: number): string =>
+  `EP.${String(episodeNumber).padStart(2, '0')}`;
+export const formatEpisodeLabel = (categoryName: string, episodeNumber: number): string =>
+  `${categoryName} ${formatEpisodeNumber(episodeNumber)}`;
+export const episodePublicPath = (categoryId: string, slug: string) => `/episodes/${categoryId}/${slug}`;
+export const episodeCanonicalUrl = (origin: string, episode: Pick<PublicEpisode, 'category' | 'slug'>) =>
+  `${origin}${episodePublicPath(episode.category, episode.slug)}`;
+export const categoryPublicPath = (categoryId: string) =>
+  `/episodes?category=${encodeURIComponent(categoryId)}`;
+export const categoryFeedPath = (categoryId: string) => `/feeds/${categoryId}.xml`;
+
+export function projectPublicEpisodeSummary(ep: Episode): PublicEpisodeSummary {
+  const {
+    id,
+    version,
+    slug,
+    episodeNumber,
+    title,
+    summary,
+    coverUrl,
+    category,
+    tags,
+    durationSeconds,
+    audioUrl,
+    featured,
+    publishedAt,
+  } = ep;
   return {
-    id: episode.id,
-    version: episode.version,
-    slug: episode.slug,
-    episodeNumber: episode.episodeNumber,
-    title: episode.title,
-    summary: episode.summary,
-    coverUrl: episode.coverUrl,
-    category: episode.category,
-    tags: episode.tags,
-    durationSeconds: episode.durationSeconds,
-    audioUrl: episode.audioUrl,
-    featured: episode.featured,
-    publishedAt: episode.publishedAt,
+    id,
+    version,
+    slug,
+    episodeNumber,
+    title,
+    summary,
+    coverUrl,
+    category,
+    tags,
+    durationSeconds,
+    audioUrl,
+    featured,
+    publishedAt,
   };
 }
 
@@ -168,42 +166,37 @@ export function projectPublicEpisode(
   origin: string,
   context?: { site?: SiteSeo; categoryName?: string },
 ): PublicEpisode {
-  const { transcript: _transcript, seo, ...publicEpisode } = episode;
-  const canonical = episodeCanonicalUrl(origin, episode);
-  const base = { ...publicEpisode, canonical };
+  const { transcript: _transcript, seo, ...pub } = episode;
+  const base = { ...pub, canonical: episodeCanonicalUrl(origin, episode) };
   const site = context?.site ?? siteSeoSchema.parse({});
   const shell = { ...base, pageSeo: resolveSiteDefaults(site, origin) } as PublicEpisode;
-  return {
-    ...base,
-    pageSeo: resolveEpisodePageSeo(site, origin, shell, seo),
-  };
+  return { ...base, pageSeo: resolveEpisodePageSeo(site, origin, shell, seo) };
 }
 
 export function compareTimestampDesc(
   left: string | null | undefined,
   right: string | null | undefined,
 ): number {
-  const leftTime = left ? Date.parse(left) : Number.NaN;
-  const rightTime = right ? Date.parse(right) : Number.NaN;
-  const leftValid = Number.isFinite(leftTime);
-  const rightValid = Number.isFinite(rightTime);
-  if (leftValid && rightValid) return rightTime - leftTime;
-  if (leftValid !== rightValid) return leftValid ? -1 : 1;
-  return 0;
+  const l = left ? Date.parse(left) : Number.NaN;
+  const r = right ? Date.parse(right) : Number.NaN;
+  if (Number.isFinite(l) && Number.isFinite(r)) return r - l;
+  return Number.isFinite(l) === Number.isFinite(r) ? 0 : Number.isFinite(l) ? -1 : 1;
 }
 
 export function compareEpisodesByPublished<T extends { publishedAt: string | null; episodeNumber: number }>(
   left: T,
   right: T,
 ): number {
-  const published = compareTimestampDesc(left.publishedAt, right.publishedAt);
-  return published !== 0 ? published : right.episodeNumber - left.episodeNumber;
+  return (
+    compareTimestampDesc(left.publishedAt, right.publishedAt) || right.episodeNumber - left.episodeNumber
+  );
 }
 
 export function compareColumnEpisodes<T extends { publishedAt: string | null; episodeNumber: number }>(
   left: T,
   right: T,
 ): number {
-  const numberDiff = right.episodeNumber - left.episodeNumber;
-  return numberDiff !== 0 ? numberDiff : compareTimestampDesc(left.publishedAt, right.publishedAt);
+  return (
+    right.episodeNumber - left.episodeNumber || compareTimestampDesc(left.publishedAt, right.publishedAt)
+  );
 }

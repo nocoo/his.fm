@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import { PUBLIC_FEED_CACHE_CONTROL, PUBLIC_RSS_ROBOTS } from '../src/shared/public-cache-policy';
+import { PUBLIC_FEED_CACHE_CONTROL, PUBLIC_RSS_ROBOTS } from '../src/shared/public-runtime';
 import { getCategory } from './categories';
 import { resolveCategoryAlias } from './episodes';
 import { buildCategoryRssFeed, buildRssFeed } from './feed';

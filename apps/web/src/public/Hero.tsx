@@ -2,8 +2,7 @@ import { ArrowDown, ArrowUpRight, Headphones } from '@nocoo/basalt/icons';
 import { BrandSymbol, Wordmark } from '../brand/Brand';
 import { themeMedia, themes } from '../brand/themes';
 import type { ThemeId } from '../shared/appearance';
-import type { PublicEpisodeSummary } from '../shared/episode';
-import { episodePublicPath } from '../shared/episode-url';
+import { episodePublicPath, type PublicEpisodeSummary } from '../shared/episode';
 import { PublicLink, useAppearance } from './Appearance';
 import { durationLabel } from './model';
 

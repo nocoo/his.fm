@@ -14,7 +14,7 @@ import {
   productionAudioMp3MaxBytes,
   productionPatchSchema,
 } from '../src/shared/production';
-import { PUBLIC_FEED_CACHE_CONTROL } from '../src/shared/public-cache-policy';
+import { PUBLIC_FEED_CACHE_CONTROL } from '../src/shared/public-runtime';
 import { agentOpenApi } from './agent-contract';
 import { authenticateAgent } from './agent-tokens';
 import { buildLlmsTxt } from './discovery';

@@ -2,7 +2,7 @@ import { readFileSync } from 'node:fs';
 import { Renderer } from '@takumi-rs/wasm/node';
 import sharp from 'sharp';
 import { describe, expect, it } from 'vitest';
-import { composeShareSvg, shareArtworkFocusY } from '../../src/shared/share-composition';
+import { composeShareSvg, shareArtworkFocusY } from '../../src/shared/cover-composition';
 
 const wordmark = readFileSync(new URL('../../../../docs/design/assets/05/logo.svg', import.meta.url), 'utf8');
 

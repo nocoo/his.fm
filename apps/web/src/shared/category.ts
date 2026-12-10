@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { seoOverrideSchema } from './seo';
+import { seoOverrideSchema } from './primitives';
 
 export const categoryIcons = [
   'briefcase-business',

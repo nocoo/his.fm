@@ -2,7 +2,7 @@ import { Button, Field, Input, LayerCard } from '@nocoo/basalt';
 import { Plus } from '@nocoo/basalt/icons';
 import { useEffect, useRef, useState } from 'react';
 import { Link, useSearchParams } from 'react-router';
-import { mentionsSchema } from '../../shared/mentions';
+import { mentionsSchema } from '../../shared/episode';
 import type { ProductionBrief } from '../../shared/production';
 import { CategorySelect } from '../categories/CategorySelect';
 import { DraftConflicts } from '../draft/DraftConflicts';

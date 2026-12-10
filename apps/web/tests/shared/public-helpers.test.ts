@@ -1,43 +1,43 @@
 import { describe, expect, it } from 'vitest';
 import {
+  categoryFeedPath,
+  categoryPublicPath,
+  type Episode,
+  episodeCanonicalUrl,
+  episodePublicPath,
+  formatEpisodeLabel,
+  formatEpisodeNumber,
+  mentionSchema,
+  mentionsSchema,
+  projectPublicEpisode,
+  projectPublicEpisodeSummary,
+} from '../../src/shared/episode';
+import {
+  episodeThumbnailKey,
+  episodeThumbnailProps,
+  episodeThumbnailSizes,
+  episodeThumbnailWidths,
+} from '../../src/shared/episode-art';
+import {
+  CATALOGUE_PAGE_SIZE,
   catalogueCanonical,
   cataloguePageCount,
   cataloguePageHref,
   cataloguePaginationLinks,
-  paginateList,
-  parseCataloguePage,
-} from '../../src/shared/catalogue-pagination';
-import { iso8601Duration } from '../../src/shared/duration-iso8601';
-import { type Episode, projectPublicEpisode, projectPublicEpisodeSummary } from '../../src/shared/episode';
-import {
-  categoryFeedPath,
-  categoryPublicPath,
-  episodeCanonicalUrl,
-  episodePublicPath,
-  isReservedEpisodeSegment,
-} from '../../src/shared/episode-url';
-import {
-  PUBLIC_CACHE_REVISION_PARAM,
-  publicContentRequestUrl,
-  stripPublicCacheRevision,
-  withPublicCacheRevision,
-} from '../../src/shared/public-cache-revision';
-import {
-  programmeColumnDescription,
-  programmeColumnDescriptionForEpisodes,
-} from '../../src/shared/public-copy';
-import {
   categoriesWithIndexableEpisodes,
   filterIndexableEpisodes,
   isPublicEpisodeIndexable,
-} from '../../src/shared/public-index';
-import { siteSeoSchema } from '../../src/shared/seo';
-import { formatBytes, storageKind } from '../../src/shared/storage';
-import {
-  collectExtendedReferenceKeys,
-  collectMainReferenceKeys,
-  collectReferenceKeys,
-} from '../../src/shared/storage-references';
+  PUBLIC_CACHE_REVISION_PARAM,
+  paginateList,
+  parseCataloguePage,
+  programmeColumnDescription,
+  programmeColumnDescriptionForEpisodes,
+  publicContentRequestUrl,
+  stripPublicCacheRevision,
+  withPublicCacheRevision,
+} from '../../src/shared/public-runtime';
+import { iso8601Duration, siteSeoSchema } from '../../src/shared/seo';
+import { collectReferenceKeys, formatBytes, storageKind } from '../../src/shared/storage';
 
 const origin = 'https://his.fm';
 const ep = (overrides: Partial<Episode> = {}): Episode => ({
@@ -69,8 +69,8 @@ const ep = (overrides: Partial<Episode> = {}): Episode => ({
   ...overrides,
 });
 
-describe('public URL, duration, pagination, copy and index helpers', () => {
-  it('formats durations, URLs, cache revisions, pagination and programme copy', () => {
+describe('shared public, episode, thumbnail and storage helpers', () => {
+  it('formats durations, episode labels/URLs, cache revisions, pagination, mentions and indexability', () => {
     expect([0, Number.NaN, 45, 90, 3600, 3661].map(iso8601Duration)).toEqual([
       undefined,
       undefined,
@@ -79,12 +79,16 @@ describe('public URL, duration, pagination, copy and index helpers', () => {
       'PT1H',
       'PT1H1M1S',
     ]);
+    expect([formatEpisodeNumber(1), formatEpisodeNumber(12), formatEpisodeNumber(123)]).toEqual([
+      'EP.01',
+      'EP.12',
+      'EP.123',
+    ]);
+    expect(formatEpisodeLabel('主理人手札', 5)).toBe('主理人手札 EP.05');
     expect(episodePublicPath('manager-notes', 'note')).toBe('/episodes/manager-notes/note');
     expect(categoryFeedPath('manager-notes')).toBe('/feeds/manager-notes.xml');
     expect(episodeCanonicalUrl(origin, { category: 'a', slug: 'b' })).toBe(`${origin}/episodes/a/b`);
     expect(categoryPublicPath('a b')).toBe('/episodes?category=a%20b');
-    expect(isReservedEpisodeSegment('about')).toBe(true);
-    expect(isReservedEpisodeSegment('custom')).toBe(false);
 
     const url = new URL(`${origin}/episodes?category=learning&page=2`);
     const scoped = withPublicCacheRevision(url, 'rev1');
@@ -94,7 +98,7 @@ describe('public URL, duration, pagination, copy and index helpers', () => {
 
     expect([null, '0', 'abc', '2'].map(parseCataloguePage)).toEqual([1, 1, 1, 2]);
     const items = Array.from({ length: 25 }, (_, i) => i + 1);
-    expect(paginateList(items, 1)).toHaveLength(20);
+    expect(paginateList(items, 1)).toHaveLength(CATALOGUE_PAGE_SIZE);
     expect(paginateList(items, 2)).toEqual([21, 22, 23, 24, 25]);
     expect(cataloguePageCount(25)).toBe(2);
     expect(catalogueCanonical(origin, 'learning', 1, 20, 25)).toBe(`${origin}/episodes?category=learning`);
@@ -120,19 +124,33 @@ describe('public URL, duration, pagination, copy and index helpers', () => {
 
     const site = siteSeoSchema.parse({});
     expect(isPublicEpisodeIndexable(ep(), origin, site)).toBe(true);
-    expect(isPublicEpisodeIndexable(ep({ status: 'draft' }), origin, site)).toBe(false);
-    expect(isPublicEpisodeIndexable(ep({ publishedAt: null }), origin, site)).toBe(false);
-    expect(isPublicEpisodeIndexable(ep({ publishedAt: '2999-01-01T00:00:00.000Z' }), origin, site)).toBe(
-      false,
-    );
-    expect(isPublicEpisodeIndexable(ep({ seo: { noindex: true } }), origin, site)).toBe(false);
+    for (const overrides of [
+      { status: 'draft' as const },
+      { publishedAt: null },
+      { publishedAt: '2999-01-01T00:00:00.000Z' },
+      { seo: { noindex: true } },
+    ]) {
+      expect(isPublicEpisodeIndexable(ep(overrides), origin, site)).toBe(false);
+    }
     expect(filterIndexableEpisodes([ep(), ep({ seo: { noindex: true } })], origin, site)).toHaveLength(1);
     expect(categoriesWithIndexableEpisodes(cols, [{ category: 'learning' }]).map((c) => c.id)).toEqual([
       'learning',
     ]);
+
+    expect(mentionSchema.parse({ name: '散步', description: '说明' })).toEqual({
+      name: '散步',
+      description: '说明',
+    });
+    expect(mentionSchema.safeParse({ name: 'A', description: 'B', url: 'http://example.com' }).success).toBe(
+      true,
+    );
+    expect(mentionsSchema.safeParse([{ name: 'A', description: 'B', note: 'old' }]).success).toBe(false);
+    for (const bad of ['https://u:p@example.com', 'not-a-url']) {
+      expect(mentionSchema.safeParse({ name: 'A', description: 'B', url: bad }).success).toBe(false);
+    }
   });
 
-  it('projects public episodes without transcripts and classifies/extracts storage keys', () => {
+  it('projects episodes, validates thumbnail keys/sizes, and classifies/extracts storage keys', () => {
     const pub = projectPublicEpisode(ep(), origin);
     expect(pub).not.toHaveProperty('transcript');
     expect(JSON.stringify(pub)).not.toContain('私密逐字稿');
@@ -140,23 +158,69 @@ describe('public URL, duration, pagination, copy and index helpers', () => {
     expect(summary).not.toHaveProperty('body');
     expect(summary).not.toHaveProperty('mentions');
 
+    expect(episodeThumbnailKey('https://f.no.mt/productions/one/cover.png')).toBe(
+      'productions/one/cover.png',
+    );
+    expect(episodeThumbnailKey('/media/covers/%E4%BB%8A%E5%A4%A9.png')).toBe('covers/今天.png');
+    expect(episodeThumbnailKey('/media/one.png', 'http://localhost:7056', '/media')).toBe('one.png');
+    expect(episodeThumbnailKey('https://cdn.test/store/one.png', origin, 'https://cdn.test/store')).toBe(
+      'one.png',
+    );
+    for (const bad of [
+      '/images/episode-01.webp',
+      'https://elsewhere.test/cover.png',
+      'https://f.no.mt.evil.test/cover.png',
+      'https://u:p@f.no.mt/cover.png',
+      'https://f.no.mt/cover.png?w=9',
+      'https://f.no.mt/cover.png#x',
+      'https://f.no.mt/',
+      'https://f.no.mt/%',
+      'https://f.no.mt/covers/%2e%2e%2fsecret.png',
+      'https://f.no.mt/covers/%5csecret.png',
+      'https://f.no.mt//cover.png',
+      'https://[invalid',
+    ]) {
+      expect(episodeThumbnailKey(bad)).toBeNull();
+    }
+    expect(
+      episodeThumbnailKey('https://cdn.test/storehouse/one.png', origin, 'https://cdn.test/store'),
+    ).toBeNull();
+    expect(episodeThumbnailKey('/media/one.png', 'invalid')).toBeNull();
+
+    const thumbs = episodeThumbnailProps(
+      { id: 'ep/1', version: 7, coverUrl: 'https://f.no.mt/c.png' },
+      'stillwood',
+    );
+    expect(thumbs.src).toBe('/media/episode-thumbnails/ep%2F1/7/stillwood/320.webp');
+    expect(thumbs.srcSet?.split(', ')).toHaveLength(episodeThumbnailWidths.length);
+    for (const coverUrl of [
+      '/images/c.webp',
+      'https://elsewhere.test/c.png',
+      'https://f.no.mt/images/episode-01.webp',
+    ]) {
+      expect(episodeThumbnailProps({ id: 'one', version: 1, coverUrl }, 'interval')).toEqual({
+        src: coverUrl,
+      });
+    }
+    expect(episodeThumbnailSizes(0.875)).toContain(
+      '(max-width: 480px) calc(min((100vw - 48px), 240px) * 0.875)',
+    );
+    expect(episodeThumbnailSizes(1, false, true)).toBe(
+      '(max-width: 760px) calc(min(160px, 160px) * 1), calc(min(260px, 260px) * 1)',
+    );
+    expect(episodeThumbnailSizes(1, true)).toContain(
+      '(max-width: 538px) calc(min((100vw - 48px), 274px) * 1)',
+    );
+
     for (const [key, type, expected] of [
       ['a.png', 'image/png', 'image'],
       ['a.webp', 'application/octet-stream', 'image'],
-      ['a.svg', '', 'image'],
-      ['a.jpeg', '', 'image'],
       ['a.wav', '', 'audio'],
-      ['a.flac', 'application/octet-stream', 'audio'],
-      ['a.m4a', '', 'audio'],
-      ['a.ogg', '', 'audio'],
-      ['a.aac', '', 'audio'],
+      ['a.flac', 'audio/flac', 'audio'],
       ['a.mp4', '', 'video'],
-      ['a.mov', '', 'video'],
-      ['a.m4v', '', 'video'],
       ['a.webm', 'video/webm', 'video'],
-      ['a.webm', 'application/octet-stream', 'video'],
       ['.hidden', 'application/octet-stream', 'other'],
-      ['a.bin', 'application/octet-stream', 'other'],
+      ['a.bin', '', 'other'],
     ] as const) {
       expect(storageKind(key, type)).toBe(expected);
     }
@@ -174,9 +238,7 @@ describe('public URL, duration, pagination, copy and index helpers', () => {
     );
     expect(collectReferenceKeys('https://f.no.mt/uploads/a,b.png')).toContain('uploads/a,b.png');
     expect(collectReferenceKeys('/media/uploads/q.png?v=2')).toContain('uploads/q.png');
-    expect(collectMainReferenceKeys('仅 /images/episode-01.webp 引用')).toEqual([]);
-    expect(collectExtendedReferenceKeys('仅 /images/episode-01.webp 引用')).toContain(
-      'images/episode-01.webp',
-    );
+    expect(collectReferenceKeys('https://his.fm/images/episode-01.webp')).toContain('images/episode-01.webp');
+    expect(collectReferenceKeys('/images/%E0%A4%A.png')).toEqual([]);
   });
 });

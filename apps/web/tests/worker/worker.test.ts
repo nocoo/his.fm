@@ -2,7 +2,7 @@ import type { Miniflare } from 'miniflare';
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { version } from '../../../../package.json';
 import type { Episode, EpisodeInput, PublicEpisode, PublicEpisodeSummary } from '../../src/shared/episode';
-import { PUBLIC_HTML_CACHE_CONTROL } from '../../src/shared/public-cache-policy';
+import { PUBLIC_HTML_CACHE_CONTROL } from '../../src/shared/public-runtime';
 import worker from '../../worker';
 import { brief } from './production-fixture';
 import {

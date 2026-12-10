@@ -5,7 +5,7 @@ import type { AnchorHTMLAttributes, ReactNode } from 'react';
 import { lazy, Suspense, useEffect, useLayoutEffect, useState } from 'react';
 import { Link, Navigate, Route, Routes } from 'react-router';
 import { BrandSymbol } from '../brand/Brand';
-import { clearClientJsonLd } from '../shared/seo-client';
+import { clearClientJsonLd } from '../shared/seo';
 import { AdminShell } from './AdminShell';
 import { EpisodeEditor } from './EpisodeEditor';
 import { LoginBadge } from './LoginBadge';

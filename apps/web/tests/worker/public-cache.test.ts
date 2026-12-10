@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { PUBLIC_HTML_CACHE_CONTROL } from '../../src/shared/public-cache-policy';
+import { PUBLIC_HTML_CACHE_CONTROL } from '../../src/shared/public-runtime';
 import { HttpError } from '../../worker/http';
 import {
   CSP_NONCE_PLACEHOLDER,

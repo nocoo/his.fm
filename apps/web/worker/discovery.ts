@@ -1,8 +1,16 @@
-import { compareColumnEpisodes, projectPublicEpisodeSummary } from '../src/shared/episode';
-import { episodeCanonicalUrl, episodePublicPath } from '../src/shared/episode-url';
-import { programmeColumnDescriptionForEpisodes } from '../src/shared/public-copy';
-import { categoriesWithIndexableEpisodes, filterIndexableEpisodes } from '../src/shared/public-index';
-import { resolveAboutPageSeo, resolveCatalogueSeo, resolveSiteDefaults } from '../src/shared/seo-resolve';
+import {
+  compareColumnEpisodes,
+  episodeCanonicalUrl,
+  episodePublicPath,
+  projectPublicEpisodeSummary,
+} from '../src/shared/episode';
+import { escapeXml } from '../src/shared/primitives';
+import {
+  categoriesWithIndexableEpisodes,
+  filterIndexableEpisodes,
+  programmeColumnDescriptionForEpisodes,
+} from '../src/shared/public-runtime';
+import { resolveAboutPageSeo, resolveCatalogueSeo, resolveSiteDefaults } from '../src/shared/seo';
 import { listCategories } from './categories';
 import { readPublishedEpisodes } from './episodes';
 import { getSiteSeo } from './seo-store';
@@ -93,14 +101,6 @@ Discovery is public; all production data requires a studio-issued bearer token. 
 `;
 }
 
-const xmlMap: Record<string, string> = {
-  '&': '&amp;',
-  '<': '&lt;',
-  '>': '&gt;',
-  '"': '&quot;',
-  "'": '&apos;',
-};
-const escapeXml = (value: string) => value.replace(/[&<>"']/g, (ch) => xmlMap[ch]);
 const urlEntry = (loc: string, lastmod?: string) =>
   `  <url>\n    <loc>${escapeXml(loc)}</loc>${lastmod ? `\n    <lastmod>${escapeXml(lastmod.slice(0, 10))}</lastmod>` : ''}\n  </url>`;
 // biome-ignore lint/complexity/useMathMinMax: ISO timestamps compare lexicographically.

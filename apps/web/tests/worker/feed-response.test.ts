@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { PUBLIC_FEED_CACHE_CONTROL, PUBLIC_RSS_ROBOTS } from '../../src/shared/public-cache-policy';
+import { PUBLIC_FEED_CACHE_CONTROL, PUBLIC_RSS_ROBOTS } from '../../src/shared/public-runtime';
 import { getCategory } from '../../worker/categories';
 import { buildCategoryRssFeed, buildRssFeed } from '../../worker/feed';
 import { conditionalFeedResponse, feedResponse, feedRoute } from '../../worker/feed-response';

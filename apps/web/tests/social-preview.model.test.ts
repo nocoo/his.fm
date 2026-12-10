@@ -7,8 +7,7 @@ import {
 } from '../src/admin/seo/social-preview.model';
 import { type Episode, projectPublicEpisode } from '../src/shared/episode';
 import { withShareArtwork } from '../src/shared/episode-art';
-import { siteSeoSchema } from '../src/shared/seo';
-import { resolveSiteDefaults } from '../src/shared/seo-resolve';
+import { resolveSiteDefaults, siteSeoSchema } from '../src/shared/seo';
 import { fixture, readyFixture } from './worker/production-fixture';
 
 const origin = 'https://his.fm';

@@ -6,7 +6,7 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } 
 import manifest from '../../public/brand/fonts/cover/manifest.json';
 import { themeIds } from '../../src/shared/appearance';
 import { composeCoverSvg, coverArtwork, coverText } from '../../src/shared/cover-composition';
-import { episodeThumbnailWidths } from '../../src/shared/episode-thumbnail';
+import { episodeThumbnailWidths } from '../../src/shared/episode-art';
 import worker from '../../worker';
 import { loadCoverFonts } from '../../worker/cover-fonts';
 import { renderCoverJpeg, renderCoverPng } from '../../worker/cover-raster';

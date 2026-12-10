@@ -7,15 +7,15 @@ import {
   episodeCreateSchema,
   episodeDisplaySchema,
   episodeUpdateSchema,
+  type Mention,
   type PublicEpisode,
   type PublicEpisodeSummary,
   projectPublicEpisode,
   projectPublicEpisodeSummary,
 } from '../src/shared/episode';
 import { withShareArtwork } from '../src/shared/episode-art';
-import type { Mention } from '../src/shared/mentions';
 import type { Actor } from '../src/shared/production';
-import { filterIndexableEpisodes } from '../src/shared/public-index';
+import { filterIndexableEpisodes } from '../src/shared/public-runtime';
 import { parseSeoOverride } from '../src/shared/seo';
 import { getCategory } from './categories';
 import {

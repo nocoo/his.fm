@@ -1,9 +1,14 @@
 import { Buffer } from 'node:buffer';
 import { themeCoverFrameSrc } from '../src/brand/themes';
 import type { ThemeId } from '../src/shared/appearance';
-import { composeCoverSvg, coverArtwork, coverDesignSize, coverText } from '../src/shared/cover-composition';
+import {
+  composeCoverSvg,
+  composeShareSvg,
+  coverArtwork,
+  coverDesignSize,
+  coverText,
+} from '../src/shared/cover-composition';
 import { type ArtRecord, artLocation } from '../src/shared/episode-art';
-import { composeShareSvg } from '../src/shared/share-composition';
 import { getAppearance } from './appearance';
 import { readAssetSvg, readCoverSourceStream } from './cover';
 import { loadCoverFonts } from './cover-fonts';

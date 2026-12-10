@@ -2,7 +2,7 @@ import { useLocation } from 'react-router';
 import { FramedCover } from '../components/FramedCover';
 import { coverArtwork, coverDesignSize } from '../shared/cover-composition';
 import type { PublicEpisodeSummary } from '../shared/episode';
-import { episodeThumbnailProps, episodeThumbnailSizes } from '../shared/episode-thumbnail';
+import { episodeThumbnailProps, episodeThumbnailSizes } from '../shared/episode-art';
 import { useAppearance } from './Appearance';
 
 export function EpisodeCover({

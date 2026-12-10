@@ -35,11 +35,7 @@ export default defineConfig({
         '**/*.tsx',
         'src/**/views/**',
         'src/**/*View.ts',
-        'src/shared/useResolvedThemeId.ts',
-        'src/shared/seo-client.ts',
-        'src/shared/seo-head.ts',
-        'src/shared/seo.ts',
-        'src/shared/seo-resolve.ts',
+        'src/shared/category-icons.ts',
       ],
       thresholds: {
         statements: 90,

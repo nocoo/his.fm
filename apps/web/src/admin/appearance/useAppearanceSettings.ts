@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import { useSearchParams } from 'react-router';
-import { publishAdminAppearanceTheme } from '../../shared/adminAppearanceTheme';
 import { type Appearance, type ThemeId, themeIdSchema } from '../../shared/appearance';
+import { publishAdminAppearanceTheme } from '../../shared/theme-state';
 import { errorMessage } from '../model';
 import { useUnsavedChanges } from '../production/useUnsavedChanges';
 import { ApiError } from '../service';

@@ -1,8 +1,7 @@
 import { type Episode, projectPublicEpisode } from '../../shared/episode';
 import { withShareArtwork } from '../../shared/episode-art';
 import type { Production } from '../../shared/production';
-import type { SiteSeo } from '../../shared/seo';
-import { resolveSiteDefaults } from '../../shared/seo-resolve';
+import { resolveSiteDefaults, type SiteSeo } from '../../shared/seo';
 
 export const socialPlatforms = [
   { id: 'x', label: 'X / Twitter' },

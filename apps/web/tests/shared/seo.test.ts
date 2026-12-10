@@ -1,20 +1,22 @@
 import { describe, expect, it } from 'vitest';
 import type { PublicEpisode } from '../../src/shared/episode';
-import { parseSeoOverride, siteSeoSchema, siteSeoUpdateSchema } from '../../src/shared/seo';
-import { injectSeoIntoHtml, seoHeadTags } from '../../src/shared/seo-head';
 import {
   breadcrumbJsonLd,
   episodeBreadcrumbs,
+  injectSeoIntoHtml,
+  parseSeoOverride,
   podcastAuthorJsonLd,
   podcastEpisodeJsonLd,
+  podcastEpisodeMentionsJsonLd,
   podcastSeriesJsonLd,
-} from '../../src/shared/seo-jsonld';
-import {
   resolveAboutPageSeo,
   resolveCatalogueSeo,
   resolveEpisodePageSeo,
   resolveSiteDefaults,
-} from '../../src/shared/seo-resolve';
+  seoHeadTags,
+  siteSeoSchema,
+  siteSeoUpdateSchema,
+} from '../../src/shared/seo';
 import { agentOpenApi } from '../../worker/agent-contract';
 
 const origin = 'https://his.fm';
@@ -53,12 +55,14 @@ const episode: PublicEpisode = {
   pageSeo: resolveSiteDefaults(site, origin),
 };
 
-describe('SEO schemas and podcast metadata', () => {
-  it('validates overrides, defaults, author identity, cover URLs, owner emails and OpenAPI exposure', () => {
+describe('SEO schemas, resolution, head injection and JSON-LD', () => {
+  it('validates overrides, defaults, author identity, cover URLs, emails and OpenAPI exposure', () => {
     expect(parseSeoOverride('{"title":"x","noindex":true}')).toEqual({ title: 'x', noindex: true });
-    expect(parseSeoOverride('not-json')).toEqual({});
-    expect(parseSeoOverride({ ogImageUrl: '' })).toEqual({});
-    expect(parseSeoOverride(null)).toEqual({});
+    expect([
+      parseSeoOverride('not-json'),
+      parseSeoOverride({ ogImageUrl: '' }),
+      parseSeoOverride(null),
+    ]).toEqual([{}, {}, {}]);
     expect(site.defaultOgImageUrl).toBe('/brand/share.jpg');
     expect(siteSeoSchema.parse({ defaultOgImageUrl: '' }).defaultOgImageUrl).toBe('');
     expect(siteSeoUpdateSchema.parse({ version: 1, defaultOgImageUrl: '' })).toEqual({
@@ -102,10 +106,8 @@ describe('SEO schemas and podcast metadata', () => {
     expect(contract.paths['/seo'].put?.['x-required-scopes']).toEqual(['prompts:write']);
     expect(contract.components.schemas.SiteSeo.properties).toHaveProperty('podcastCoverUrl');
   });
-});
 
-describe('SEO resolution, head injection and JSON-LD', () => {
-  it('resolves site, about, catalogue and episode metadata with override precedence and clamping', () => {
+  it('resolves page metadata with override precedence, escapes head tags and builds JSON-LD', () => {
     expect(resolveSiteDefaults(site, origin).canonical).toBe(`${origin}/`);
     expect(resolveAboutPageSeo(site, origin).canonical).toBe(`${origin}/about`);
     expect(resolveCatalogueSeo(site, origin, 0).noindex).toBe(true);
@@ -116,13 +118,17 @@ describe('SEO resolution, head injection and JSON-LD', () => {
     expect(
       resolveSiteDefaults(siteSeoSchema.parse({ defaultOgImageUrl: '' }), 'http://localhost:7056').ogImageUrl,
     ).toBe('http://localhost:7056/brand/share.jpg');
-    const withSiteOverride = siteSeoSchema.parse({
+
+    const withOverride = siteSeoSchema.parse({
       overrides: { title: 'Site', ogImageUrl: '/images/site.jpg' },
     });
-    expect(resolveAboutPageSeo(withSiteOverride, origin, { ogImageUrl: '/images/p.jpg' }).ogImageUrl).toBe(
+    expect(resolveAboutPageSeo(withOverride, origin, { ogImageUrl: '/images/p.jpg' }).ogImageUrl).toBe(
       `${origin}/images/p.jpg`,
     );
-    expect(resolveEpisodePageSeo(withSiteOverride, origin, { ...episode, id: 'ep /?' }).ogImageUrl).toBe(
+    expect(
+      resolveCatalogueSeo(withOverride, origin, 1, category, { ogImageUrl: '/images/c.jpg' }).ogImageUrl,
+    ).toBe(`${origin}/images/c.jpg`);
+    expect(resolveEpisodePageSeo(withOverride, origin, { ...episode, id: 'ep /?' }).ogImageUrl).toBe(
       `${origin}/episodes/ep%20%2F%3F/share.jpg`,
     );
     expect(
@@ -131,13 +137,16 @@ describe('SEO resolution, head injection and JSON-LD', () => {
     const clamped = resolveEpisodePageSeo(site, origin, { ...episode, summary: '很长的摘要'.repeat(30) });
     expect(clamped.description.endsWith('…')).toBe(true);
     expect(clamped.description.length).toBeLessThanOrEqual(81);
-  });
 
-  it('escapes and replaces head tags and builds PodcastSeries/PodcastEpisode/Breadcrumb JSON-LD', () => {
     const seo = resolveSiteDefaults(siteSeoSchema.parse({ defaultTitle: 'A & B <t>' }), origin);
-    const tags = seoHeadTags({ ...seo, noindex: true }, origin);
+    const tags = seoHeadTags(
+      { ...seo, noindex: true },
+      origin,
+      '<link rel="next" href="https://his.fm/episodes?page=2" />',
+    );
     expect(tags).toContain('<title>A &amp; B &lt;t&gt;</title>');
     expect(tags).toContain('noindex, follow');
+    expect(tags).toContain('rel="next"');
     expect(seoHeadTags({ ...seo, canonical: '' }, origin)).not.toContain('rel="canonical"');
     const html = injectSeoIntoHtml(
       '<html><head><title>Old</title><meta name="description" content="old" /></head><body></body></html>',
@@ -178,10 +187,12 @@ describe('SEO resolution, head injection and JSON-LD', () => {
         'https://f.no.mt/a.mp3',
       ).associatedMedia,
     ).toEqual({ '@type': 'MediaObject', contentUrl: 'https://f.no.mt/a.mp3', encodingFormat: 'audio/mpeg' });
-    expect(
-      podcastEpisodeJsonLd(origin, { ...episode, mentions: [{ name: '散步', description: '说明' }] }, site)
-        .mentions,
-    ).toHaveLength(1);
+    const full = { name: 'HowToLiveBetter', description: '说明', url: 'https://github.com/a/b' };
+    expect(podcastEpisodeMentionsJsonLd([full, { name: '散步', description: '说明' }])).toEqual([
+      { '@type': 'Thing', ...full },
+      { '@type': 'Thing', name: '散步', description: '说明' },
+    ]);
+    expect(podcastEpisodeJsonLd(origin, { ...episode, mentions: [full] }, site).mentions).toHaveLength(1);
     expect(breadcrumbJsonLd(origin, [{ name: '首页', path: '/' }]).itemListElement).toHaveLength(1);
     expect(episodeBreadcrumbs(origin, category, episode).itemListElement).toHaveLength(4);
   });

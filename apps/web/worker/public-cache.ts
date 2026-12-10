@@ -1,6 +1,9 @@
 import { themeIdSchema } from '../src/shared/appearance';
-import { PUBLIC_HTML_CACHE_CONTROL } from '../src/shared/public-cache-policy';
-import { PUBLIC_CACHE_REVISION_PARAM, publicContentRequestUrl } from '../src/shared/public-cache-revision';
+import {
+  PUBLIC_CACHE_REVISION_PARAM,
+  PUBLIC_HTML_CACHE_CONTROL,
+  publicContentRequestUrl,
+} from '../src/shared/public-runtime';
 import { episodeArtRoute } from './episode-art';
 import { routeEpisodeThumbnail } from './episode-thumbnails';
 import { resolveCategoryAlias } from './episodes';

@@ -1,9 +1,7 @@
 import { themeCoverFrameSrc, themes } from '../src/brand/themes';
 import { categoryIdSchema } from '../src/shared/category';
-import type { PublicEpisode } from '../src/shared/episode';
-import { formatEpisodeLabel } from '../src/shared/episode-display';
-import { episodeThumbnailKey, episodeThumbnailWidths } from '../src/shared/episode-thumbnail';
-import { episodeCanonicalUrl } from '../src/shared/episode-url';
+import { episodeCanonicalUrl, formatEpisodeLabel, type PublicEpisode } from '../src/shared/episode';
+import { episodeThumbnailKey, episodeThumbnailWidths } from '../src/shared/episode-art';
 import { getAppearance } from './appearance';
 import { getCategory } from './categories';
 import { getEpisode, resolveCategoryAlias } from './episodes';

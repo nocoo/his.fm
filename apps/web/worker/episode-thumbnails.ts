@@ -1,6 +1,6 @@
 import { themeIdSchema } from '../src/shared/appearance';
 import { coverArtwork } from '../src/shared/cover-composition';
-import { episodeThumbnailKey, episodeThumbnailWidths } from '../src/shared/episode-thumbnail';
+import { episodeThumbnailKey, episodeThumbnailWidths } from '../src/shared/episode-art';
 import { HttpError } from './http';
 
 const maxThumbnailSourceBytes = 20_000_000;

@@ -1,8 +1,7 @@
 // @vitest-environment happy-dom
 
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { applyClientSeo } from '../../src/shared/seo-client';
-import type { ResolvedPageSeo } from '../../src/shared/seo-resolve';
+import { applyClientSeo, type ResolvedPageSeo } from '../../src/shared/seo';
 
 const seo: ResolvedPageSeo = {
   title: '测试标题',
@@ -13,29 +12,31 @@ const seo: ResolvedPageSeo = {
   ogType: 'website',
 };
 
-describe('seo-client', () => {
+describe('seo client', () => {
   beforeEach(() => {
     document.head.innerHTML = '<title>旧标题</title><meta name="description" content="旧描述" />';
   });
-
   afterEach(() => {
     document.head.innerHTML = '';
   });
 
-  it('creates missing canonical, og:type and twitter tags on client navigation', () => {
-    applyClientSeo({ ...seo, ogType: 'article' });
+  it('upserts canonical, og, twitter, robots and json-ld tags on navigation', () => {
+    applyClientSeo({ ...seo, ogType: 'article', noindex: true }, [{ '@type': 'PodcastSeries' }]);
     expect(document.title).toBe('测试标题');
     expect(document.querySelector('link[rel="canonical"]')?.getAttribute('href')).toBe(seo.canonical);
+    expect(document.querySelector('meta[name="robots"]')?.getAttribute('content')).toBe('noindex, follow');
     expect(document.querySelector('meta[property="og:type"]')?.getAttribute('content')).toBe('article');
-    expect(document.querySelector('meta[name="twitter:title"]')?.getAttribute('content')).toBe(seo.title);
-    expect(document.querySelector('meta[name="twitter:description"]')?.getAttribute('content')).toBe(
-      seo.description,
-    );
     expect(document.querySelector('meta[name="twitter:image"]')?.getAttribute('content')).toBe(
       seo.ogImageUrl,
     );
-    applyClientSeo({ ...seo, ogType: 'music.song', title: '下一页' });
+    expect(document.querySelector('script[type="application/ld+json"]')?.textContent).toContain(
+      'PodcastSeries',
+    );
+
+    applyClientSeo({ ...seo, ogType: 'music.song', title: '下一页' }, [{ a: 1 }, { b: 2 }]);
     expect(document.querySelector('meta[property="og:type"]')?.getAttribute('content')).toBe('music.song');
+    expect(document.querySelector('meta[name="robots"]')?.getAttribute('content')).toBe('index, follow');
+    expect(document.querySelectorAll('script[type="application/ld+json"]')).toHaveLength(1);
     expect(document.title).toBe('下一页');
   });
 });

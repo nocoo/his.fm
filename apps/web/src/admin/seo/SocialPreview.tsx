@@ -7,7 +7,7 @@ import {
   SelectValue,
 } from '@nocoo/basalt/components/select';
 import { useId, useState } from 'react';
-import type { ResolvedPageSeo } from '../../shared/seo-resolve';
+import type { ResolvedPageSeo } from '../../shared/seo';
 import { type SocialPlatform, socialPlatforms } from './social-preview.model';
 import './social-preview.css';
 
