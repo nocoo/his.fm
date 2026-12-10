@@ -191,16 +191,7 @@ function Header() {
 }
 
 function Footer() {
-  const site = usePublicSiteSeo();
   const year = new Date().getFullYear();
-  const extLinks = [
-    { href: APPLE_PODCASTS_URL, label: 'Apple Podcasts' },
-    ...(site.podcastAuthorUrl
-      ? [{ href: site.podcastAuthorUrl, label: `${site.podcastAuthor}的主页`, rel: 'me noopener noreferrer' }]
-      : []),
-    { href: 'https://lizheng.dev', label: '关于李征' },
-    { href: 'https://hexly.ai', label: 'hexly family' },
-  ];
   return (
     <footer className="site-footer">
       <div className="site-footer-inner wrap">
@@ -221,18 +212,14 @@ function Footer() {
             </p>
           </div>
           <nav className="site-footer-links" aria-label="页脚导航">
-            <Link to="/episodes">全部播客</Link>
-            <Link to="/about">关于</Link>
             <a href="/feed.xml" type="application/rss+xml">
               RSS
             </a>
-            {extLinks.map((item) => (
-              <a key={item.href} href={item.href} rel={item.rel ?? 'noopener noreferrer'} target="_blank">
-                {item.label}
-              </a>
-            ))}
-            <a href="/llms.txt" lang="en">
-              llms.txt
+            <a href={APPLE_PODCASTS_URL} rel="noopener noreferrer" target="_blank">
+              Apple Podcasts
+            </a>
+            <a href="https://hexly.ai" rel="noopener noreferrer" target="_blank">
+              hexly family
             </a>
           </nav>
         </div>
