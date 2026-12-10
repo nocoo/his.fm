@@ -22,7 +22,9 @@ export function ScriptStage({
 }) {
   const draft = useDraft({ transcript: production.transcript });
   const text = draft.value.transcript;
-  useEffect(() => onDirty(draft.dirty), [draft.dirty, onDirty]);
+  useEffect(() => {
+    onDirty(draft.dirty);
+  }, [draft.dirty, onDirty]);
   return (
     <div className="studio-stack">
       <p className="studio-location">保存外部创作的逐字稿，在这里阅读、修改与批准。</p>

@@ -52,7 +52,9 @@ export function BriefForm({
     draft.change('episodeNumber', suggestEpisodeNumber(category));
   }, [category, suggestEpisodeNumber, draft]);
   const setSources = (next: SourceDraft[]) => draft.change('sources', next);
-  useEffect(() => onDirty(draft.dirty), [draft.dirty, onDirty]);
+  useEffect(() => {
+    onDirty(draft.dirty);
+  }, [draft.dirty, onDirty]);
   const [error, setError] = useState('');
   const openSource = (id: string | null) => {
     const next = new URLSearchParams(query);

@@ -124,9 +124,12 @@ async function ready(page: Page, seconds = 90) {
 
 async function nearTime(audio: Locator, expected: number) {
   await expect
-    .poll(() => audio.evaluate((el: HTMLAudioElement) => Math.abs(el.currentTime - expected)), {
-      timeout: 5000,
-    })
+    .poll(
+      () => audio.evaluate((el: HTMLAudioElement, exp: number) => Math.abs(el.currentTime - exp), expected),
+      {
+        timeout: 5000,
+      },
+    )
     .toBeLessThan(2);
 }
 

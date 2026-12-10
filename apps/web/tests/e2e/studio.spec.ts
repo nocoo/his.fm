@@ -79,6 +79,7 @@ test('editor can create, edit, publish, delete standalone episode and log out', 
   try {
     await page.goto('/admin/productions/new');
     await page.getByRole('link', { name: '直接录入成品', exact: true }).click();
+    await expect(page.locator('#episode-form')).toBeVisible();
     await page.getByLabel('节目标题', { exact: true }).fill(title);
     await page.getByLabel('摘要', { exact: true }).fill('端到端验收临时节目。');
     await page.getByLabel('逐字稿', { exact: true }).fill('你好，欢迎收听 his.fm。');

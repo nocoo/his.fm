@@ -142,7 +142,9 @@ function Header() {
   const menuButtonRef = useRef<HTMLButtonElement>(null);
   const { pathname } = useLocation();
   // biome-ignore lint/correctness/useExhaustiveDependencies: Navigation resets the mobile menu.
-  useEffect(() => setOpen(false), [pathname]);
+  useEffect(() => {
+    setOpen(false);
+  }, [pathname]);
   useEffect(() => {
     if (!open) return;
     const onKeyDown = (e: KeyboardEvent) => {
@@ -255,7 +257,9 @@ function Layout() {
   const library = useEpisodes();
   const { pathname } = useLocation();
   // biome-ignore lint/correctness/useExhaustiveDependencies: A new route resets scroll position.
-  useEffect(() => window.scrollTo({ top: 0, behavior: 'instant' }), [pathname]);
+  useEffect(() => {
+    window.scrollTo({ top: 0, behavior: 'instant' });
+  }, [pathname]);
   return (
     <EpisodeContext.Provider value={library}>
       <SiteAppearance>

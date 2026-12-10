@@ -8,7 +8,10 @@ export function PublicSiteSeoProvider({ children }: { children: ReactNode }) {
   const initial = usePublicData()?.site;
   const [site, setSite] = useState<SiteSeo>(() => initial ?? siteSeoSchema.parse({}));
   useEffect(() => {
-    if (initial) return setSite(initial);
+    if (initial) {
+      setSite(initial);
+      return;
+    }
     const controller = new AbortController();
     fetch('/api/site-seo', { signal: controller.signal })
       .then((r) => (r.ok ? (r.json() as Promise<{ seo?: unknown }>) : null))

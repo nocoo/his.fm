@@ -1,5 +1,9 @@
 # Retrospective
 
+## 2026-12-10 - Never use expression-bodied arrows in React effects
+
+Compacting `Layout`'s scroll reset to `useEffect(() => window.scrollTo({ top: 0, behavior: 'instant' }), [pathname])` passed `tsc --noEmit` because TypeScript's DOM lib types `window.scrollTo` as `void`, yet Chromium returns a `Promise` from `window.scrollTo`. React treated that Promise as the effect cleanup function, throwing `TypeError: destroy is not a function` immediately under dev `StrictMode` (white-screening `/`) and on first client-side route transition in the production build. Always use block bodies `{ ... }` in `useEffect`/`useLayoutEffect` (never implicit returns or `return setState(...)`), and run the real Playwright browser smoke (`CI=true npm run test:e2e`) after refactoring React components before declaring verification complete.
+
 ## 2026-11-06 - Publish the release only after CI on the same SHA succeeds
 
 The 2.11.27 release was published seconds after pushing the version commit, while

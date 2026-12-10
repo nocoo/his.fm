@@ -48,7 +48,9 @@ export function PublicationPanel({
   });
   const draft = useDraft(saved);
   const { platform, url, publishedAt } = draft.value;
-  useEffect(() => onDirty(draft.dirty), [onDirty, draft.dirty]);
+  useEffect(() => {
+    onDirty(draft.dirty);
+  }, [onDirty, draft.dirty]);
   const [confirm, setConfirm] = useState<PublicationDraft | null>(null);
   const [error, setError] = useState('');
   const wechat = formatWechat(production);

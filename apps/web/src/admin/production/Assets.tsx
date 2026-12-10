@@ -131,10 +131,9 @@ export function Assets({
     body: production.body,
     topics: production.topics,
   });
-  useEffect(
-    () => onDirty(draft.dirty || Boolean(files.cover || files.audio)),
-    [draft.dirty, files.cover, files.audio, onDirty],
-  );
+  useEffect(() => {
+    onDirty(draft.dirty || Boolean(files.cover || files.audio));
+  }, [draft.dirty, files.cover, files.audio, onDirty]);
   useEffect(() => {
     setReplaceOpen((cur) => {
       const cover = cur.cover || !production.assets.cover;

@@ -65,7 +65,9 @@ function AdminProviders({ children }: { children: ReactNode }) {
 }
 
 export function LoginPage() {
-  useEffect(() => clearClientJsonLd(), []);
+  useEffect(() => {
+    clearClientJsonLd();
+  }, []);
   return (
     <AdminProviders>
       <LoginBadge />
