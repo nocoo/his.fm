@@ -1,29 +1,21 @@
 import { Button, Field, Input, LayerCard, Switch, toast } from '@nocoo/basalt';
 import { PageHeader } from '@nocoo/basalt/components/page-header';
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from '@nocoo/basalt/components/select';
 import { Textarea } from '@nocoo/basalt/components/textarea';
-import { ArrowLeft, ArrowUpRight, Save, Trash2 } from '@nocoo/basalt/icons';
+import { ArrowUpRight, Save, Trash2 } from '@nocoo/basalt/icons';
 import { type FormEvent, useEffect, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router';
 import { FramedCover } from '../components/FramedCover';
-import {
-  type Episode,
-  type EpisodeTopic,
-  episodePublicPath,
-  episodeTopicsSchema,
-  type Mention,
-  mentionsSchema,
-} from '../shared/episode';
+import { type Episode, type EpisodeTopic, episodePublicPath, type Mention } from '../shared/episode';
 import type { SeoOverride } from '../shared/seo';
 import { CategorySelect } from './categories/CategorySelect';
 import { useCategories, useUnsavedChanges } from './hooks';
-import { MentionsEditor } from './MentionsEditor';
+import {
+  MentionsEditor,
+  ProseFields,
+  parseMentionsInput,
+  parseTopicsInput,
+  TopicsEditor,
+} from './ListEditors';
 import { MarkdownEditor } from './markdown/MarkdownEditor';
 import {
   canDeleteStandaloneEpisode,
@@ -33,11 +25,17 @@ import {
   toLocalDateTime,
 } from './model';
 import { CoverDownload } from './production/CoverDownload';
-import { Confirm } from './production/controls';
-import { EpisodeSocialPreview } from './seo/EpisodeSocialPreview';
-import { SeoOverrideFields } from './seo/SeoOverrideFields';
+import { BackTitle, Choice, Confirm, Failure } from './production/controls';
+import { EpisodeSocialPreview, SeoOverrideFields } from './seo/SocialPreview';
 import { adminService } from './service';
-import { TopicsEditor } from './TopicsEditor';
+
+const copyOf = (source: Episode | typeof emptyEpisode) => ({
+  title: source.title,
+  episodeNumber: source.episodeNumber,
+  category: source.category,
+  summary: source.summary,
+  slug: source.slug,
+});
 
 export function EpisodeEditor() {
   const { id } = useParams();
@@ -50,19 +48,14 @@ export function EpisodeEditor() {
   const [dirty, setDirty] = useState(false);
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [deleteOpen, setDeleteOpen] = useState(false);
-  const [coverPreview, setCoverPreview] = useState('');
-  const [coverCopy, setCoverCopy] = useState({
-    title: '',
-    episodeNumber: 1,
-    category: '',
-    summary: '',
-    slug: '',
-  });
+  const [coverPreview, setCoverPreview] = useState(emptyEpisode.coverUrl);
+  const [coverCopy, setCoverCopy] = useState(() => copyOf(emptyEpisode));
   const { categories } = useCategories();
   const [mentions, setMentions] = useState<Mention[]>(emptyEpisode.mentions);
   const [topics, setTopics] = useState<EpisodeTopic[]>(emptyEpisode.topics);
   const [seo, setSeo] = useState<SeoOverride>(emptyEpisode.seo);
   useUnsavedChanges(dirty);
+
   // biome-ignore lint/correctness/useExhaustiveDependencies: The retry key intentionally restarts the request.
   useEffect(() => {
     setError('');
@@ -80,25 +73,16 @@ export function EpisodeEditor() {
         setTopics(result.topics);
         setSeo(result.seo);
       })
-      .catch((cause: unknown) => {
-        if (!controller.signal.aborted) setError(errorMessage(cause));
-      })
-      .finally(() => {
-        if (!controller.signal.aborted) setLoading(false);
-      });
+      .catch((cause: unknown) => !controller.signal.aborted && setError(errorMessage(cause)))
+      .finally(() => !controller.signal.aborted && setLoading(false));
     return () => controller.abort();
   }, [id, attempt]);
+
   useEffect(() => {
     setCoverPreview(episode?.coverUrl ?? emptyEpisode.coverUrl);
-    const source = episode ?? emptyEpisode;
-    setCoverCopy({
-      title: source.title,
-      episodeNumber: source.episodeNumber,
-      category: source.category,
-      summary: source.summary,
-      slug: source.slug,
-    });
+    setCoverCopy(copyOf(episode ?? emptyEpisode));
   }, [episode]);
+
   async function save(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (pending || episode?.sourceProductionId || (id && !episode)) return;
@@ -106,39 +90,13 @@ export function EpisodeEditor() {
     setErrors(result.errors ?? {});
     setError('');
     if (!result.data) return;
-    let parsedTopics: EpisodeTopic[];
-    try {
-      parsedTopics = episodeTopicsSchema.parse(
-        topics
-          .filter((topic) => topic.title.trim() || topic.detail.trim() || topic.sourceUrls.length)
-          .map((topic) => ({
-            title: topic.title.trim(),
-            detail: topic.detail.trim(),
-            sourceUrls: topic.sourceUrls,
-          })),
-      );
-    } catch {
-      setErrors({ topics: '请检查「本期听点」的标题、说明和来源链接' });
-      return;
-    }
-    let parsedMentions: Mention[];
-    try {
-      parsedMentions = mentionsSchema.parse(
-        mentions
-          .filter((mention) => mention.name.trim() || mention.description.trim() || mention.url)
-          .map((mention) => ({
-            name: mention.name.trim(),
-            description: mention.description.trim(),
-            ...(mention.url?.trim() ? { url: mention.url.trim() } : {}),
-          })),
-      );
-    } catch {
-      setErrors({ mentions: '请检查「本期提到」的名称、说明和链接格式' });
-      return;
-    }
+    const parsedTopics = parseTopicsInput(topics);
+    if (!parsedTopics.success) return setErrors({ topics: '请检查「本期听点」的标题、说明和来源链接' });
+    const parsedMentions = parseMentionsInput(mentions);
+    if (!parsedMentions.success) return setErrors({ mentions: '请检查「本期提到」的名称、说明和链接格式' });
     setPending(true);
     try {
-      const payload = { ...result.data, mentions: parsedMentions, topics: parsedTopics, seo };
+      const payload = { ...result.data, mentions: parsedMentions.data, topics: parsedTopics.data, seo };
       const { episode: saved } =
         id && episode
           ? await adminService.update(id, payload, episode.version)
@@ -153,22 +111,13 @@ export function EpisodeEditor() {
       setPending(false);
     }
   }
+
   const value = episode ?? emptyEpisode;
-  const deletable = episode ? canDeleteStandaloneEpisode(episode) : false;
   if (episode?.sourceProductionId) {
     return (
       <div className="admin-page">
         <PageHeader
-          title={
-            <span className="studio-title-group">
-              <Button variant="ghost" size="icon" asChild>
-                <Link to="/admin" aria-label="返回节目库">
-                  <ArrowLeft size={18} />
-                </Link>
-              </Button>
-              <span>{episode.title}</span>
-            </span>
-          }
+          title={<BackTitle to="/admin" backLabel="返回节目库" title={episode.title} />}
           description="这是制作流程同步的已发布快照。请回到制作记录管理内容与发布。"
           actions={
             <Button asChild>
@@ -176,18 +125,16 @@ export function EpisodeEditor() {
             </Button>
           }
         />
-        <LayerCard>
-          <div className="studio-stack">
-            <strong>已发布节目 · 第 {episode.episodeNumber} 期</strong>
-            <p className="studio-prose">{episode.summary}</p>
-            <Link
-              className="studio-link"
-              to={episodePublicPath(episode.category, episode.slug)}
-              target="_blank"
-            >
-              查看节目页面 ↗
-            </Link>
-          </div>
+        <LayerCard className="studio-stack">
+          <strong>已发布节目 · 第 {episode.episodeNumber} 期</strong>
+          <p className="studio-prose">{episode.summary}</p>
+          <Link
+            className="studio-link"
+            to={episodePublicPath(episode.category, episode.slug)}
+            target="_blank"
+          >
+            查看节目页面 ↗
+          </Link>
         </LayerCard>
         <EpisodeSocialPreview
           episode={episode}
@@ -197,32 +144,22 @@ export function EpisodeEditor() {
       </div>
     );
   }
+
   return (
     <div className="admin-page">
       <PageHeader
-        title={
-          <span className="studio-title-group">
-            <Button variant="ghost" size="icon" asChild>
-              <Link to="/admin" aria-label="返回节目库">
-                <ArrowLeft size={18} />
-              </Link>
-            </Button>
-            <span>{id ? value.title : '直接录入成品'}</span>
-          </span>
-        }
+        title={<BackTitle to="/admin" backLabel="返回节目库" title={id ? value.title : '直接录入成品'} />}
         actions={
           <>
-            {deletable && (
+            {episode && canDeleteStandaloneEpisode(episode) && (
               <Button variant="ghost" disabled={pending || dirty} onClick={() => setDeleteOpen(true)}>
-                <Trash2 size={16} />
-                删除节目
+                <Trash2 size={16} /> 删除节目
               </Button>
             )}
             {episode?.status === 'published' && (
               <Button variant="outline" asChild>
                 <Link to={episodePublicPath(episode.category, episode.slug)} target="_blank">
-                  查看页面
-                  <ArrowUpRight size={16} />
+                  查看页面 <ArrowUpRight size={16} />
                 </Link>
               </Button>
             )}
@@ -232,8 +169,7 @@ export function EpisodeEditor() {
               loading={pending}
               disabled={loading || Boolean(id && !episode)}
             >
-              <Save size={16} />
-              保存节目
+              <Save size={16} /> 保存节目
             </Button>
           </>
         }
@@ -269,9 +205,7 @@ export function EpisodeEditor() {
           className="admin-editor-form"
         >
           {(error || Object.keys(errors).length > 0) && (
-            <div className="admin-error-banner" role="alert">
-              {error || '请检查下方标记的字段，再试一次。'}
-            </div>
+            <Failure error={error || '请检查下方标记的字段，再试一次。'} />
           )}
           <fieldset disabled={pending} className="admin-editor-grid">
             <div className="admin-editor-main">
@@ -314,84 +248,22 @@ export function EpisodeEditor() {
                     hint="保留自然的停顿与表达，让内容可以被阅读、校对和继续打磨。"
                   >
                     <MarkdownEditor
-                      label="逐字稿"
-                      disabled={pending}
-                      onChange={() => setDirty(true)}
                       id="transcript"
                       name="transcript"
+                      label="逐字稿"
+                      disabled={pending}
                       defaultValue={value.transcript}
                       maxLength={100000}
                       placeholder="写下这一期的完整讲述……"
-                    />
-                  </Field>
-                  <Field
-                    label="开篇导语"
-                    htmlFor="lead"
-                    error={errors.lead}
-                    hint="节目开头的一段话，说明这一期从哪里讲起。支持 Markdown。"
-                  >
-                    <MarkdownEditor
-                      label="开篇导语"
-                      disabled={pending}
                       onChange={() => setDirty(true)}
-                      id="lead"
-                      name="lead"
-                      defaultValue={value.lead}
-                      maxLength={4000}
-                      placeholder="这一期从哪个具体的场景讲起……"
                     />
                   </Field>
-                  <Field
-                    label="其余正文"
-                    htmlFor="body"
-                    error={errors.body}
-                    hint="不属于听点、说明或致谢的补充内容，可留空。"
-                  >
-                    <MarkdownEditor
-                      label="其余正文"
-                      disabled={pending}
-                      onChange={() => setDirty(true)}
-                      id="body"
-                      name="body"
-                      defaultValue={value.body}
-                      maxLength={20000}
-                      placeholder="补充段落、延伸阅读等"
-                    />
-                  </Field>
-                  <Field
-                    label="研究边界"
-                    htmlFor="researchNote"
-                    error={errors.researchNote}
-                    hint="方法说明与免责声明，例如「公司自报数据按据称处理」。"
-                  >
-                    <MarkdownEditor
-                      label="研究边界"
-                      disabled={pending}
-                      onChange={() => setDirty(true)}
-                      id="researchNote"
-                      name="researchNote"
-                      defaultValue={value.researchNote}
-                      maxLength={4000}
-                      placeholder="这一期怎样处理未经独立核实的数据……"
-                    />
-                  </Field>
-                  <Field
-                    label="致谢与许可"
-                    htmlFor="credits"
-                    error={errors.credits}
-                    hint="旁白、音乐与许可说明。"
-                  >
-                    <MarkdownEditor
-                      label="致谢与许可"
-                      disabled={pending}
-                      onChange={() => setDirty(true)}
-                      id="credits"
-                      name="credits"
-                      defaultValue={value.credits}
-                      maxLength={4000}
-                      placeholder="本期旁白、片头片尾音乐与授权说明"
-                    />
-                  </Field>
+                  <ProseFields
+                    defaultValues={value}
+                    errors={errors}
+                    disabled={pending}
+                    onDirty={() => setDirty(true)}
+                  />
                 </LayerCard.Body>
               </LayerCard>
               <TopicsEditor
@@ -426,16 +298,8 @@ export function EpisodeEditor() {
                   />
                 </LayerCard.Body>
               </LayerCard>
-              {errors.topics && (
-                <div className="admin-error-banner" role="alert">
-                  {errors.topics}
-                </div>
-              )}
-              {errors.mentions && (
-                <div className="admin-error-banner" role="alert">
-                  {errors.mentions}
-                </div>
-              )}
+              {errors.topics && <Failure error={errors.topics} />}
+              {errors.mentions && <Failure error={errors.mentions} />}
               <LayerCard padding="none">
                 <LayerCard.Header>
                   <strong>封面与声音</strong>
@@ -453,7 +317,7 @@ export function EpisodeEditor() {
                       name="coverUrl"
                       defaultValue={value.coverUrl}
                       required
-                      onChange={(event) => setCoverPreview(event.target.value)}
+                      onChange={(e) => setCoverPreview(e.target.value)}
                     />
                   </Field>
                   {coverPreview.trim() && (
@@ -462,7 +326,7 @@ export function EpisodeEditor() {
                       src={coverPreview.trim()}
                       title={coverCopy.title}
                       episodeNumber={coverCopy.episodeNumber}
-                      categoryName={categories.find((item) => item.id === coverCopy.category)?.name ?? ''}
+                      categoryName={categories.find((c) => c.id === coverCopy.category)?.name ?? ''}
                       alt={`${coverCopy.title || '节目'}的封面预览`}
                     />
                   )}
@@ -498,15 +362,17 @@ export function EpisodeEditor() {
                 </LayerCard.Header>
                 <LayerCard.Body className="admin-fields">
                   <Field label="发布状态" htmlFor="status" required error={errors.status}>
-                    <Select name="status" defaultValue={value.status} onValueChange={() => setDirty(true)}>
-                      <SelectTrigger className="studio-select-trigger" id="status">
-                        <SelectValue />
-                      </SelectTrigger>
-                      <SelectContent className="studio-select-content" collisionPadding={12}>
-                        <SelectItem value="draft">草稿 · 仅工作室可见</SelectItem>
-                        <SelectItem value="published">发布 · 所有人可见</SelectItem>
-                      </SelectContent>
-                    </Select>
+                    <Choice
+                      id="status"
+                      name="status"
+                      label="发布状态"
+                      defaultValue={value.status}
+                      onChange={() => setDirty(true)}
+                      options={[
+                        { value: 'draft', label: '草稿 · 仅工作室可见' },
+                        { value: 'published', label: '发布 · 所有人可见' },
+                      ]}
+                    />
                   </Field>
                   <Field
                     label="发布时间"

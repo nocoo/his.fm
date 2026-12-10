@@ -84,8 +84,7 @@ function VoiceSampleCard({ entry, technical }: { entry: VoicePreviewVoice; techn
                 onClick={sample.retry}
                 aria-label={`重试检查 ${entry.voiceName} 样片`}
               >
-                <RotateCcw size={14} aria-hidden="true" />
-                重试
+                <RotateCcw size={14} aria-hidden="true" /> 重试
               </Button>
             </>
           )}
@@ -107,14 +106,10 @@ export function VoicePreviewContent() {
   const [technical, setTechnical] = useState(false);
   const { filtered, matchingCount, providerCounts, genderOptions } = voicePreviewResults(catalog, filters);
   const filterProviders = voiceProvidersWithSamples(providerCounts);
-
-  function selectProvider(provider: string) {
-    if (provider) setFilters((current) => ({ ...current, provider: provider as VoiceProvider | 'all' }));
-  }
-
-  function selectGender(gender: string) {
-    if (gender) setFilters((current) => ({ ...current, gender: gender as VoiceGender | 'all' }));
-  }
+  const selectProvider = (provider: string) =>
+    provider && setFilters((cur) => ({ ...cur, provider: provider as VoiceProvider | 'all' }));
+  const selectGender = (gender: string) =>
+    gender && setFilters((cur) => ({ ...cur, gender: gender as VoiceGender | 'all' }));
 
   return (
     <section className="admin-page voice-preview-page voice-preview-catalog" aria-label="全部音色预览">
@@ -229,7 +224,7 @@ export function VoicePreviewContent() {
             aria-label="搜索音色"
             placeholder="搜索音色、风格…"
             value={filters.query}
-            onChange={(event) => setFilters((current) => ({ ...current, query: event.target.value }))}
+            onChange={(e) => setFilters((cur) => ({ ...cur, query: e.target.value }))}
           />
         </div>
       </div>
@@ -248,17 +243,21 @@ export function VoicePreviewContent() {
         </label>
       </div>
       {filtered.length === 0 ? (
-        <LayerCard className="voice-empty-results">
-          <Search size={24} aria-hidden="true" />
-          <strong>没有匹配的音色</strong>
-          <p>换个名称、风格或声线试试。</p>
-          <Button
-            variant="outline"
-            size="sm"
-            onClick={() => setFilters({ provider: 'all', gender: 'all', query: '' })}
-          >
-            清除筛选
-          </Button>
+        <LayerCard padding="none">
+          <LayerCard.Empty
+            icon={<Search size={24} aria-hidden="true" />}
+            title="没有匹配的音色"
+            description="换个名称、风格或声线试试。"
+            action={
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={() => setFilters({ provider: 'all', gender: 'all', query: '' })}
+              >
+                清除筛选
+              </Button>
+            }
+          />
         </LayerCard>
       ) : (
         <div className="voice-unified-grid">

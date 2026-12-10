@@ -29,8 +29,7 @@ export function LoginBadge() {
       <div className="admin-login-tools">
         <Button variant="ghost" asChild>
           <Link to="/">
-            <ArrowLeft size={16} />
-            返回网站
+            <ArrowLeft size={16} /> 返回网站
           </Link>
         </Button>
         <ThemeToggle aria-label="切换主题" />
@@ -62,14 +61,12 @@ export function LoginBadge() {
             )}
             {local ? (
               <Button loading={pending} onClick={login}>
-                进入本地工作室
-                <ArrowUpRight size={16} />
+                进入本地工作室 <ArrowUpRight size={16} />
               </Button>
             ) : (
               <Button asChild>
                 <a href="/admin">
-                  通过 Access 登录
-                  <ArrowUpRight size={16} />
+                  通过 Access 登录 <ArrowUpRight size={16} />
                 </a>
               </Button>
             )}

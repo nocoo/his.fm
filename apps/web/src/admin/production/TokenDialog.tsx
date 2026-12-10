@@ -61,7 +61,6 @@ const presetOptions = [
   { value: 'owner', label: '完全控制（高风险）' },
   { value: 'custom', label: '自定义权限' },
 ];
-
 const scopeGroups = [
   { label: '制作与发布', prefixes: ['productions', 'publications', 'episodes'] },
   { label: '分类与提示词', prefixes: ['categories', 'prompts'] },
@@ -79,7 +78,7 @@ export function TokenDialog({ onCreated }: { onCreated: (record: AgentTokenRecor
   const [grants, setGrants] = useState<Scope[]>([...scopePresets.reader]);
   const [confirmed, setConfirmed] = useState(false);
   const highRisk = grants.filter(
-    (scope) => !scope.endsWith(':read') && !['productions:write', 'productions:submit'].includes(scope),
+    (s) => !s.endsWith(':read') && !['productions:write', 'productions:submit'].includes(s),
   );
   return (
     <Dialog
@@ -96,8 +95,7 @@ export function TokenDialog({ onCreated }: { onCreated: (record: AgentTokenRecor
     >
       <DialogTrigger asChild>
         <Button>
-          <Plus size={16} />
-          创建令牌
+          <Plus size={16} /> 创建令牌
         </Button>
       </DialogTrigger>
       <DialogContent
@@ -208,7 +206,7 @@ export function TokenDialog({ onCreated }: { onCreated: (record: AgentTokenRecor
                     >
                       <h3>{group.label}</h3>
                       {scopes
-                        .filter((scope) => group.prefixes.includes(scope.split(':')[0]))
+                        .filter((s) => group.prefixes.includes(s.split(':')[0]))
                         .map((scope) => (
                           <label className="studio-checkbox" key={scope} htmlFor={`grant-${scope}`}>
                             <Checkbox.Item
@@ -235,13 +233,13 @@ export function TokenDialog({ onCreated }: { onCreated: (record: AgentTokenRecor
                   </p>
                   <details>
                     <summary>查看高风险权限</summary>
-                    <p className="admin-muted">{highRisk.map((scope) => scopeLabels[scope]).join('、')}</p>
+                    <p className="admin-muted">{highRisk.map((s) => scopeLabels[s]).join('、')}</p>
                   </details>
                   <label className="studio-checkbox" htmlFor="token-risk-confirmation">
                     <Checkbox
                       id="token-risk-confirmation"
                       checked={confirmed}
-                      onCheckedChange={(value) => setConfirmed(value === true)}
+                      onCheckedChange={(v) => setConfirmed(v === true)}
                       aria-label="我确认授予以上高风险权限"
                       disabled={pending}
                     />

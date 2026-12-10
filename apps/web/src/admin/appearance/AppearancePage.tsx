@@ -1,4 +1,5 @@
 import { Badge, Button, LayerCard } from '@nocoo/basalt';
+import { Banner } from '@nocoo/basalt/components/banner';
 import { PageHeader } from '@nocoo/basalt/components/page-header';
 import { Radio, RadioGroup } from '@nocoo/basalt/components/radio';
 import { ArrowUpRight, Check, Eye, RefreshCw } from '@nocoo/basalt/icons';
@@ -24,14 +25,12 @@ export default function AppearancePage() {
             {vm.selected && (
               <Button variant="outline" asChild>
                 <a href={`${website}/?theme=${vm.selected}`} target="_blank" rel="noopener noreferrer">
-                  <Eye size={16} />
-                  预览所选风格
+                  <Eye size={16} /> 预览所选风格
                 </a>
               </Button>
             )}
             <Button disabled={!vm.dirty || vm.conflict} loading={vm.pending} onClick={() => void vm.save()}>
-              <Check size={16} />
-              应用到公开网站
+              <Check size={16} /> 应用到公开网站
             </Button>
           </>
         }
@@ -60,15 +59,15 @@ export default function AppearancePage() {
               </p>
             </div>
             <div className="identity-downloads">
-              <a href="/brand/logo.svg" download>
-                字标 SVG <ArrowUpRight size={13} />
-              </a>
-              <a href="/brand/symbol.svg" download>
-                符号 SVG <ArrowUpRight size={13} />
-              </a>
-              <a href={themeCoverFrameSrc(vm.selected ?? vm.saved?.theme ?? 'interval')} download>
-                透明框架 SVG <ArrowUpRight size={13} />
-              </a>
+              {[
+                ['/brand/logo.svg', '字标 SVG'],
+                ['/brand/symbol.svg', '符号 SVG'],
+                [themeCoverFrameSrc(vm.selected ?? vm.saved.theme), '透明框架 SVG'],
+              ].map(([href, label]) => (
+                <a key={label} href={href} download>
+                  {label} <ArrowUpRight size={13} />
+                </a>
+              ))}
             </div>
           </LayerCard>
           <div className="appearance-status" role="status">
@@ -94,12 +93,16 @@ export default function AppearancePage() {
             )}
           </LayerCard>
           {vm.conflict && (
-            <LayerCard className="appearance-conflict">
-              <p>已有新的外观设置。你的选择仍保留，请读取最新设置后重新选择。</p>
-              <Button variant="outline" loading={vm.pending} onClick={() => void vm.reload()}>
-                读取最新设置
-              </Button>
-            </LayerCard>
+            <Banner
+              tone="warning"
+              size="sm"
+              description="已有新的外观设置。你的选择仍保留，请读取最新设置后重新选择。"
+              action={
+                <Banner.Action variant="secondary" loading={vm.pending} onClick={() => void vm.reload()}>
+                  读取最新设置
+                </Banner.Action>
+              }
+            />
           )}
           <RadioGroup
             className="appearance-options"
@@ -158,10 +161,10 @@ export default function AppearancePage() {
                   </label>
                   <LayerCard.Body className="appearance-design-details">
                     <ul className="appearance-palette" aria-label={`${theme.name}配色`}>
-                      {theme.palette.map((color, index) => (
-                        <li key={color} title={`${theme.paletteNames[index]} ${color}`}>
+                      {theme.palette.map((color, i) => (
+                        <li key={color} title={`${theme.paletteNames[i]} ${color}`}>
                           <span style={{ background: color }} aria-hidden="true" />
-                          <span>{theme.paletteNames[index]}</span>
+                          <span>{theme.paletteNames[i]}</span>
                           <code>{color}</code>
                         </li>
                       ))}

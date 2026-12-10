@@ -1,9 +1,10 @@
 import { Button, LayerCard, toast } from '@nocoo/basalt';
+import { Banner } from '@nocoo/basalt/components/banner';
 import { PageHeader } from '@nocoo/basalt/components/page-header';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@nocoo/basalt/components/tabs';
-import { ArrowLeft, Trash2 } from '@nocoo/basalt/icons';
+import { Trash2 } from '@nocoo/basalt/icons';
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
-import { Link, useNavigate, useParams, useSearchParams } from 'react-router';
+import { useNavigate, useParams, useSearchParams } from 'react-router';
 import type { Episode } from '../../shared/episode';
 import { type ProductionAction, stageLabels } from '../../shared/production';
 import { useCategories, useProduction, useUnsavedChanges } from '../hooks';
@@ -17,7 +18,7 @@ import {
 import { adminService, productionService } from '../service';
 import { Assets, FinalReview } from './Assets';
 import { BriefForm } from './BriefForm';
-import { Confirm, Failure } from './controls';
+import { BackTitle, Confirm, Failure } from './controls';
 import { PublicationPanel } from './PublicationPanel';
 import { ScriptStage } from './ScriptStage';
 
@@ -28,11 +29,23 @@ const reopenActions = {
   manuscript: 'reopen_script',
   assets: 'reopen_assets',
 } as const;
+const eventLabels: Record<string, string> = {
+  create: '建立节目',
+  edit: '保存内容',
+  upload_cover: '上传封面',
+  upload_audio: '上传音频',
+  detach_cover: '解除封面关联',
+  detach_audio: '解除音频关联',
+};
+const eventLabel = (action: string) =>
+  actionLabels[action as ProductionAction['action']] ??
+  (action.startsWith('record_publication:') ? '记录平台发布' : (eventLabels[action] ?? '更新节目'));
 
 export function ProductionEditor() {
   const { id = '' } = useParams();
   return <Editor key={id} id={id} />;
 }
+
 function Editor({ id }: { id: string }) {
   const vm = useProduction(id);
   const { categories } = useCategories();
@@ -55,22 +68,23 @@ function Editor({ id }: { id: string }) {
     : 'metadata';
   const sourceOpen = source !== null && section === 'metadata';
   const markDirty = (key: Section, value: boolean) =>
-    setDrafts((current) => (current[key] === value ? current : { ...current, [key]: value }));
+    setDrafts((cur) => (cur[key] === value ? cur : { ...cur, [key]: value }));
+
   // biome-ignore lint/correctness/useExhaustiveDependencies: Only the content island should scroll during section navigation.
   useLayoutEffect(() => {
     view.current?.closest('.admin-content-island')?.scrollTo({ top: 0, behavior: 'instant' });
   }, [section, source]);
+
   // biome-ignore lint/correctness/useExhaustiveDependencies: Refresh linked snapshot after production version mutations.
   useEffect(() => {
     const controller = new AbortController();
     adminService
       .list(controller.signal)
-      .then(({ episodes }) =>
-        setLinkedSnapshot(episodes.find((episode) => episode.sourceProductionId === id) ?? null),
-      )
+      .then(({ episodes }) => setLinkedSnapshot(episodes.find((ep) => ep.sourceProductionId === id) ?? null))
       .catch(() => setLinkedSnapshot(null));
     return () => controller.abort();
   }, [id, production?.version]);
+
   if (!production)
     return (
       <div className="admin-page">
@@ -84,6 +98,7 @@ function Editor({ id }: { id: string }) {
         )}
       </div>
     );
+
   const save = async (changes: Changes) => {
     await vm.mutate(() => productionService.update(id, production.version, changes), '改动已保存');
   };
@@ -99,39 +114,29 @@ function Editor({ id }: { id: string }) {
     );
   };
   const missing = finalMissing(production);
-  const categoryName = categories.find((item) => item.id === production.category)?.name ?? '';
+  const categoryName = categories.find((c) => c.id === production.category)?.name ?? '';
   const completed = {
     metadata: Boolean(production.approvals.brief),
     manuscript: Boolean(production.approvals.script),
     assets: ['final_review', 'ready'].includes(production.stage),
   };
-  const deletable = canDeleteProduction(production, linkedSnapshot);
+
   return (
     <div className="admin-page studio-editor" ref={view}>
       {!sourceOpen && (
         <PageHeader
-          title={
-            <span className="studio-title-group">
-              <Button asChild variant="ghost" size="icon">
-                <Link to="/admin" aria-label="返回节目库">
-                  <ArrowLeft size={18} />
-                </Link>
-              </Button>
-              <span>{production.title}</span>
-            </span>
-          }
+          title={<BackTitle to="/admin" backLabel="返回节目库" title={production.title} />}
           description={`第 ${production.episodeNumber} 期 · ${stageLabels[production.stage]} · ${anyDirty ? '有未保存改动' : `已保存 · v${production.version}`}`}
           actions={
             <>
-              {deletable && (
+              {canDeleteProduction(production, linkedSnapshot) && (
                 <Button
                   variant="ghost"
                   disabled={vm.pending || anyDirty}
                   aria-label={`删除 ${production.title}`}
                   onClick={() => setDeleteOpen(true)}
                 >
-                  <Trash2 size={16} />
-                  删除节目
+                  <Trash2 size={16} /> 删除节目
                 </Button>
               )}
               <Button variant="outline" disabled={vm.pending} onClick={() => setReload(true)}>
@@ -143,9 +148,12 @@ function Editor({ id }: { id: string }) {
       )}
       {vm.error && <Failure error={vm.error} />}
       {vm.conflict && (
-        <div className="studio-notice" role="alert">
-          内容版本已更新，你的输入完整保留。刷新前请复制需要保留的草稿，或核对服务端内容后重试。
-        </div>
+        <Banner
+          tone="warning"
+          size="sm"
+          role="alert"
+          description="内容版本已更新，你的输入完整保留。刷新前请复制需要保留的草稿，或核对服务端内容后重试。"
+        />
       )}
       <Tabs value={section} activationMode="manual" onValueChange={(value) => setQuery({ section: value })}>
         {!sourceOpen && (
@@ -158,7 +166,7 @@ function Editor({ id }: { id: string }) {
             ))}
           </TabsList>
         )}
-        {sections.map(({ id: panel }) => (
+        {sections.map(({ id: panel, label }) => (
           <TabsContent
             value={panel}
             key={`${panel}-${formKey}`}
@@ -171,7 +179,7 @@ function Editor({ id }: { id: string }) {
                 value={production}
                 pending={vm.pending}
                 completed={completed.metadata}
-                onDirty={(dirty) => markDirty(panel, dirty)}
+                onDirty={(d) => markDirty(panel, d)}
                 onSave={save}
                 onComplete={(changes) => action('approve_brief', changes)}
               />
@@ -181,7 +189,7 @@ function Editor({ id }: { id: string }) {
                 production={production}
                 pending={vm.pending}
                 dirty={drafts.manuscript ?? false}
-                onDirty={(dirty) => markDirty(panel, dirty)}
+                onDirty={(d) => markDirty(panel, d)}
                 onSave={save}
                 onComplete={(changes) => action('approve_script', changes)}
               />
@@ -192,7 +200,7 @@ function Editor({ id }: { id: string }) {
                 categoryName={categoryName}
                 pending={vm.pending}
                 dirty={drafts.assets ?? false}
-                onDirty={(dirty) => markDirty(panel, dirty)}
+                onDirty={(d) => markDirty(panel, d)}
                 onSave={save}
                 mutate={vm.mutate}
               />
@@ -238,12 +246,9 @@ function Editor({ id }: { id: string }) {
                   production={production}
                   linkedSnapshot={linkedSnapshot}
                   categoryName={categoryName}
-                  pending={
-                    vm.pending ||
-                    Object.entries(drafts).some(([key, dirty]) => key !== 'publication' && dirty)
-                  }
+                  pending={vm.pending || Object.entries(drafts).some(([k, d]) => k !== 'publication' && d)}
                   mutate={vm.mutate}
-                  onDirty={(dirty) => markDirty(panel, dirty)}
+                  onDirty={(d) => markDirty(panel, d)}
                 />
               </div>
             )}
@@ -255,7 +260,7 @@ function Editor({ id }: { id: string }) {
                   disabled={anyDirty || vm.pending}
                   onClick={() => setReopen(panel as keyof typeof reopenActions)}
                 >
-                  重新打开{sections.find((item) => item.id === panel)?.label}
+                  重新打开{label}
                 </Button>
               </div>
             )}
@@ -266,15 +271,13 @@ function Editor({ id }: { id: string }) {
         <details className="studio-records">
           <summary>编辑记录 · {production.events.length}</summary>
           <ol className="studio-history">
-            {production.events.toReversed().map((event) => (
-              <li key={event.id}>
-                <strong>
-                  {actionLabels[event.action as ProductionAction['action']] ?? eventLabel(event.action)}
-                </strong>
+            {production.events.toReversed().map((ev) => (
+              <li key={ev.id}>
+                <strong>{eventLabel(ev.action)}</strong>
                 <p className="admin-muted">
-                  {dateLabel(event.at)} · {event.actor.kind === 'agent' ? '外部 API' : '编辑'}
+                  {dateLabel(ev.at)} · {ev.actor.kind === 'agent' ? '外部 API' : '编辑'}
                 </p>
-                {event.feedback && <p className="studio-prose">{event.feedback}</p>}
+                {ev.feedback && <p className="studio-prose">{ev.feedback}</p>}
               </li>
             ))}
           </ol>
@@ -306,7 +309,7 @@ function Editor({ id }: { id: string }) {
           onConfirm={async () => {
             if (!(await vm.reload())) return false;
             setDrafts({});
-            setFormKey((key) => key + 1);
+            setFormKey((k) => k + 1);
             return true;
           }}
         />
@@ -326,15 +329,4 @@ function Editor({ id }: { id: string }) {
       )}
     </div>
   );
-}
-function eventLabel(action: string) {
-  const labels: Record<string, string> = {
-    create: '建立节目',
-    edit: '保存内容',
-    upload_cover: '上传封面',
-    upload_audio: '上传音频',
-    detach_cover: '解除封面关联',
-    detach_audio: '解除音频关联',
-  };
-  return action.startsWith('record_publication:') ? '记录平台发布' : (labels[action] ?? '更新节目');
 }

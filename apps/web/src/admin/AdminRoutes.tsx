@@ -26,19 +26,9 @@ const AppearancePage = lazy(() => import('./appearance/AppearancePage'));
 const SeoPage = lazy(() => import('./seo/SeoPage'));
 const VoicePreviewPage = lazy(() => import('./voice-preview/VoicePreview'));
 
-function StudioLoading({ label }: { label: string }) {
-  return <LoadingScreen label={label} mark={<BrandSymbol className="admin-loading-mark" />} />;
-}
-
-function StudioPageLoading({ label }: { label: string }) {
-  return (
-    <LoadingScreen
-      className="admin-route-loading"
-      label={label}
-      mark={<BrandSymbol className="admin-loading-mark" />}
-    />
-  );
-}
+const StudioLoading = ({ label, className }: { label: string; className?: string }) => (
+  <LoadingScreen className={className} label={label} mark={<BrandSymbol className="admin-loading-mark" />} />
+);
 
 function RouterLink({ href, ...props }: AnchorHTMLAttributes<HTMLAnchorElement> & { href: string }) {
   return /^(?:https?:|\/\/|mailto:|tel:)/.test(href) ? (
@@ -76,9 +66,7 @@ function AdminProviders({ children }: { children: ReactNode }) {
 }
 
 export function LoginPage() {
-  useEffect(() => {
-    clearClientJsonLd();
-  }, []);
+  useEffect(() => clearClientJsonLd(), []);
   return (
     <AdminProviders>
       <LoginBadge />
@@ -126,64 +114,24 @@ function SessionGate() {
   if (!session) return <StudioLoading label="正在打开工作室" />;
   return (
     <AdminShell session={session}>
-      <Routes>
-        <Route index element={<ProductionList />} />
-        <Route path="productions/new" element={<NewProduction />} />
-        <Route path="productions/:id" element={<ProductionEditor />} />
-        <Route
-          path="categories/:id?"
-          element={
-            <Suspense fallback={<StudioPageLoading label="正在打开栏目管理" />}>
-              <CategoryPage />
-            </Suspense>
-          }
-        />
-        <Route path="connections" element={<ConnectionsPage />} />
-        <Route path="bumpers" element={<BumpersPage />} />
-        <Route
-          path="channel"
-          element={
-            <Suspense fallback={<StudioPageLoading label="正在打开提示词" />}>
-              <ChannelPage />
-            </Suspense>
-          }
-        />
-        <Route
-          path="appearance"
-          element={
-            <Suspense fallback={<StudioPageLoading label="正在打开品牌外观" />}>
-              <AppearancePage />
-            </Suspense>
-          }
-        />
-        <Route
-          path="seo"
-          element={
-            <Suspense fallback={<StudioPageLoading label="正在打开搜索与分享" />}>
-              <SeoPage />
-            </Suspense>
-          }
-        />
-        <Route
-          path="voice-preview"
-          element={
-            <Suspense fallback={<StudioPageLoading label="正在打开音色预览" />}>
-              <VoicePreviewPage />
-            </Suspense>
-          }
-        />
-        <Route
-          path="storage"
-          element={
-            <Suspense fallback={<StudioPageLoading label="正在打开资源管理" />}>
-              <StoragePage />
-            </Suspense>
-          }
-        />
-        <Route path="episodes/new" element={<EpisodeEditor />} />
-        <Route path="episodes/:id" element={<EpisodeEditor />} />
-        <Route path="*" element={<Navigate to="/admin" replace />} />
-      </Routes>
+      <Suspense fallback={<StudioLoading className="admin-route-loading" label="正在打开页面" />}>
+        <Routes>
+          <Route index element={<ProductionList />} />
+          <Route path="productions/new" element={<NewProduction />} />
+          <Route path="productions/:id" element={<ProductionEditor />} />
+          <Route path="categories/:id?" element={<CategoryPage />} />
+          <Route path="connections" element={<ConnectionsPage />} />
+          <Route path="bumpers" element={<BumpersPage />} />
+          <Route path="channel" element={<ChannelPage />} />
+          <Route path="appearance" element={<AppearancePage />} />
+          <Route path="seo" element={<SeoPage />} />
+          <Route path="voice-preview" element={<VoicePreviewPage />} />
+          <Route path="storage" element={<StoragePage />} />
+          <Route path="episodes/new" element={<EpisodeEditor />} />
+          <Route path="episodes/:id" element={<EpisodeEditor />} />
+          <Route path="*" element={<Navigate to="/admin" replace />} />
+        </Routes>
+      </Suspense>
     </AdminShell>
   );
 }

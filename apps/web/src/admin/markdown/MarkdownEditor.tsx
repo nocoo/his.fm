@@ -43,6 +43,80 @@ const highlight = syntaxHighlighting(
     { tag: tags.monospace, fontFamily: 'ui-monospace, monospace' },
   ]),
 );
+const phrases = EditorState.phrases.of({
+  Find: '查找',
+  Replace: '替换',
+  next: '下一个',
+  previous: '上一个',
+  all: '全部',
+  'match case': '区分大小写',
+  regexp: '正则表达式',
+  'by word': '全词匹配',
+  replace: '替换',
+  'replace all': '全部替换',
+  close: '关闭',
+  'No matches': '没有匹配项',
+  'Go to line': '跳转到行',
+  go: '跳转',
+});
+const wrapKey = (marker: string) => (view: EditorView) => {
+  if (view.state.readOnly) return false;
+  view.dispatch(wrapSelection(view.state, marker));
+  return true;
+};
+const formatTools = [
+  { label: '章节标题', icon: Heading2, run: (s: EditorState) => prefixLines(s, '## ') },
+  { label: '加粗', icon: Bold, run: (s: EditorState) => wrapSelection(s, '**') },
+  { label: '斜体', icon: Italic, run: (s: EditorState) => wrapSelection(s, '*') },
+  { label: '项目列表', icon: List, run: (s: EditorState) => prefixLines(s, '- ') },
+  { label: '编号列表', icon: ListOrdered, run: (s: EditorState) => prefixLines(s, '1. ') },
+  { label: '引用', icon: Quote, run: (s: EditorState) => prefixLines(s, '> ') },
+  { label: '链接', icon: Link, run: (s: EditorState) => wrapSelection(s, '[', '](https://)') },
+  { label: '代码', icon: Code, run: (s: EditorState) => wrapSelection(s, '`') },
+];
+const scrollIntoIsland = EditorView.scrollHandler.of((view) => {
+  view.requestMeasure({
+    key: view,
+    read: (ed) => {
+      if (!ed.dom.getClientRects().length) return null;
+      const island = ed.dom.closest('.admin-content-island');
+      const cursor = ed.coordsAtPos(ed.state.selection.main.head);
+      if (!island || !cursor) return null;
+      const bounds = island.getBoundingClientRect();
+      const delta =
+        cursor.top < bounds.top + 100
+          ? cursor.top - bounds.top - 100
+          : cursor.bottom > bounds.bottom - 24
+            ? cursor.bottom - bounds.bottom + 24
+            : 0;
+      return { island, top: island.scrollTop + delta };
+    },
+    write: (m) => {
+      if (m) m.island.scrollTop = m.top;
+    },
+  });
+  return true;
+});
+const baseExtensions = [
+  markdown({ base: markdownLanguage }),
+  highlight,
+  EditorView.lineWrapping,
+  phrases,
+  keymap.of([
+    { key: 'Mod-b', run: wrapKey('**') },
+    { key: 'Mod-i', run: wrapKey('*') },
+  ]),
+  scrollIntoIsland,
+];
+const basicSetup = {
+  lineNumbers: false,
+  foldGutter: false,
+  highlightActiveLineGutter: false,
+  highlightActiveLine: false,
+  autocompletion: false,
+  bracketMatching: false,
+  closeBrackets: false,
+};
 
 export function MarkdownEditor({
   id,
@@ -50,8 +124,6 @@ export function MarkdownEditor({
   value,
   defaultValue = '',
   onChange,
-  onSelection,
-  onComposition,
   name,
   disabled = false,
   maxLength,
@@ -66,8 +138,6 @@ export function MarkdownEditor({
   value?: string;
   defaultValue?: string;
   onChange: (value: string) => void;
-  onSelection?: (selection: { from: number; to: number; text: string }, composing: boolean) => void;
-  onComposition?: (composing: boolean) => void;
   name?: string;
   disabled?: boolean;
   maxLength: number;
@@ -92,9 +162,7 @@ export function MarkdownEditor({
   const overflow = content.length > maxLength;
   const extensions = useMemo(
     () => [
-      markdown({ base: markdownLanguage }),
-      highlight,
-      EditorView.lineWrapping,
+      ...baseExtensions,
       EditorView.contentAttributes.of({
         id,
         'aria-label': label,
@@ -102,75 +170,13 @@ export function MarkdownEditor({
         'aria-invalid': String(invalid || overflow),
         spellcheck: 'false',
       }),
-      EditorState.phrases.of({
-        Find: '查找',
-        Replace: '替换',
-        next: '下一个',
-        previous: '上一个',
-        all: '全部',
-        'match case': '区分大小写',
-        regexp: '正则表达式',
-        'by word': '全词匹配',
-        replace: '替换',
-        'replace all': '全部替换',
-        close: '关闭',
-        'No matches': '没有匹配项',
-        'Go to line': '跳转到行',
-        go: '跳转',
-      }),
-      keymap.of([
-        {
-          key: 'Mod-b',
-          run: (view) => {
-            if (view.state.readOnly) return false;
-            view.dispatch(wrapSelection(view.state, '**'));
-            return true;
-          },
-        },
-        {
-          key: 'Mod-i',
-          run: (view) => {
-            if (view.state.readOnly) return false;
-            view.dispatch(wrapSelection(view.state, '*'));
-            return true;
-          },
-        },
-      ]),
-      EditorView.scrollHandler.of((view) => {
-        view.requestMeasure({
-          key: view,
-          read: (editor) => {
-            if (!editor.dom.getClientRects().length) return null;
-            const island = editor.dom.closest('.admin-content-island');
-            const cursor = editor.coordsAtPos(editor.state.selection.main.head);
-            if (!island || !cursor) return null;
-            const bounds = island.getBoundingClientRect();
-            const delta =
-              cursor.top < bounds.top + 100
-                ? cursor.top - bounds.top - 100
-                : cursor.bottom > bounds.bottom - 24
-                  ? cursor.bottom - bounds.bottom + 24
-                  : 0;
-            return { island, top: island.scrollTop + delta };
-          },
-          write: (measurement) => {
-            if (measurement) measurement.island.scrollTop = measurement.top;
-          },
-        });
-        return true;
-      }),
     ],
     [id, label, overflow, describedBy, invalid],
   );
-  const tools = [
-    { label: '章节标题', icon: Heading2, run: (state: EditorState) => prefixLines(state, '## ') },
-    { label: '加粗', icon: Bold, run: (state: EditorState) => wrapSelection(state, '**') },
-    { label: '斜体', icon: Italic, run: (state: EditorState) => wrapSelection(state, '*') },
-    { label: '项目列表', icon: List, run: (state: EditorState) => prefixLines(state, '- ') },
-    { label: '编号列表', icon: ListOrdered, run: (state: EditorState) => prefixLines(state, '1. ') },
-    { label: '引用', icon: Quote, run: (state: EditorState) => prefixLines(state, '> ') },
-    { label: '链接', icon: Link, run: (state: EditorState) => wrapSelection(state, '[', '](https://)') },
-    { label: '代码', icon: Code, run: (state: EditorState) => wrapSelection(state, '`') },
+  const viewCommands = [
+    { label: '撤销', icon: Undo2, run: undo, disabled: !history.undo, refocus: true },
+    { label: '重做', icon: Redo2, run: redo, disabled: !history.redo, refocus: true },
+    { label: '查找与替换', icon: Search, run: openSearchPanel, disabled: false, refocus: false },
   ];
   return (
     <fieldset className="markdown-editor" data-mode={display} aria-label={`${label}编辑器`}>
@@ -189,16 +195,16 @@ export function MarkdownEditor({
         <CopyButton label="复制 Markdown" read={() => content} disabled={!content} />
         {display !== 'preview' && (
           <fieldset className="markdown-tools" aria-label="Markdown 格式工具">
-            {tools.map(({ label, icon: Icon, run }) => (
+            {formatTools.map(({ label: toolLabel, icon: Icon, run }) => (
               <Button
-                key={label}
+                key={toolLabel}
                 type="button"
                 size="icon"
                 variant="ghost"
-                aria-label={label}
-                title={label}
+                aria-label={toolLabel}
+                title={toolLabel}
                 disabled={disabled}
-                onMouseDown={(event) => event.preventDefault()}
+                onMouseDown={(e) => e.preventDefault()}
                 onClick={() => {
                   const view = editor.current?.view;
                   if (view) {
@@ -211,24 +217,20 @@ export function MarkdownEditor({
               </Button>
             ))}
             <span className="markdown-tool-divider" />
-            {[
-              { label: '撤销', icon: Undo2, run: undo, disabled: !history.undo },
-              { label: '重做', icon: Redo2, run: redo, disabled: !history.redo },
-              { label: '查找与替换', icon: Search, run: openSearchPanel, disabled: false },
-            ].map(({ label, icon: Icon, run, disabled: unavailable }) => (
+            {viewCommands.map(({ label: cmdLabel, icon: Icon, run, disabled: unavailable, refocus }) => (
               <Button
-                key={label}
+                key={cmdLabel}
                 type="button"
                 size="icon"
                 variant="ghost"
-                aria-label={label}
-                title={label}
+                aria-label={cmdLabel}
+                title={cmdLabel}
                 disabled={disabled || unavailable}
                 onClick={() => {
                   const view = editor.current?.view;
                   if (view) {
                     run(view);
-                    if (run !== openSearchPanel) view.focus();
+                    if (refocus) view.focus();
                   }
                 }}
               >
@@ -239,12 +241,7 @@ export function MarkdownEditor({
         )}
       </div>
       <div className="markdown-panes">
-        <div
-          className="markdown-source"
-          hidden={display === 'preview'}
-          onCompositionStart={() => onComposition?.(true)}
-          onCompositionEnd={() => onComposition?.(false)}
-        >
+        <div className="markdown-source" hidden={display === 'preview'}>
           <CodeMirror
             ref={editor}
             value={content}
@@ -254,28 +251,14 @@ export function MarkdownEditor({
             placeholder={placeholder}
             extensions={extensions}
             indentWithTab={false}
-            basicSetup={{
-              lineNumbers: false,
-              foldGutter: false,
-              highlightActiveLineGutter: false,
-              highlightActiveLine: false,
-              autocompletion: false,
-              bracketMatching: false,
-              closeBrackets: false,
-            }}
+            basicSetup={basicSetup}
             onChange={(next) => {
               setDraft(next);
               onChange(next);
             }}
-            onUpdate={({ state, view, selectionSet, focusChanged, docChanged }) => {
-              if (view.hasFocus && (selectionSet || focusChanged || docChanged)) {
-                const { from, to } = state.selection.main;
-                onSelection?.({ from, to, text: state.doc.sliceString(from, to) }, view.composing);
-              }
+            onUpdate={({ state }) => {
               const next = { undo: undoDepth(state) > 0, redo: redoDepth(state) > 0 };
-              setHistory((current) =>
-                current.undo === next.undo && current.redo === next.redo ? current : next,
-              );
+              setHistory((cur) => (cur.undo === next.undo && cur.redo === next.redo ? cur : next));
             }}
           />
         </div>

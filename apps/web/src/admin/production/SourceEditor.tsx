@@ -1,11 +1,11 @@
 import { Button, Field, Input, LayerCard } from '@nocoo/basalt';
 import { PageHeader } from '@nocoo/basalt/components/page-header';
 import { Textarea } from '@nocoo/basalt/components/textarea';
-import { ArrowLeft, ChevronRight, FileText, GitBranch, Link2, Trash2 } from '@nocoo/basalt/icons';
+import { ChevronRight, FileText, GitBranch, Link2, Trash2 } from '@nocoo/basalt/icons';
 import { useState } from 'react';
 import { type ProductionBrief, sourceSchema } from '../../shared/production';
 import { MarkdownEditor } from '../markdown/MarkdownEditor';
-import { Choice, Confirm, Failure } from './controls';
+import { BackTitle, Choice, Confirm, Failure } from './controls';
 
 type Source = ProductionBrief['sources'][number];
 export type SourceDraft = Source;
@@ -27,8 +27,7 @@ export function SourceList({
   return (
     <ul className="studio-source-list" aria-label="原始素材">
       {sources.map((source, index) => {
-        const { label, icon: Icon } =
-          sourceTypes.find((type) => type.value === source.type) ?? sourceTypes[0];
+        const { label, icon: Icon } = sourceTypes.find((t) => t.value === source.type) ?? sourceTypes[0];
         return (
           <li key={source.id}>
             <Button
@@ -76,18 +75,12 @@ export function SourceEditor({
     <div className="admin-page studio-source-editor">
       <PageHeader
         title={
-          <span className="studio-title-group">
-            <Button
-              variant="ghost"
-              size="icon"
-              aria-label="返回资料与素材"
-              disabled={pending}
-              onClick={onBack}
-            >
-              <ArrowLeft size={18} aria-hidden="true" />
-            </Button>
-            <span>{source?.title || (source ? `素材 ${index + 1}` : '素材不存在')}</span>
-          </span>
+          <BackTitle
+            onClick={onBack}
+            disabled={pending}
+            backLabel="返回资料与素材"
+            title={source?.title || (source ? `素材 ${index + 1}` : '素材不存在')}
+          />
         }
       />
       {source ? (
@@ -95,10 +88,8 @@ export function SourceEditor({
           className="studio-stack"
           onSubmit={(event) => {
             event.preventDefault();
-            if (!sourceSchema.safeParse(source).success) {
-              setError('请填写素材内容，链接须使用 HTTPS；标题最多 200 字，正文最多 80,000 字。');
-              return;
-            }
+            if (!sourceSchema.safeParse(source).success)
+              return setError('请填写素材内容，链接须使用 HTTPS；标题最多 200 字，正文最多 80,000 字。');
             onBack();
           }}
         >
@@ -121,7 +112,7 @@ export function SourceEditor({
                     value={source.title}
                     maxLength={200}
                     placeholder="便于识别的标题"
-                    onChange={(event) => onChange({ ...source, title: event.target.value })}
+                    onChange={(e) => onChange({ ...source, title: e.target.value })}
                   />
                 </Field>
               </div>
@@ -147,7 +138,7 @@ export function SourceEditor({
                     required
                     rows={2}
                     placeholder="https://"
-                    onChange={(event) => onChange({ ...source, content: event.target.value })}
+                    onChange={(e) => onChange({ ...source, content: e.target.value })}
                   />
                 )}
               </Field>
@@ -156,8 +147,7 @@ export function SourceEditor({
               <p className="admin-muted">返回会保留输入；素材与其他改动一起通过“保存选题”保存。</p>
               <div className="studio-actions">
                 <Button type="button" variant="ghost" onClick={() => setRemoving(true)}>
-                  <Trash2 size={16} />
-                  移除素材
+                  <Trash2 size={16} /> 移除素材
                 </Button>
                 <Button type="submit">完成编辑</Button>
               </div>

@@ -46,22 +46,64 @@ import { adminBreadcrumbs, errorMessage, sessionDisplayName, sessionInitials } f
 import { EnvironmentSwitch } from './production/EnvironmentSwitch';
 import { adminService, type Session } from './service';
 
-type RailVariant = 'desktop' | 'drawer';
+const NAV_GROUPS = [
+  {
+    label: '内容制作',
+    items: [
+      {
+        href: '/admin',
+        label: '节目库',
+        icon: Library,
+        match: (p: string) =>
+          p === '/admin' ||
+          p === '/admin/' ||
+          p.startsWith('/admin/episodes/') ||
+          p.startsWith('/admin/productions/'),
+      },
+      {
+        href: '/admin/categories',
+        label: '栏目管理',
+        icon: Tags,
+        match: (p: string) => p.startsWith('/admin/categories'),
+      },
+      { href: '/admin/channel', label: '提示词', icon: Compass },
+      { href: '/admin/bumpers', label: '贴片库', icon: AudioLines },
+    ],
+  },
+  {
+    label: '品牌外观',
+    items: [
+      { href: '/admin/appearance', label: '品牌外观', icon: Palette },
+      { href: '/admin/seo', label: '搜索与分享', icon: Search },
+      { href: '/admin/voice-preview', label: '音色预览', icon: AudioWaveform },
+    ],
+  },
+  {
+    label: '全站设置',
+    items: [
+      { href: '/admin/connections', label: '连接管理', icon: Plug },
+      { href: '/admin/storage', label: '资源管理', icon: HardDrive },
+    ],
+  },
+];
 
-interface AdminRailProps {
-  variant: RailVariant;
+function AdminRail({
+  variant,
+  session,
+  onSignOut,
+  onNavigate,
+  onDismiss,
+}: {
+  variant: 'desktop' | 'drawer';
   session: Session;
   onSignOut: () => void;
   onNavigate: (path: string) => void;
   onDismiss?: () => void;
-}
-
-function AdminRail({ variant, session, onSignOut, onNavigate, onDismiss }: AdminRailProps) {
+}) {
   const { themeId, resolved } = useResolvedThemeId();
   const { pathname } = useLocation();
   const { collapsed, peek, peeking, width } = useSidebar();
   const railCollapsed = collapsed && !(peek && peeking);
-  const narrowBrand = !railCollapsed && width < 220;
   const [basaltDark, setBasaltDark] = useState(() => document.documentElement.classList.contains('dark'));
   useEffect(() => {
     const sync = () => setBasaltDark(document.documentElement.classList.contains('dark'));
@@ -70,74 +112,14 @@ function AdminRail({ variant, session, onSignOut, onNavigate, onDismiss }: Admin
     sync();
     return () => observer.disconnect();
   }, []);
-  const isList = pathname === '/admin' || pathname === '/admin/';
-  const groups = [
-    {
-      label: '内容制作',
-      items: [
-        {
-          href: '/admin',
-          label: '节目库',
-          icon: Library,
-          active:
-            isList || pathname.startsWith('/admin/episodes/') || pathname.startsWith('/admin/productions/'),
-        },
-        {
-          href: '/admin/categories',
-          label: '栏目管理',
-          icon: Tags,
-          active: pathname.startsWith('/admin/categories'),
-        },
-        { href: '/admin/channel', label: '提示词', icon: Compass, active: pathname === '/admin/channel' },
-        {
-          href: '/admin/bumpers',
-          label: '贴片库',
-          icon: AudioLines,
-          active: pathname === '/admin/bumpers',
-        },
-      ],
-    },
-    {
-      label: '品牌外观',
-      items: [
-        {
-          href: '/admin/appearance',
-          label: '品牌外观',
-          icon: Palette,
-          active: pathname === '/admin/appearance',
-        },
-        { href: '/admin/seo', label: '搜索与分享', icon: Search, active: pathname === '/admin/seo' },
-        {
-          href: '/admin/voice-preview',
-          label: '音色预览',
-          icon: AudioWaveform,
-          active: pathname === '/admin/voice-preview',
-        },
-      ],
-    },
-    {
-      label: '全站设置',
-      items: [
-        {
-          href: '/admin/connections',
-          label: '连接管理',
-          icon: Plug,
-          active: pathname === '/admin/connections',
-        },
-        { href: '/admin/storage', label: '资源管理', icon: HardDrive, active: pathname === '/admin/storage' },
-      ],
-    },
-  ];
   const displayName = sessionDisplayName(session);
-  const avatar = (
-    <Avatar className="admin-user-avatar">
-      {session.user.avatar ? <AvatarImage src={session.user.avatar} alt={displayName} /> : null}
-      <AvatarFallback>{sessionInitials(displayName)}</AvatarFallback>
-    </Avatar>
-  );
+  const siteEntryClass = 'admin-site-entry bg-basalt-primary text-basalt-primary-foreground';
   return (
     <Sidebar resizable={variant === 'desktop'}>
-      <SidebarHeader className="admin-rail-header" data-narrow-brand={narrowBrand ? '' : undefined}>
+      <SidebarHeader
+        className="admin-rail-header"
+        data-narrow-brand={!railCollapsed && width < 220 ? '' : undefined}
+      >
         <SidebarBrand
           logo={
             <Link
@@ -176,28 +158,27 @@ function AdminRail({ variant, session, onSignOut, onNavigate, onDismiss }: Admin
         {railCollapsed ? (
           <Tooltip>
             <TooltipTrigger asChild>
-              <SidebarIconItem
-                className="admin-site-entry bg-basalt-primary text-basalt-primary-foreground"
-                aria-label="访问网站"
-                href="/"
-              >
+              <SidebarIconItem className={siteEntryClass} aria-label="访问网站" href="/">
                 <Globe size={16} strokeWidth={1.5} aria-hidden="true" />
               </SidebarIconItem>
             </TooltipTrigger>
             <TooltipContent side="right">访问网站</TooltipContent>
           </Tooltip>
         ) : (
-          <SidebarItem className="admin-site-entry bg-basalt-primary text-basalt-primary-foreground" href="/">
+          <SidebarItem className={siteEntryClass} href="/">
             <Globe size={16} strokeWidth={1.5} aria-hidden="true" />
             <span>访问网站</span>
           </SidebarItem>
         )}
         {railCollapsed
-          ? groups.flatMap((group) =>
-              group.items.map(({ href, label, icon: Icon, active }) => (
+          ? NAV_GROUPS.flatMap((group) =>
+              group.items.map(({ href, label, icon: Icon, match }) => (
                 <Tooltip key={href}>
                   <TooltipTrigger asChild>
-                    <SidebarIconItem active={active} onClick={() => onNavigate(href)}>
+                    <SidebarIconItem
+                      active={match ? match(pathname) : pathname === href}
+                      onClick={() => onNavigate(href)}
+                    >
                       <Icon size={16} strokeWidth={1.5} aria-hidden="true" />
                       <span className="sr-only">{label}</span>
                     </SidebarIconItem>
@@ -206,10 +187,14 @@ function AdminRail({ variant, session, onSignOut, onNavigate, onDismiss }: Admin
                 </Tooltip>
               )),
             )
-          : groups.map((group) => (
+          : NAV_GROUPS.map((group) => (
               <SidebarGroup label={group.label} key={group.label}>
-                {group.items.map(({ href, label, icon: Icon, active }) => (
-                  <SidebarItem key={href} active={active} onClick={() => onNavigate(href)}>
+                {group.items.map(({ href, label, icon: Icon, match }) => (
+                  <SidebarItem
+                    key={href}
+                    active={match ? match(pathname) : pathname === href}
+                    onClick={() => onNavigate(href)}
+                  >
                     <Icon size={16} strokeWidth={1.5} />
                     <span>{label}</span>
                   </SidebarItem>
@@ -221,7 +206,12 @@ function AdminRail({ variant, session, onSignOut, onNavigate, onDismiss }: Admin
         <SidebarUser
           name={displayName}
           email={session.user.email}
-          avatar={avatar}
+          avatar={
+            <Avatar className="admin-user-avatar">
+              {session.user.avatar && <AvatarImage src={session.user.avatar} alt={displayName} />}
+              <AvatarFallback>{sessionInitials(displayName)}</AvatarFallback>
+            </Avatar>
+          }
           tooltip={displayName}
           onSignOut={onSignOut}
           signOutLabel="退出登录"
@@ -257,10 +247,10 @@ export function AdminShell({ session, children }: { session: Session; children: 
     media.addEventListener('change', update);
     return () => media.removeEventListener('change', update);
   }, []);
-  function go(path: string) {
+  const go = (path: string) => {
     navigate(path);
     if (compact) setDrawerOpen(false);
-  }
+  };
   async function logout() {
     if (loggingOut) return;
     setLoggingOut(true);
@@ -277,12 +267,7 @@ export function AdminShell({ session, children }: { session: Session; children: 
     <AppShell className="admin-shell">
       {resolved && <ThemeFavicon theme={themeId} />}
       <AppSkipLink>跳至主要内容</AppSkipLink>
-      {!compact && (
-        <SidebarProvider collapsed={collapsed} onCollapsedChange={setCollapsed}>
-          <AdminRail variant="desktop" session={session} onSignOut={logout} onNavigate={go} />
-        </SidebarProvider>
-      )}
-      {compact && (
+      {compact ? (
         <SidebarDrawer
           id={drawerId}
           open={drawerOpen}
@@ -299,18 +284,18 @@ export function AdminShell({ session, children }: { session: Session; children: 
             onDismiss={() => setDrawerOpen(false)}
           />
         </SidebarDrawer>
+      ) : (
+        <SidebarProvider collapsed={collapsed} onCollapsedChange={setCollapsed}>
+          <AdminRail variant="desktop" session={session} onSignOut={logout} onNavigate={go} />
+        </SidebarProvider>
       )}
       <AppMain tabIndex={-1}>
         <AppHeader
           className="admin-header"
-          breadcrumbs={breadcrumbs.map((item, index) => ({
+          breadcrumbs={breadcrumbs.map((item, i) => ({
             ...item,
             label:
-              index === breadcrumbs.length - 1 ? (
-                <span ref={currentBreadcrumb}>{item.label}</span>
-              ) : (
-                item.label
-              ),
+              i === breadcrumbs.length - 1 ? <span ref={currentBreadcrumb}>{item.label}</span> : item.label,
           }))}
           breadcrumbsLabel="面包屑导航"
           leading={

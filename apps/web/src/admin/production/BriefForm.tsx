@@ -2,16 +2,14 @@ import { Button, Field, Input, LayerCard } from '@nocoo/basalt';
 import { Plus } from '@nocoo/basalt/icons';
 import { useEffect, useRef, useState } from 'react';
 import { Link, useSearchParams } from 'react-router';
-import { mentionsSchema } from '../../shared/episode';
 import type { ProductionBrief } from '../../shared/production';
 import { CategorySelect } from '../categories/CategorySelect';
-import { DraftConflicts } from '../draft/DraftConflicts';
 import { useDraft } from '../hooks';
-import { MentionsEditor } from '../MentionsEditor';
+import { MentionsEditor, parseMentionsInput } from '../ListEditors';
 import { MarkdownEditor } from '../markdown/MarkdownEditor';
 import { readBrief } from '../model';
-import { SeoOverrideFields } from '../seo/SeoOverrideFields';
-import { Failure } from './controls';
+import { SeoOverrideFields } from '../seo/SocialPreview';
+import { DraftConflicts, Failure } from './controls';
 import { type SourceDraft, SourceEditor, SourceList } from './SourceEditor';
 
 export function BriefForm({
@@ -47,16 +45,14 @@ export function BriefForm({
   });
   const { sources, category } = draft.value;
   const previousCategory = useRef(category);
-  const sourceIndex = sources.findIndex((source) => source.id === selected);
+  const sourceIndex = sources.findIndex((s) => s.id === selected);
   useEffect(() => {
     if (!suggestEpisodeNumber || previousCategory.current === category) return;
     previousCategory.current = category;
     draft.change('episodeNumber', suggestEpisodeNumber(category));
   }, [category, suggestEpisodeNumber, draft]);
-  const setSources = (sources: SourceDraft[]) => draft.change('sources', sources);
-  useEffect(() => {
-    onDirty(draft.dirty);
-  }, [draft.dirty, onDirty]);
+  const setSources = (next: SourceDraft[]) => draft.change('sources', next);
+  useEffect(() => onDirty(draft.dirty), [draft.dirty, onDirty]);
   const [error, setError] = useState('');
   const openSource = (id: string | null) => {
     const next = new URLSearchParams(query);
@@ -75,26 +71,14 @@ export function BriefForm({
           event.preventDefault();
           const result = readBrief(new FormData(event.currentTarget), sources, draft.value.seo);
           setError(result.error);
-          if (result.data && !draft.conflicts.length) {
-            const mentionsResult = mentionsSchema.safeParse(
-              draft.value.mentions
-                .filter((mention) => mention.name.trim() || mention.description.trim() || mention.url)
-                .map((mention) => ({
-                  name: mention.name.trim(),
-                  description: mention.description.trim(),
-                  ...(mention.url?.trim() ? { url: mention.url.trim() } : {}),
-                })),
-            );
-            if (!mentionsResult.success) {
-              setError(mentionsResult.error.issues[0]?.message ?? '请检查提及信息');
-              return;
-            }
-            const brief = { ...result.data, mentions: mentionsResult.data };
-            const complete =
-              (event.nativeEvent as SubmitEvent).submitter?.getAttribute('value') === 'complete';
-            if (complete && onComplete) await onComplete(brief);
-            else await onSave(brief);
-          }
+          if (!result.data || draft.conflicts.length) return;
+          const parsedMentions = parseMentionsInput(draft.value.mentions);
+          if (!parsedMentions.success)
+            return setError(parsedMentions.error.issues[0]?.message ?? '请检查提及信息');
+          const brief = { ...result.data, mentions: parsedMentions.data };
+          const complete = (event.nativeEvent as SubmitEvent).submitter?.getAttribute('value') === 'complete';
+          if (complete && onComplete) await onComplete(brief);
+          else await onSave(brief);
         }}
       >
         {error && <Failure error={error} />}
@@ -109,7 +93,7 @@ export function BriefForm({
                   id="production-title"
                   name="title"
                   value={draft.value.title}
-                  onChange={(event) => draft.change('title', event.target.value)}
+                  onChange={(e) => draft.change('title', e.target.value)}
                   required
                   maxLength={160}
                   placeholder="一个具体、值得讲清楚的问题"
@@ -150,7 +134,7 @@ export function BriefForm({
                     min={1}
                     max={99999}
                     value={draft.value.episodeNumber}
-                    onChange={(event) => draft.change('episodeNumber', Number(event.target.value))}
+                    onChange={(e) => draft.change('episodeNumber', Number(e.target.value))}
                     required
                   />
                 </Field>
@@ -159,7 +143,7 @@ export function BriefForm({
                     id="production-slug"
                     name="slug"
                     value={draft.value.slug}
-                    onChange={(event) => draft.change('slug', event.target.value)}
+                    onChange={(e) => draft.change('slug', e.target.value)}
                     required
                     pattern="[a-z0-9]+(-[a-z0-9]+)*"
                     maxLength={120}
@@ -187,9 +171,7 @@ export function BriefForm({
                     max={60}
                     step={1}
                     value={draft.value.targetDurationSeconds / 60}
-                    onChange={(event) =>
-                      draft.change('targetDurationSeconds', Number(event.target.value) * 60)
-                    }
+                    onChange={(e) => draft.change('targetDurationSeconds', Number(e.target.value) * 60)}
                     required
                   />
                 </Field>
@@ -199,7 +181,7 @@ export function BriefForm({
                   id="production-tags"
                   name="tags"
                   value={draft.value.tags}
-                  onChange={(event) => draft.change('tags', event.target.value)}
+                  onChange={(e) => draft.change('tags', e.target.value)}
                 />
               </Field>
             </LayerCard.Body>
@@ -243,8 +225,7 @@ export function BriefForm({
                   openSource(id);
                 }}
               >
-                <Plus size={14} />
-                添加素材
+                <Plus size={14} /> 添加素材
               </Button>
             </LayerCard.Header>
             <LayerCard.Body className="studio-stack studio-padding">
@@ -287,11 +268,11 @@ export function BriefForm({
           pending={pending}
           onBack={() => openSource(null)}
           onChange={(source) => {
-            setSources(sources.map((item, index) => (index === sourceIndex ? source : item)));
+            setSources(sources.map((item, i) => (i === sourceIndex ? source : item)));
             onDirty(true);
           }}
           onRemove={() => {
-            setSources(sources.filter((_, index) => index !== sourceIndex));
+            setSources(sources.filter((_, i) => i !== sourceIndex));
             onDirty(true);
             openSource(null);
           }}

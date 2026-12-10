@@ -31,14 +31,18 @@ import { adminService, productionService } from '../service';
 import { Choice, Confirm, Failure } from './controls';
 
 const statusLabels = { draft: '草稿', ready: '待发布', published: '已发布' } as const;
-function Status({ row }: { row: LibraryEntry }) {
-  return (
-    <TagBadge
-      name={statusLabels[row.status]}
-      color={row.status === 'published' ? 'success' : row.status === 'ready' ? 'amber' : 'slate'}
-    />
-  );
-}
+const statusColors = { published: 'success', ready: 'amber', draft: 'slate' } as const;
+
+const Status = ({ row }: { row: LibraryEntry }) => (
+  <TagBadge name={statusLabels[row.status]} color={statusColors[row.status]} />
+);
+
+const DateCell = ({ value }: { value: string }) => (
+  <time className="admin-muted" dateTime={value} title={dateLabel(value)}>
+    {new Date(value).toLocaleDateString('zh-CN')}
+  </time>
+);
+
 function Cover({
   row,
   categoryName,
@@ -70,6 +74,7 @@ function Cover({
     </div>
   );
 }
+
 export function ProductionList() {
   const [rows, setRows] = useState<LibraryEntry[]>([]);
   const [loading, setLoading] = useState(true);
@@ -81,6 +86,7 @@ export function ProductionList() {
   const status = params.get('status') ?? 'all';
   const category = params.get('category') ?? 'all';
   const layout = params.get('view') === 'list' ? 'list' : 'grid';
+
   const load = useCallback(async (signal?: AbortSignal) => {
     setLoading(true);
     setError('');
@@ -96,11 +102,13 @@ export function ProductionList() {
       if (!signal?.aborted) setLoading(false);
     }
   }, []);
+
   useEffect(() => {
     const controller = new AbortController();
     void load(controller.signal);
     return () => controller.abort();
   }, [load]);
+
   function filter(key: string, value: string) {
     // History updates before deferred route renders; retain preceding rapid filter changes.
     const next = new URLSearchParams(window.location.search);
@@ -108,23 +116,25 @@ export function ProductionList() {
     else next.delete(key);
     setParams(next, { replace: true });
   }
+
   const visible = filterLibrary(rows, query, status, category);
   const categoryName = (row: LibraryEntry) =>
-    categories.categories.find((item) => item.id === row.category)?.name ?? row.category;
-  const canDelete = (row: LibraryEntry) => canDeleteLibraryEntry(row);
+    categories.categories.find((c) => c.id === row.category)?.name ?? row.category;
+  const filtered = Boolean(query || status !== 'all' || category !== 'all');
+
   const columns: DataTableColumn<LibraryEntry>[] = [
     {
       id: 'episode',
       header: '节目',
-      sortValue: (row) => row.episodeNumber,
-      accessor: (row) => (
+      sortValue: (r) => r.episodeNumber,
+      accessor: (r) => (
         <div className="admin-episode-cell">
-          <Link to={row.href} tabIndex={-1} aria-hidden="true">
-            <Cover row={row} categoryName={categoryName(row)} thumbnail />
+          <Link to={r.href} tabIndex={-1} aria-hidden="true">
+            <Cover row={r} categoryName={categoryName(r)} thumbnail />
           </Link>
           <div>
-            <Link to={row.href}>{row.title}</Link>
-            <span>{formatEpisodeLabel(categoryName(row), row.episodeNumber)}</span>
+            <Link to={r.href}>{r.title}</Link>
+            <span>{formatEpisodeLabel(categoryName(r), r.episodeNumber)}</span>
           </div>
         </div>
       ),
@@ -132,61 +142,44 @@ export function ProductionList() {
     {
       id: 'status',
       header: '状态',
-      accessor: (row) => (
+      sortValue: (r) => r.status,
+      accessor: (r) => (
         <div className="studio-stack studio-gap-sm">
-          <Status row={row} />
-          <span className="admin-muted">
-            {row.production ? stageLabels[row.production.stage] : '独立节目'}
-          </span>
+          <Status row={r} />
+          <span className="admin-muted">{r.production ? stageLabels[r.production.stage] : '独立节目'}</span>
         </div>
       ),
-      sortValue: (row) => row.status,
     },
     {
       id: 'audio',
       header: '音频',
-      accessor: (row) => <span className="admin-muted">{row.audioUrl ? '已上传' : '待上传'}</span>,
       sortable: false,
+      accessor: (r) => <span className="admin-muted">{r.audioUrl ? '已上传' : '待上传'}</span>,
     },
     {
       id: 'published',
       header: '发布时间',
-      accessor: (row) =>
-        row.publishedAt ? (
-          <time className="admin-muted" dateTime={row.publishedAt} title={dateLabel(row.publishedAt)}>
-            {new Date(row.publishedAt).toLocaleDateString('zh-CN')}
-          </time>
-        ) : (
-          <span className="admin-muted">未发布</span>
-        ),
-      sortValue: (row) => row.publishedAt ?? '',
+      sortValue: (r) => r.publishedAt ?? '',
+      accessor: (r) =>
+        r.publishedAt ? <DateCell value={r.publishedAt} /> : <span className="admin-muted">未发布</span>,
     },
     {
       id: 'updated',
       header: '最近更新',
-      accessor: (row) => (
-        <time className="admin-muted" dateTime={row.updatedAt} title={dateLabel(row.updatedAt)}>
-          {new Date(row.updatedAt).toLocaleDateString('zh-CN')}
-        </time>
-      ),
-      sortValue: (row) => row.updatedAt,
+      sortValue: (r) => r.updatedAt,
+      accessor: (r) => <DateCell value={r.updatedAt} />,
     },
     {
       id: 'actions',
       header: '操作',
       sortable: false,
-      accessor: (row) => (
+      accessor: (r) => (
         <div className="studio-actions">
           <Button variant="ghost" size="sm" asChild>
-            <Link to={row.href}>编辑</Link>
+            <Link to={r.href}>编辑</Link>
           </Button>
-          {canDelete(row) && (
-            <Button
-              variant="ghost"
-              size="icon"
-              aria-label={`删除 ${row.title}`}
-              onClick={() => setDeleting(row)}
-            >
+          {canDeleteLibraryEntry(r) && (
+            <Button variant="ghost" size="icon" aria-label={`删除 ${r.title}`} onClick={() => setDeleting(r)}>
               <Trash2 size={15} />
             </Button>
           )}
@@ -194,16 +187,15 @@ export function ProductionList() {
       ),
     },
   ];
+
   const empty = (
     <LayerCard.Empty
-      title={query || status !== 'all' || category !== 'all' ? '没有符合条件的节目' : '开始准备第一期节目'}
+      title={filtered ? '没有符合条件的节目' : '开始准备第一期节目'}
       description={
-        query || status !== 'all' || category !== 'all'
-          ? '换个关键词，或清除筛选再试试。'
-          : '整理资料、导入逐字稿和成品，在这里管理全部节目。'
+        filtered ? '换个关键词，或清除筛选再试试。' : '整理资料、导入逐字稿和成品，在这里管理全部节目。'
       }
       action={
-        query || status !== 'all' || category !== 'all' ? (
+        filtered ? (
           <Button variant="outline" onClick={() => setParams(layout === 'list' ? { view: 'list' } : {})}>
             清除筛选
           </Button>
@@ -215,6 +207,7 @@ export function ProductionList() {
       }
     />
   );
+
   return (
     <div className="admin-page library-page">
       <PageHeader
@@ -222,16 +215,14 @@ export function ProductionList() {
         description={
           loading && !rows.length
             ? '正在读取节目'
-            : `${rows.length} 期节目 · ${rows.filter((row) => row.status === 'published').length} 期已发布`
+            : `${rows.length} 期节目 · ${rows.filter((r) => r.status === 'published').length} 期已发布`
         }
         actions={
           <>
             <ToggleGroup
               type="single"
               value={layout}
-              onValueChange={(value) => {
-                if (value) filter('view', value);
-              }}
+              onValueChange={(v) => v && filter('view', v)}
               aria-label="节目显示方式"
             >
               <ToggleGroupItem value="grid" aria-label="封面网格">
@@ -252,8 +243,7 @@ export function ProductionList() {
             </Button>
             <Button asChild>
               <Link to="/admin/productions/new">
-                <Plus size={16} />
-                新建节目
+                <Plus size={16} /> 新建节目
               </Link>
             </Button>
           </>
@@ -264,12 +254,12 @@ export function ProductionList() {
               aria-label="搜索节目"
               placeholder="搜索标题、摘要或标签"
               value={query}
-              onChange={(event) => filter('q', event.target.value)}
+              onChange={(e) => filter('q', e.target.value)}
             />
             <Choice
               label="节目状态"
               value={status}
-              onChange={(value) => filter('status', value)}
+              onChange={(v) => filter('status', v)}
               options={[
                 { value: 'all', label: '全部状态' },
                 ...Object.entries(statusLabels).map(([value, label]) => ({ value, label })),
@@ -278,10 +268,10 @@ export function ProductionList() {
             <Choice
               label="节目栏目"
               value={category}
-              onChange={(value) => filter('category', value)}
+              onChange={(v) => filter('category', v)}
               options={[
                 { value: 'all', label: '全部栏目' },
-                ...categories.categories.map((item) => ({ value: item.id, label: item.name })),
+                ...categories.categories.map((c) => ({ value: c.id, label: c.name })),
               ]}
             />
           </div>
@@ -295,7 +285,7 @@ export function ProductionList() {
               aria-label="节目库列表"
               data={visible}
               columns={columns}
-              getRowId={(row) => row.id}
+              getRowId={(r) => r.id}
               loading={loading}
               error={error || undefined}
               onRetry={() => void load()}
@@ -309,8 +299,8 @@ export function ProductionList() {
           {error && <Failure error={error} retry={() => void load()} />}
           {loading && !rows.length ? (
             <section className="library-grid" aria-label="正在加载节目">
-              {['one', 'two', 'three', 'four', 'five', 'six'].map((key) => (
-                <LayerCard key={key} className="library-loading">
+              {[1, 2, 3, 4, 5, 6].map((n) => (
+                <LayerCard key={n} className="library-loading">
                   <LayerCard.Loading label="正在读取节目" />
                 </LayerCard>
               ))}
@@ -345,7 +335,7 @@ export function ProductionList() {
                           </Link>
                         </Button>
                       )}
-                      {canDelete(row) && (
+                      {canDeleteLibraryEntry(row) && (
                         <Button
                           variant="ghost"
                           size="icon"
@@ -373,7 +363,7 @@ export function ProductionList() {
               await productionService.remove(deleting.production.id, deleting.production.version);
             else if (deleting.episode)
               await adminService.remove(deleting.episode.id, deleting.episode.version);
-            setRows((current) => current.filter((row) => row.id !== deleting.id));
+            setRows((cur) => cur.filter((r) => r.id !== deleting.id));
             toast.success('节目已删除');
           }}
         />

@@ -7,7 +7,9 @@ import {
   DialogTitle,
   Input,
   LayerCard,
+  TablePager,
 } from '@nocoo/basalt';
+import { Banner } from '@nocoo/basalt/components/banner';
 import { PageHeader } from '@nocoo/basalt/components/page-header';
 import { StatCard, StatGrid } from '@nocoo/basalt/components/stat-card';
 import { TagBadge } from '@nocoo/basalt/components/tag-badge';
@@ -23,18 +25,23 @@ import { useStorage } from './useStorage';
 import './storage.css';
 
 const icons = { image: ImageIcon, audio: AudioLines, video: Video, other: File };
+const stateColor = { unused: 'amber', referenced: 'success', protected: 'slate', recent: 'slate' } as const;
+const isRaster = (o: StorageObject) => o.kind === 'image' && !o.key.toLowerCase().endsWith('.svg');
+const reasonText = (o: StorageObject) =>
+  `${o.reasons.join('；')}${
+    o.state === 'unused'
+      ? o.purgeAfter
+        ? ` · 预计自动清理：${dateLabel(o.purgeAfter)}`
+        : ' · 待定时巡检入队（宽限 7 天）'
+      : ''
+  }`;
 
 function Preview({ object, close }: { object: StorageObject; close: () => void }) {
   const [failed, setFailed] = useState(false);
   const url = storageMediaUrl(object.key);
-  const raster = object.kind === 'image' && !object.key.toLowerCase().endsWith('.svg');
+  const raster = isRaster(object);
   return (
-    <Dialog
-      open
-      onOpenChange={(open) => {
-        if (!open) close();
-      }}
-    >
+    <Dialog open onOpenChange={(open) => !open && close()}>
       <DialogContent size="lg" className="storage-preview">
         <DialogTitle>资源预览</DialogTitle>
         <DialogDescription className="studio-wrap">{object.key}</DialogDescription>
@@ -67,14 +74,7 @@ function Preview({ object, close }: { object: StorageObject; close: () => void }
             disabled={getEnvironment() === 'local'}
           />
         </div>
-        <p className="admin-muted">
-          {object.reasons.join('；')}
-          {object.state === 'unused'
-            ? object.purgeAfter
-              ? ` · 预计自动清理：${dateLabel(object.purgeAfter)}`
-              : ' · 待定时巡检入队（宽限 7 天）'
-            : ''}
-        </p>
+        <p className="admin-muted">{reasonText(object)}</p>
       </DialogContent>
     </Dialog>
   );
@@ -93,16 +93,47 @@ export default function StoragePage() {
   const visible = filterStorage(vm.objects, query, kind, state, sort);
   const pages = Math.max(1, Math.ceil(visible.length / 30));
   const currentPage = Math.min(page, pages);
-  const selected = vm.objects.filter((object) => vm.selected.has(object.key));
-  const selectedBytes = selected.reduce((total, object) => total + object.size, 0);
+  const selected = vm.objects.filter((o) => vm.selected.has(o.key));
+  const selectedBytes = selected.reduce((total, o) => total + o.size, 0);
   const busy = vm.loading || vm.cleaning;
-  const deleted = vm.results.filter((item) => item.status === 'deleted');
-  const remaining = vm.results.filter((item) => item.status !== 'deleted');
+  const deleted = vm.results.filter((r) => r.status === 'deleted');
+  const remaining = vm.results.filter((r) => r.status !== 'deleted');
+  const envLabel = getEnvironment() === 'local' ? '本地' : '生产';
+  const filters = [
+    {
+      label: '资源类型',
+      value: kind,
+      set: setKind,
+      options: [
+        { value: 'all', label: '全部类型' },
+        ...storageKinds.map((v) => ({ value: v, label: storageKindLabels[v] })),
+      ],
+    },
+    {
+      label: '引用状态',
+      value: state,
+      set: setState,
+      options: [
+        { value: 'all', label: '全部状态' },
+        ...Object.entries(storageStateLabels).map(([value, label]) => ({ value, label })),
+      ],
+    },
+    {
+      label: '资源排序',
+      value: sort,
+      set: setSort,
+      options: [
+        { value: 'size', label: '大文件优先' },
+        { value: 'newest', label: '最新上传' },
+        { value: 'oldest', label: '最早上传' },
+      ],
+    },
+  ];
   return (
     <div className="admin-page storage-page">
       <PageHeader
         title="资源管理"
-        description={`his-fm · ${getEnvironment() === 'local' ? '本地' : '生产'}存储`}
+        description={`his-fm · ${envLabel}存储`}
         actions={
           <Button
             variant="outline"
@@ -130,13 +161,11 @@ export default function StoragePage() {
           subtitle={`${summary.unusedCount} 个文件`}
         />
       </StatGrid>
-      <div className="studio-notice">
-        <p>
-          R2 仅存生产 CDN 资产（归档文件请存 Google Drive
-          his.fm/）。节目引用、运行期品牌素材、清单内音色样片与最近 24 小时上传受保护；未引用的临时上传满 24
-          小时、其余失引文件满 7 天宽限期后由定时任务自动清理，也可手动提前删除。
-        </p>
-      </div>
+      <Banner
+        tone="info"
+        size="sm"
+        description="R2 仅存生产 CDN 资产（归档文件请存 Google Drive his.fm/）。节目引用、运行期品牌素材、清单内音色样片与最近 24 小时上传受保护；未引用的临时上传满 24 小时、其余失引文件满 7 天宽限期后由定时任务自动清理，也可手动提前删除。"
+      />
       <p role="status" className="admin-muted">
         {vm.loading
           ? `正在分页扫描，已发现 ${summary.count} 个文件…`
@@ -173,61 +202,32 @@ export default function StoragePage() {
               aria-label="搜索资源"
               placeholder="文件名或引用节目"
               value={query}
-              onChange={(event) => {
-                setQuery(event.target.value);
+              onChange={(e) => {
+                setQuery(e.target.value);
                 setPage(1);
               }}
             />
-            <Choice
-              label="资源类型"
-              value={kind}
-              onChange={(value) => {
-                setKind(value);
-                setPage(1);
-              }}
-              options={[
-                { value: 'all', label: '全部类型' },
-                ...storageKinds.map((value) => ({ value, label: storageKindLabels[value] })),
-              ]}
-            />
-            <Choice
-              label="引用状态"
-              value={state}
-              onChange={(value) => {
-                setState(value);
-                setPage(1);
-              }}
-              options={[
-                { value: 'all', label: '全部状态' },
-                ...Object.entries(storageStateLabels).map(([value, label]) => ({ value, label })),
-              ]}
-            />
-            <Choice
-              label="资源排序"
-              value={sort}
-              onChange={(value) => {
-                setSort(value);
-                setPage(1);
-              }}
-              options={[
-                { value: 'size', label: '大文件优先' },
-                { value: 'newest', label: '最新上传' },
-                { value: 'oldest', label: '最早上传' },
-              ]}
-            />
+            {filters.map(({ label, value, set, options }) => (
+              <Choice
+                key={label}
+                label={label}
+                value={value}
+                options={options}
+                onChange={(next) => {
+                  set(next);
+                  setPage(1);
+                }}
+              />
+            ))}
           </div>
           <div className="studio-row">
             <div className="studio-actions">
               <Button
                 variant="outline"
                 size="sm"
-                disabled={!vm.complete || busy || !visible.some((object) => object.state === 'unused')}
+                disabled={!vm.complete || busy || !visible.some((o) => o.state === 'unused')}
                 onClick={() =>
-                  vm.setSelected(
-                    new Set(
-                      visible.filter((object) => object.state === 'unused').map((object) => object.key),
-                    ),
-                  )
+                  vm.setSelected(new Set(visible.filter((o) => o.state === 'unused').map((o) => o.key)))
                 }
               >
                 选择筛选结果中可清理的文件
@@ -269,7 +269,7 @@ export default function StoragePage() {
                   aria-label={`预览 ${object.key}`}
                   onClick={() => setPreview(object)}
                 >
-                  {object.kind === 'image' && !object.key.toLowerCase().endsWith('.svg') ? (
+                  {isRaster(object) ? (
                     <img loading="lazy" src={storageMediaUrl(object.key)} alt="" />
                   ) : (
                     <Icon size={24} strokeWidth={1.5} />
@@ -278,34 +278,17 @@ export default function StoragePage() {
                 <div className="storage-info">
                   <strong>{object.key}</strong>
                   <div className="storage-meta">
-                    <TagBadge
-                      name={storageStateLabels[object.state]}
-                      color={
-                        object.state === 'unused'
-                          ? 'amber'
-                          : object.state === 'referenced'
-                            ? 'success'
-                            : 'slate'
-                      }
-                    />
+                    <TagBadge name={storageStateLabels[object.state]} color={stateColor[object.state]} />
                     <span>
                       {storageKindLabels[object.kind]} · {dateLabel(object.uploaded)}
                     </span>
                   </div>
-                  <span className="admin-muted">
-                    {object.reasons.join('；')}
-                    {object.state === 'unused'
-                      ? object.purgeAfter
-                        ? ` · 预计自动清理：${dateLabel(object.purgeAfter)}`
-                        : ' · 待定时巡检入队（宽限 7 天）'
-                      : ''}
-                  </span>
+                  <span className="admin-muted">{reasonText(object)}</span>
                 </div>
                 <div className="storage-size">
                   <strong>{formatBytes(object.size)}</strong>
                   <Button variant="ghost" size="sm" onClick={() => setPreview(object)}>
-                    <Play size={13} />
-                    预览
+                    <Play size={13} /> 预览
                   </Button>
                 </div>
               </li>
@@ -318,35 +301,20 @@ export default function StoragePage() {
             description={vm.loading ? '扫描结果会逐页出现。' : '可尝试调整筛选条件或重新扫描。'}
           />
         )}
-        <div className="studio-row studio-padding">
-          <span className="admin-muted">
-            筛选后 {visible.length} 个 · 第 {currentPage} / {pages} 页
-          </span>
-          <div className="studio-actions">
-            <Button
-              variant="outline"
-              size="sm"
-              disabled={currentPage === 1}
-              onClick={() => setPage(currentPage - 1)}
-            >
-              上一页
-            </Button>
-            <Button
-              variant="outline"
-              size="sm"
-              disabled={currentPage === pages}
-              onClick={() => setPage(currentPage + 1)}
-            >
-              下一页
-            </Button>
-          </div>
-        </div>
+        <TablePager
+          className="studio-padding"
+          page={currentPage}
+          pageSize={30}
+          totalCount={visible.length}
+          onPageChange={setPage}
+          formatRange={() => `筛选后 ${visible.length} 个 · 第 ${currentPage} / ${pages} 页`}
+        />
       </LayerCard>
       {preview && <Preview key={preview.key} object={preview} close={() => setPreview(null)} />}
       {confirm && (
         <Confirm
           title="永久删除选中资源"
-          description={`将从${getEnvironment() === 'local' ? '本地' : '生产'} R2 删除 ${selected.length} 个文件，预计释放 ${formatBytes(selectedBytes)}（包含筛选外已选文件）。请先确认站外没有使用这些链接；CDN 缓存可能暂时保留副本。`}
+          description={`将从${envLabel} R2 删除 ${selected.length} 个文件，预计释放 ${formatBytes(selectedBytes)}（包含筛选外已选文件）。请先确认站外没有使用这些链接；CDN 缓存可能暂时保留副本。`}
           onClose={() => setConfirm(false)}
           onConfirm={vm.cleanup}
         />

@@ -1,6 +1,5 @@
 import { Button } from '@nocoo/basalt';
 import { PageHeader } from '@nocoo/basalt/components/page-header';
-import { ArrowLeft } from '@nocoo/basalt/icons';
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router';
 import type { Episode } from '../../shared/episode';
@@ -9,7 +8,7 @@ import { useCategories, useUnsavedChanges } from '../hooks';
 import { emptyBrief, errorMessage, nextEpisodeNumberForCategory } from '../model';
 import { adminService, productionService } from '../service';
 import { BriefForm } from './BriefForm';
-import { Failure } from './controls';
+import { BackTitle, Failure } from './controls';
 
 export function NewProduction() {
   const navigate = useNavigate();
@@ -26,11 +25,10 @@ export function NewProduction() {
   useEffect(() => {
     const controller = new AbortController();
     void Promise.all([productionService.list(controller.signal), adminService.list(controller.signal)])
-      .then(([productions, episodes]) => {
-        if (!controller.signal.aborted) {
-          setCatalog({ productions: productions.productions, episodes: episodes.episodes });
-        }
-      })
+      .then(
+        ([p, e]) =>
+          !controller.signal.aborted && setCatalog({ productions: p.productions, episodes: e.episodes }),
+      )
       .catch(() => {});
     return () => controller.abort();
   }, []);
@@ -51,16 +49,7 @@ export function NewProduction() {
     <div className="admin-page" ref={view}>
       {source === null && (
         <PageHeader
-          title={
-            <span className="studio-title-group">
-              <Button asChild variant="ghost" size="icon">
-                <Link to="/admin" aria-label="返回节目库">
-                  <ArrowLeft size={18} />
-                </Link>
-              </Button>
-              <span>新建节目</span>
-            </span>
-          }
+          title={<BackTitle to="/admin" backLabel="返回节目库" title="新建节目" />}
           actions={
             <Button asChild variant="outline">
               <Link to="/admin/episodes/new">直接录入成品</Link>

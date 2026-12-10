@@ -2,24 +2,31 @@ import { Button, Field, Input, LayerCard, toast } from '@nocoo/basalt';
 import { IconPicker } from '@nocoo/basalt/components/icon-picker';
 import { PageHeader } from '@nocoo/basalt/components/page-header';
 import { TagColorPicker } from '@nocoo/basalt/components/tag-color-picker';
-import { ArrowLeft, Pencil, Plus, Save, Trash2 } from '@nocoo/basalt/icons';
+import { Pencil, Plus, Save, Trash2 } from '@nocoo/basalt/icons';
 import { useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router';
 import { type Category, categoryColors, categoryIcons, type PublicCategory } from '../../shared/category';
 import { categoryIconComponents } from '../../shared/category-icons';
 import { ReadingText } from '../../shared/ReadingText';
 import { useCategories } from '../hooks';
-import { Confirm, Failure } from '../production/controls';
-import { SeoOverrideFields } from '../seo/SeoOverrideFields';
+import { BackTitle, Confirm, Failure } from '../production/controls';
+import { SeoOverrideFields } from '../seo/SocialPreview';
 import { categoryService } from '../service';
 import { CategoryBadge } from './CategoryBadge';
 import { useCategory } from './useCategory';
 import './categories.css';
 
+const iconOptions = categoryIcons.map((value) => {
+  const Icon = categoryIconComponents[value];
+  return { value, label: value, icon: <Icon size={16} strokeWidth={1.5} /> };
+});
+const colorLabels = { slate: '灰', blue: '蓝', violet: '紫', teal: '青', amber: '琥珀', rose: '玫瑰' };
+
 export default function CategoryPage() {
   const { id } = useParams();
   return id ? <CategoryEditor key={id} id={id} /> : <CategoryList />;
 }
+
 function CategoryList() {
   const vm = useCategories();
   const [deleting, setDeleting] = useState<PublicCategory | null>(null);
@@ -30,8 +37,7 @@ function CategoryList() {
         actions={
           <Button asChild>
             <Link to="/admin/categories/new">
-              <Plus size={16} />
-              新建栏目
+              <Plus size={16} /> 新建栏目
             </Link>
           </Button>
         }
@@ -85,6 +91,7 @@ function CategoryList() {
     </div>
   );
 }
+
 function CategoryEditor({ id }: { id: string }) {
   const vm = useCategory(id);
   const navigate = useNavigate();
@@ -96,30 +103,25 @@ function CategoryEditor({ id }: { id: string }) {
       if (id === 'new' || result.id !== id) navigate(`/admin/categories/${result.id}`, { replace: true });
     }
   };
-  const saveButton = (
-    <Button
-      loading={vm.pending}
-      disabled={!vm.dirty || !vm.value.name.trim() || Boolean(vm.conflict)}
-      onClick={() => void save()}
-    >
-      <Save size={16} />
-      保存栏目
-    </Button>
-  );
   return (
     <div className="admin-page category-editor">
       <PageHeader
         title={
-          <span className="category-page-title">
-            <Button asChild variant="ghost" size="icon">
-              <Link to="/admin/categories" aria-label="返回栏目管理">
-                <ArrowLeft size={18} />
-              </Link>
-            </Button>
-            {id === 'new' ? '新建栏目' : (vm.saved?.name ?? '编辑栏目')}
-          </span>
+          <BackTitle
+            to="/admin/categories"
+            backLabel="返回栏目管理"
+            title={id === 'new' ? '新建栏目' : (vm.saved?.name ?? '编辑栏目')}
+          />
         }
-        actions={saveButton}
+        actions={
+          <Button
+            loading={vm.pending}
+            disabled={!vm.dirty || !vm.value.name.trim() || Boolean(vm.conflict)}
+            onClick={() => void save()}
+          >
+            <Save size={16} /> 保存栏目
+          </Button>
+        }
       />
       {vm.error && (
         <Failure error={vm.error} retry={!vm.saved && id !== 'new' ? () => void vm.load() : undefined} />
@@ -132,15 +134,18 @@ function CategoryEditor({ id }: { id: string }) {
         <>
           <LayerCard className="studio-stack">
             <div className="category-fields">
-              <Field label="栏目 ID" htmlFor="category-id">
+              <Field
+                label="栏目 ID"
+                htmlFor="category-id"
+                hint="小写英文与连字符；保存时会同步更新已关联节目与制作任务。"
+              >
                 <Input
                   id="category-id"
                   value={vm.nextId}
                   maxLength={120}
                   disabled={vm.pending || id === 'new'}
-                  onChange={(event) => vm.setNextId(event.target.value)}
+                  onChange={(e) => vm.setNextId(e.target.value)}
                 />
-                <p className="admin-muted">小写英文与连字符；保存时会同步更新已关联节目与制作任务。</p>
               </Field>
               <Field label="栏目名称" htmlFor="category-name" required>
                 <Input
@@ -148,7 +153,7 @@ function CategoryEditor({ id }: { id: string }) {
                   value={vm.value.name}
                   maxLength={80}
                   disabled={vm.pending}
-                  onChange={(event) => vm.setValue({ ...vm.value, name: event.target.value })}
+                  onChange={(e) => vm.setValue({ ...vm.value, name: e.target.value })}
                 />
               </Field>
               <Field label="Lucide 图标">
@@ -159,10 +164,7 @@ function CategoryEditor({ id }: { id: string }) {
                   disabled={vm.pending}
                   searchPlaceholder="搜索图标"
                   emptyLabel="没有匹配图标"
-                  options={categoryIcons.map((value) => {
-                    const Icon = categoryIconComponents[value];
-                    return { value, label: value, icon: <Icon size={16} strokeWidth={1.5} /> };
-                  })}
+                  options={iconOptions}
                 />
               </Field>
             </div>
@@ -171,7 +173,7 @@ function CategoryEditor({ id }: { id: string }) {
                 label="栏目颜色"
                 value={vm.value.color}
                 colors={categoryColors}
-                labels={{ slate: '灰', blue: '蓝', violet: '紫', teal: '青', amber: '琥珀', rose: '玫瑰' }}
+                labels={colorLabels}
                 onValueChange={(color) => vm.setValue({ ...vm.value, color: color as typeof vm.value.color })}
                 disabled={vm.pending}
               />

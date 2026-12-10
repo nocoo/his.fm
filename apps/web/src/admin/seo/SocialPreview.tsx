@@ -1,15 +1,80 @@
-import { Button, LayerCard } from '@nocoo/basalt';
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from '@nocoo/basalt/components/select';
-import { useId, useState } from 'react';
-import type { ResolvedPageSeo } from '../../shared/seo';
-import { type SocialPlatform, socialPlatforms } from '../model';
+import { Button, DescriptionList, Field, Input, LayerCard, Switch } from '@nocoo/basalt';
+import { Textarea } from '@nocoo/basalt/components/textarea';
+import { useEffect, useId, useState } from 'react';
+import type { Episode } from '../../shared/episode';
+import type { ResolvedPageSeo, SeoOverride, SiteSeo } from '../../shared/seo';
+import { getEnvironment } from '../environment';
+import { useCategories } from '../hooks';
+import { episodeSocialPreview, errorMessage, type SocialPlatform, socialPlatforms } from '../model';
+import { Choice, Failure } from '../production/controls';
+import { siteSeoService } from '../service';
 import './social-preview.css';
+
+export function SeoOverrideFields({
+  value,
+  disabled,
+  onChange,
+  idPrefix = 'seo',
+}: {
+  value: SeoOverride;
+  disabled?: boolean;
+  onChange: (next: SeoOverride) => void;
+  idPrefix?: string;
+}) {
+  const set = <K extends keyof SeoOverride>(key: K, raw: string) =>
+    onChange({ ...value, [key]: raw.trim() || undefined });
+  return (
+    <div className="admin-fields">
+      <Field
+        label="SEO 标题"
+        htmlFor={`${idPrefix}-title`}
+        hint="写清具体主题，避免只用栏目名或日期；留空则使用页面默认标题。"
+      >
+        <Input
+          id={`${idPrefix}-title`}
+          value={value.title ?? ''}
+          maxLength={120}
+          disabled={disabled}
+          placeholder="自定义搜索结果与分享标题"
+          onChange={(e) => set('title', e.target.value)}
+        />
+      </Field>
+      <Field label="SEO 描述" htmlFor={`${idPrefix}-description`} hint="留空则使用摘要或站点默认描述。">
+        <Textarea
+          id={`${idPrefix}-description`}
+          value={value.description ?? ''}
+          rows={3}
+          maxLength={320}
+          disabled={disabled}
+          placeholder="一句话说明这一页适合谁、会看到什么"
+          onChange={(e) => set('description', e.target.value)}
+        />
+      </Field>
+      <Field
+        label="分享图地址"
+        htmlFor={`${idPrefix}-og-image`}
+        hint="HTTPS 或站内 /brand/、/images/、/media/ 路径；节目留空使用专属 share.jpg，其他页面使用站点分享图。"
+      >
+        <Input
+          id={`${idPrefix}-og-image`}
+          value={value.ogImageUrl ?? ''}
+          maxLength={2048}
+          disabled={disabled}
+          placeholder="https://… 或 /images/episode-01.webp"
+          onChange={(e) => set('ogImageUrl', e.target.value)}
+        />
+      </Field>
+      <Field label="不编入索引" htmlFor={`${idPrefix}-noindex`} hint="开启后公开页会输出 noindex。">
+        <Switch
+          id={`${idPrefix}-noindex`}
+          checked={Boolean(value.noindex)}
+          disabled={disabled}
+          onCheckedChange={(checked) => onChange({ ...value, noindex: checked || undefined })}
+        />
+      </Field>
+    </div>
+  );
+}
 
 export function SocialPreview({
   seo,
@@ -30,27 +95,26 @@ export function SocialPreview({
   const platformLabel = socialPlatforms.find((item) => item.id === platform)?.label;
   const showImage = imageAvailable && failedImage !== seo.ogImageUrl;
   const host = new URL(seo.canonical).host;
+  const metadata = [
+    ['og:title / twitter:title', seo.title],
+    ['og:description / twitter:description', seo.description],
+    ['og:url / canonical', seo.canonical],
+    ['og:image / twitter:image', unsavedRecord ? '保存节目后生成分享图地址' : seo.ogImageUrl],
+    ['站点名称（站点设置）', siteName],
+    ['twitter:card', 'summary_large_image'],
+    ['robots', seo.noindex ? 'noindex, follow' : 'index, follow'],
+  ] as const;
   return (
     <LayerCard padding="none" className="social-preview">
       <LayerCard.Header className="social-preview-heading">
         <strong id={labelId}>社交分享预览</strong>
-        <Select
+        <Choice
+          label="社交预览平台"
+          className="social-preview-selector"
           value={platform}
-          onValueChange={(value) => {
-            if (socialPlatforms.some((item) => item.id === value)) setPlatform(value as SocialPlatform);
-          }}
-        >
-          <SelectTrigger aria-label="社交预览平台" className="social-preview-selector">
-            <SelectValue />
-          </SelectTrigger>
-          <SelectContent className="studio-select-content" collisionPadding={12}>
-            {socialPlatforms.map((item) => (
-              <SelectItem key={item.id} value={item.id}>
-                {item.label}
-              </SelectItem>
-            ))}
-          </SelectContent>
-        </Select>
+          options={socialPlatforms.map((item) => ({ value: item.id, label: item.label }))}
+          onChange={(value) => setPlatform(value as SocialPlatform)}
+        />
       </LayerCard.Header>
       <LayerCard.Body className="studio-stack">
         <p className="admin-muted">{notice}</p>
@@ -90,24 +154,85 @@ export function SocialPreview({
         </p>
         <details className="social-preview-metadata">
           <summary>查看实际解析的 SEO 元数据</summary>
-          <dl aria-labelledby={labelId}>
-            <dt>og:title / twitter:title</dt>
-            <dd>{seo.title}</dd>
-            <dt>og:description / twitter:description</dt>
-            <dd>{seo.description}</dd>
-            <dt>og:url / canonical</dt>
-            <dd>{seo.canonical}</dd>
-            <dt>og:image / twitter:image</dt>
-            <dd>{unsavedRecord ? '保存节目后生成分享图地址' : seo.ogImageUrl}</dd>
-            <dt>站点名称（站点设置）</dt>
-            <dd>{siteName}</dd>
-            <dt>twitter:card</dt>
-            <dd>summary_large_image</dd>
-            <dt>robots</dt>
-            <dd>{seo.noindex ? 'noindex, follow' : 'index, follow'}</dd>
-          </dl>
+          <DescriptionList columns={1} aria-labelledby={labelId}>
+            {metadata.map(([term, val]) => (
+              <DescriptionList.Item key={term} term={term}>
+                {val}
+              </DescriptionList.Item>
+            ))}
+          </DescriptionList>
         </details>
       </LayerCard.Body>
     </LayerCard>
+  );
+}
+
+export function EpisodeSocialPreview({
+  episode,
+  saved,
+  notice = '文字跟随当前编辑；未保存内容不会改变公开页面。图片仅显示已公开且未改动的分享图。',
+}: {
+  episode: Episode;
+  saved?: Episode;
+  notice?: string;
+}) {
+  const [site, setSite] = useState<SiteSeo | null>(null);
+  const [error, setError] = useState('');
+  const [attempt, setAttempt] = useState(0);
+  const { categories, error: categoryError, loading, load } = useCategories();
+  const categoryName = categories.find((item) => item.id === episode.category)?.name;
+  const origin = getEnvironment() === 'production' ? 'https://his.fm' : window.location.origin;
+  const [preview, setPreview] = useState<{
+    episode: Episode;
+    saved?: Episode;
+    site: SiteSeo;
+    categoryName: string;
+    value: Awaited<ReturnType<typeof episodeSocialPreview>>;
+  } | null>(null);
+  useEffect(() => {
+    let active = true;
+    if (site && categoryName) {
+      void episodeSocialPreview(site, origin, episode, categoryName, saved).then(
+        (value) => active && setPreview({ episode, saved, site, categoryName, value }),
+        (cause: unknown) => active && setError(errorMessage(cause)),
+      );
+    }
+    return () => {
+      active = false;
+    };
+  }, [site, origin, episode, categoryName, saved]);
+  // biome-ignore lint/correctness/useExhaustiveDependencies: The retry key restarts the aborted read.
+  useEffect(() => {
+    const controller = new AbortController();
+    setError('');
+    void siteSeoService.read(controller.signal).then(
+      ({ seo }) => !controller.signal.aborted && setSite(seo),
+      (cause: unknown) => !controller.signal.aborted && setError(errorMessage(cause)),
+    );
+    return () => controller.abort();
+  }, [attempt]);
+  if (error) return <Failure error={error} retry={() => setAttempt((n) => n + 1)} />;
+  if (categoryError) return <Failure error={categoryError} retry={() => void load()} />;
+  if (!site || loading || (!preview && categoryName))
+    return (
+      <LayerCard padding="none">
+        <LayerCard.Loading label="正在读取分享预览元数据" />
+      </LayerCard>
+    );
+  if (!categoryName || !preview)
+    return <Failure error="请先选择有效栏目，再重新加载分享预览" retry={() => void load()} />;
+  return (
+    <SocialPreview
+      {...preview.value}
+      imageAvailable={
+        preview.episode === episode &&
+        preview.saved === saved &&
+        preview.site === site &&
+        preview.categoryName === categoryName &&
+        preview.value.imageAvailable
+      }
+      unsavedRecord={!episode.id && !episode.seo.ogImageUrl}
+      notice={notice}
+    />
   );
 }

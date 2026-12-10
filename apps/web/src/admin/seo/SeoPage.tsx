@@ -1,235 +1,129 @@
 import { Button, Field, Input, LayerCard, Switch } from '@nocoo/basalt';
+import { Banner } from '@nocoo/basalt/components/banner';
 import { PageHeader } from '@nocoo/basalt/components/page-header';
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from '@nocoo/basalt/components/select';
 import { Textarea } from '@nocoo/basalt/components/textarea';
 import { Check } from '@nocoo/basalt/icons';
 import type { SiteSeo } from '../../shared/seo';
 import { getEnvironment } from '../environment';
 import { useSiteSeoSettings } from '../hooks';
 import { homepageSocialPreview } from '../model';
-import { Failure } from '../production/controls';
-import { SeoOverrideFields } from './SeoOverrideFields';
-import { SocialPreview } from './SocialPreview';
+import { Choice, Failure } from '../production/controls';
+import { SeoOverrideFields, SocialPreview } from './SocialPreview';
 
-function SiteSeoForm({
-  value,
-  setValue,
-  pending,
-}: {
-  value: SiteSeo;
-  setValue: (next: SiteSeo) => void;
-  pending: boolean;
-}) {
-  const patch = (next: Partial<SiteSeo>) => setValue({ ...value, ...next });
+type StringKey =
+  | 'siteName'
+  | 'titleSuffix'
+  | 'defaultTitle'
+  | 'defaultDescription'
+  | 'defaultOgImageUrl'
+  | 'podcastDescription'
+  | 'podcastAuthor'
+  | 'podcastAuthorUrl'
+  | 'podcastCoverUrl'
+  | 'podcastOwnerEmail'
+  | 'language'
+  | 'itunesCategory'
+  | 'twitterSite';
+type FieldSpec = {
+  key: StringKey;
+  id: string;
+  label: string;
+  maxLength: number;
+  required?: boolean;
+  hint?: string;
+  rows?: number;
+  type?: 'url' | 'email';
+  trimOptional?: boolean;
+};
+
+const SITE_FIELDS: FieldSpec[] = [
+  { key: 'siteName', id: 'site-name', label: '站点名称', maxLength: 80, required: true },
+  {
+    key: 'titleSuffix',
+    id: 'title-suffix',
+    label: '标题后缀',
+    maxLength: 80,
+    hint: '自动追加在页面标题末尾。',
+  },
+  { key: 'defaultTitle', id: 'default-title', label: '默认标题', maxLength: 120, required: true },
+  {
+    key: 'defaultDescription',
+    id: 'default-description',
+    label: '默认描述',
+    maxLength: 320,
+    rows: 3,
+    required: true,
+  },
+  { key: 'defaultOgImageUrl', id: 'default-og-image', label: '默认分享图', maxLength: 2048, required: true },
+];
+
+const PODCAST_FIELDS: FieldSpec[] = [
+  { key: 'podcastAuthor', id: 'podcast-author', label: '作者 / 出品方', maxLength: 120, required: true },
+  {
+    key: 'podcastAuthorUrl',
+    id: 'podcast-author-url',
+    label: '作者主页',
+    type: 'url',
+    maxLength: 2048,
+    hint: '可选，仅填写已确认的 HTTPS 主页；将在公开页面与结构化数据中显示。',
+  },
+  {
+    key: 'podcastCoverUrl',
+    id: 'podcast-cover',
+    label: '播客封面',
+    maxLength: 2048,
+    hint: '留空使用品牌封面。自定义封面需 1400–3000 像素的正方形 PNG 或 JPEG、RGB 色彩；这里只校验地址。',
+  },
+  {
+    key: 'podcastOwnerEmail',
+    id: 'podcast-owner-email',
+    label: '播客所有者邮箱',
+    type: 'email',
+    maxLength: 254,
+    hint: '由所有者确认后填写，可留空。邮箱会在 RSS 中公开；提交或认领 Spotify 等平台时需用它接收验证邮件。',
+  },
+  { key: 'language', id: 'site-language', label: '语言代码', maxLength: 12, required: true },
+  {
+    key: 'itunesCategory',
+    id: 'itunes-category',
+    label: 'iTunes 分类',
+    maxLength: 80,
+    required: true,
+    hint: '使用 Apple 官方英文分类，例如 Technology；站内栏目名称不作为 iTunes 子分类。',
+  },
+];
+
+function renderField(f: FieldSpec, value: SiteSeo, patch: (n: Partial<SiteSeo>) => void, pending: boolean) {
+  const onChange = (raw: string) => patch({ [f.key]: f.trimOptional ? raw.trim() || undefined : raw });
   return (
-    <>
-      <LayerCard className="studio-stack">
-        <strong>站点默认</strong>
-        <div className="admin-fields">
-          <Field label="站点名称" htmlFor="site-name" required>
-            <Input
-              id="site-name"
-              value={value.siteName}
-              maxLength={80}
-              disabled={pending}
-              onChange={(event) => patch({ siteName: event.target.value })}
-            />
-          </Field>
-          <Field label="标题后缀" htmlFor="title-suffix" hint="自动追加在页面标题末尾。">
-            <Input
-              id="title-suffix"
-              value={value.titleSuffix}
-              maxLength={80}
-              disabled={pending}
-              onChange={(event) => patch({ titleSuffix: event.target.value })}
-            />
-          </Field>
-          <Field label="默认标题" htmlFor="default-title" required>
-            <Input
-              id="default-title"
-              value={value.defaultTitle}
-              maxLength={120}
-              disabled={pending}
-              onChange={(event) => patch({ defaultTitle: event.target.value })}
-            />
-          </Field>
-          <Field label="默认描述" htmlFor="default-description" required>
-            <Textarea
-              id="default-description"
-              value={value.defaultDescription}
-              rows={3}
-              maxLength={320}
-              disabled={pending}
-              onChange={(event) => patch({ defaultDescription: event.target.value })}
-            />
-          </Field>
-          <Field label="默认分享图" htmlFor="default-og-image" required>
-            <Input
-              id="default-og-image"
-              value={value.defaultOgImageUrl}
-              maxLength={2048}
-              disabled={pending}
-              onChange={(event) => patch({ defaultOgImageUrl: event.target.value })}
-            />
-          </Field>
-        </div>
-      </LayerCard>
-      <LayerCard className="studio-stack">
-        <strong>播客 Feed（RSS / Apple Podcasts）</strong>
-        {!value.podcastCoverUrl && (
-          <p className="admin-muted" role="status">
-            未配置专用封面时，RSS 使用 3000 × 3000 JPEG 品牌封面；保存自定义地址可替换。
-          </p>
-        )}
-        <div className="admin-fields">
-          <Field label="播客简介" htmlFor="podcast-description" required>
-            <Textarea
-              id="podcast-description"
-              value={value.podcastDescription}
-              rows={4}
-              maxLength={4000}
-              disabled={pending}
-              onChange={(event) => patch({ podcastDescription: event.target.value })}
-            />
-          </Field>
-          <Field
-            label="作者类型"
-            htmlFor="podcast-author-type"
-            hint="未确认个人身份时保留机构 / 品牌；选择个人前请由本人确认。"
-            required
-          >
-            <Select
-              value={value.podcastAuthorType}
-              disabled={pending}
-              onValueChange={(podcastAuthorType) => {
-                if (podcastAuthorType === 'Person' || podcastAuthorType === 'Organization') {
-                  patch({ podcastAuthorType });
-                }
-              }}
-            >
-              <SelectTrigger id="podcast-author-type" aria-label="作者类型" className="studio-select-trigger">
-                <SelectValue />
-              </SelectTrigger>
-              <SelectContent className="studio-select-content" collisionPadding={12}>
-                <SelectItem value="Organization">机构 / 品牌（Organization）</SelectItem>
-                <SelectItem value="Person">个人（Person）</SelectItem>
-              </SelectContent>
-            </Select>
-          </Field>
-          <Field label="作者 / 出品方" htmlFor="podcast-author" required>
-            <Input
-              id="podcast-author"
-              value={value.podcastAuthor}
-              maxLength={120}
-              disabled={pending}
-              onChange={(event) => patch({ podcastAuthor: event.target.value })}
-            />
-          </Field>
-          <Field
-            label="作者主页"
-            htmlFor="podcast-author-url"
-            hint="可选，仅填写已确认的 HTTPS 主页；将在公开页面与结构化数据中显示。"
-          >
-            <Input
-              id="podcast-author-url"
-              type="url"
-              value={value.podcastAuthorUrl}
-              maxLength={2048}
-              disabled={pending}
-              onChange={(event) => patch({ podcastAuthorUrl: event.target.value })}
-            />
-          </Field>
-          <Field
-            label="播客封面"
-            htmlFor="podcast-cover"
-            hint="留空使用品牌封面。自定义封面需 1400–3000 像素的正方形 PNG 或 JPEG、RGB 色彩；这里只校验地址。"
-          >
-            <Input
-              id="podcast-cover"
-              value={value.podcastCoverUrl}
-              maxLength={2048}
-              disabled={pending}
-              onChange={(event) => patch({ podcastCoverUrl: event.target.value })}
-            />
-          </Field>
-          <Field
-            label="播客所有者邮箱"
-            htmlFor="podcast-owner-email"
-            hint="由所有者确认后填写，可留空。邮箱会在 RSS 中公开；提交或认领 Spotify 等平台时需用它接收验证邮件。"
-          >
-            <Input
-              id="podcast-owner-email"
-              type="email"
-              value={value.podcastOwnerEmail}
-              maxLength={254}
-              disabled={pending}
-              onChange={(event) => patch({ podcastOwnerEmail: event.target.value })}
-            />
-          </Field>
-          <Field label="语言代码" htmlFor="site-language" required>
-            <Input
-              id="site-language"
-              value={value.language}
-              maxLength={12}
-              disabled={pending}
-              onChange={(event) => patch({ language: event.target.value })}
-            />
-          </Field>
-          <Field
-            label="iTunes 分类"
-            htmlFor="itunes-category"
-            hint="使用 Apple 官方英文分类，例如 Technology；站内栏目名称不作为 iTunes 子分类。"
-            required
-          >
-            <Input
-              id="itunes-category"
-              value={value.itunesCategory}
-              maxLength={80}
-              disabled={pending}
-              onChange={(event) => patch({ itunesCategory: event.target.value })}
-            />
-          </Field>
-          <Field label="含成人内容" htmlFor="itunes-explicit">
-            <Switch
-              id="itunes-explicit"
-              checked={value.itunesExplicit}
-              disabled={pending}
-              onCheckedChange={(checked) => patch({ itunesExplicit: checked })}
-            />
-          </Field>
-          <Field label="Twitter @站点" htmlFor="twitter-site" hint="可选，用于 twitter:site。">
-            <Input
-              id="twitter-site"
-              value={value.twitterSite ?? ''}
-              maxLength={80}
-              disabled={pending}
-              onChange={(event) => patch({ twitterSite: event.target.value.trim() || undefined })}
-            />
-          </Field>
-        </div>
-      </LayerCard>
-      <LayerCard className="studio-stack">
-        <strong>全站页面覆盖</strong>
-        <p className="admin-muted">作用于首页等未单独配置的公开页。</p>
-        <SeoOverrideFields
-          idPrefix="site-overrides"
+    <Field key={f.key} label={f.label} htmlFor={f.id} required={f.required} hint={f.hint}>
+      {f.rows ? (
+        <Textarea
+          id={f.id}
+          value={value[f.key] ?? ''}
+          rows={f.rows}
+          maxLength={f.maxLength}
           disabled={pending}
-          value={value.overrides ?? {}}
-          onChange={(overrides) => patch({ overrides })}
+          onChange={(e) => onChange(e.target.value)}
         />
-      </LayerCard>
-    </>
+      ) : (
+        <Input
+          id={f.id}
+          type={f.type}
+          value={value[f.key] ?? ''}
+          maxLength={f.maxLength}
+          disabled={pending}
+          onChange={(e) => onChange(e.target.value)}
+        />
+      )}
+    </Field>
   );
 }
 
 export default function SeoPage() {
   const vm = useSiteSeoSettings();
+  const value = vm.value;
+  const patch = (next: Partial<SiteSeo>) => value && vm.setValue({ ...value, ...next });
   return (
     <div className="admin-page">
       <PageHeader
@@ -243,25 +137,107 @@ export default function SeoPage() {
         }
       />
       {vm.error && <Failure error={vm.error} retry={!vm.saved ? () => void vm.load() : undefined} />}
-      {!vm.value && !vm.error && (
+      {!value && !vm.error && (
         <LayerCard padding="none">
           <LayerCard.Loading label="正在读取 SEO 设置" />
         </LayerCard>
       )}
-      {vm.value && (
+      {value && (
         <>
           {vm.conflict && (
-            <LayerCard className="studio-stack">
-              <p>站点 SEO 已在别处更新。请读取最新设置后重新编辑。</p>
-              <Button variant="outline" loading={vm.pending} onClick={() => void vm.load()}>
-                读取最新设置
-              </Button>
-            </LayerCard>
+            <Banner
+              tone="warning"
+              size="sm"
+              description="站点 SEO 已在别处更新。请读取最新设置后重新编辑。"
+              action={
+                <Banner.Action variant="secondary" loading={vm.pending} onClick={() => void vm.load()}>
+                  读取最新设置
+                </Banner.Action>
+              }
+            />
           )}
-          <SiteSeoForm value={vm.value} setValue={vm.setValue} pending={vm.pending} />
+          <LayerCard className="studio-stack">
+            <strong>站点默认</strong>
+            <div className="admin-fields">
+              {SITE_FIELDS.map((f) => renderField(f, value, patch, vm.pending))}
+            </div>
+          </LayerCard>
+          <LayerCard className="studio-stack">
+            <strong>播客 Feed（RSS / Apple Podcasts）</strong>
+            {!value.podcastCoverUrl && (
+              <p className="admin-muted" role="status">
+                未配置专用封面时，RSS 使用 3000 × 3000 JPEG 品牌封面；保存自定义地址可替换。
+              </p>
+            )}
+            <div className="admin-fields">
+              {renderField(
+                {
+                  key: 'podcastDescription',
+                  id: 'podcast-description',
+                  label: '播客简介',
+                  maxLength: 4000,
+                  rows: 4,
+                  required: true,
+                },
+                value,
+                patch,
+                vm.pending,
+              )}
+              <Field
+                label="作者类型"
+                htmlFor="podcast-author-type"
+                hint="未确认个人身份时保留机构 / 品牌；选择个人前请由本人确认。"
+                required
+              >
+                <Choice
+                  id="podcast-author-type"
+                  label="作者类型"
+                  value={value.podcastAuthorType}
+                  disabled={vm.pending}
+                  onChange={(v) => patch({ podcastAuthorType: v as SiteSeo['podcastAuthorType'] })}
+                  options={[
+                    { value: 'Organization', label: '机构 / 品牌（Organization）' },
+                    { value: 'Person', label: '个人（Person）' },
+                  ]}
+                />
+              </Field>
+              {PODCAST_FIELDS.map((f) => renderField(f, value, patch, vm.pending))}
+              <Field label="含成人内容" htmlFor="itunes-explicit">
+                <Switch
+                  id="itunes-explicit"
+                  checked={value.itunesExplicit}
+                  disabled={vm.pending}
+                  onCheckedChange={(itunesExplicit) => patch({ itunesExplicit })}
+                />
+              </Field>
+              {renderField(
+                {
+                  key: 'twitterSite',
+                  id: 'twitter-site',
+                  label: 'Twitter @站点',
+                  maxLength: 80,
+                  hint: '可选，用于 twitter:site。',
+                  trimOptional: true,
+                },
+                value,
+                patch,
+                vm.pending,
+              )}
+            </div>
+          </LayerCard>
+          <LayerCard className="studio-stack">
+            <strong>全站页面覆盖</strong>
+            <p className="admin-muted">作用于首页等未单独配置的公开页。</p>
+            <SeoOverrideFields
+              idPrefix="site-overrides"
+              disabled={vm.pending}
+              value={value.overrides ?? {}}
+              onChange={(overrides) => patch({ overrides })}
+            />
+          </LayerCard>
           <SocialPreview
             {...homepageSocialPreview(
-              vm.value,
+              value,
               vm.saved,
               getEnvironment() === 'production' ? 'https://his.fm' : window.location.origin,
             )}

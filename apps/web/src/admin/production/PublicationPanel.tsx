@@ -12,12 +12,17 @@ import {
 import { formatWechat, formatXiaoyuzhou } from '../../shared/publication-format';
 import { useDraft } from '../hooks';
 import { dateLabel, productionPreviewEpisode, toLocalDateTime } from '../model';
-import { EpisodeSocialPreview } from '../seo/EpisodeSocialPreview';
+import { EpisodeSocialPreview } from '../seo/SocialPreview';
 import { productionService } from '../service';
 import { CoverDownload } from './CoverDownload';
 import { Choice, Confirm, CopyButton } from './controls';
 
 type PublicationDraft = Pick<Publication, 'platform' | 'publishedAt'> & { url?: string };
+const platformLabels: Record<Publication['platform'], string> = {
+  site: 'his.fm 本站',
+  wechat: '微信公众号',
+  xiaoyuzhou: '小宇宙',
+};
 
 export function PublicationPanel({
   production,
@@ -43,12 +48,8 @@ export function PublicationPanel({
   });
   const draft = useDraft(saved);
   const { platform, url, publishedAt } = draft.value;
-  useEffect(() => {
-    onDirty(draft.dirty);
-  }, [onDirty, draft.dirty]);
+  useEffect(() => onDirty(draft.dirty), [onDirty, draft.dirty]);
   const [confirm, setConfirm] = useState<PublicationDraft | null>(null);
-  const platformLabel = (value: Publication['platform']) =>
-    value === 'wechat' ? '微信公众号' : value === 'xiaoyuzhou' ? '小宇宙' : 'his.fm 本站';
   const [error, setError] = useState('');
   const wechat = formatWechat(production);
   const xiaoyuzhou = formatXiaoyuzhou(production);
@@ -138,26 +139,16 @@ export function PublicationPanel({
             event.preventDefault();
             const form = new FormData(event.currentTarget);
             const date = new Date(String(form.get('publishedAt')));
-            const payload =
-              platform === 'site'
-                ? {
-                    version: production.version,
-                    platform,
-                    publishedAt: Number.isFinite(date.getTime()) ? date.toISOString() : '',
-                  }
-                : {
-                    version: production.version,
-                    platform,
-                    url: String(form.get('url')),
-                    publishedAt: Number.isFinite(date.getTime()) ? date.toISOString() : '',
-                  };
-            const parsed = publicationSchema.safeParse(payload);
-            if (!parsed.success) {
-              setError(
+            const parsed = publicationSchema.safeParse({
+              version: production.version,
+              platform,
+              publishedAt: Number.isFinite(date.getTime()) ? date.toISOString() : '',
+              ...(platform === 'site' ? {} : { url: String(form.get('url')) }),
+            });
+            if (!parsed.success)
+              return setError(
                 platform === 'site' ? '请填写有效的发布时间。' : '请填写有效的 HTTPS 发布链接和发布时间。',
               );
-              return;
-            }
             setError('');
             setConfirm(parsed.data);
           }}
@@ -172,11 +163,7 @@ export function PublicationPanel({
                   label="记录发布平台"
                   value={platform}
                   onChange={(next) => draft.change('platform', next as Publication['platform'])}
-                  options={[
-                    { value: 'site', label: 'his.fm 本站' },
-                    { value: 'wechat', label: '微信公众号' },
-                    { value: 'xiaoyuzhou', label: '小宇宙' },
-                  ]}
+                  options={Object.entries(platformLabels).map(([value, label]) => ({ value, label }))}
                 />
               </Field>
               <Field label="实际发布时间" htmlFor="publication-time" required>
@@ -186,7 +173,7 @@ export function PublicationPanel({
                   type="datetime-local"
                   required
                   value={publishedAt}
-                  onChange={(event) => draft.change('publishedAt', event.target.value)}
+                  onChange={(e) => draft.change('publishedAt', e.target.value)}
                 />
               </Field>
             </div>
@@ -196,7 +183,7 @@ export function PublicationPanel({
                   id="publication-url"
                   name="url"
                   value={url}
-                  onChange={(event) => draft.change('url', event.target.value)}
+                  onChange={(e) => draft.change('url', e.target.value)}
                   type="url"
                   required
                   maxLength={2048}
@@ -217,21 +204,18 @@ export function PublicationPanel({
         {production.publications.length > 0 && (
           <div className="studio-stack">
             <strong>发布记录</strong>
-            {production.publications.map((publication) => (
-              <LayerCard.Well
-                key={`${publication.platform}-${publication.version}`}
-                className="studio-padding"
-              >
+            {production.publications.map((pub) => (
+              <LayerCard.Well key={`${pub.platform}-${pub.version}`} className="studio-padding">
                 <a
                   className="studio-link"
-                  href={publication.platform === 'site' ? `/episodes/${production.slug}` : publication.url}
+                  href={pub.platform === 'site' ? `/episodes/${production.slug}` : pub.url}
                   target="_blank"
                   rel="noopener noreferrer"
                 >
-                  {platformLabel(publication.platform)}
-                  {publication.platform === 'site' ? '' : ' ↗'}
+                  {platformLabels[pub.platform]}
+                  {pub.platform === 'site' ? '' : ' ↗'}
                 </a>
-                <p className="admin-muted">{dateLabel(publication.publishedAt)} · 已记录</p>
+                <p className="admin-muted">{dateLabel(pub.publishedAt)} · 已记录</p>
               </LayerCard.Well>
             ))}
           </div>
@@ -242,7 +226,7 @@ export function PublicationPanel({
             description={
               confirm.platform === 'site'
                 ? '确认将本次已批准的节目发布到 his.fm 公开节目页，发布时间准确。'
-                : `确认内容已在${platformLabel(confirm.platform)}发布，链接与时间准确。his.fm 将同步展示本次已批准的节目。`
+                : `确认内容已在${platformLabels[confirm.platform]}发布，链接与时间准确。his.fm 将同步展示本次已批准的节目。`
             }
             onClose={() => setConfirm(null)}
             onConfirm={async () => {
