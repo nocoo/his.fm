@@ -3,13 +3,17 @@ import { DataTable, type DataTableColumn } from '@nocoo/basalt/components/data-t
 import { PageHeader } from '@nocoo/basalt/components/page-header';
 import { TagBadge } from '@nocoo/basalt/components/tag-badge';
 import { RefreshCw } from '@nocoo/basalt/icons';
-import { useCallback, useEffect, useState } from 'react';
+import { useState } from 'react';
 import type { AgentTokenRecord } from '../../shared/production';
 import { getEnvironment } from '../environment';
-import { dateLabel, errorMessage } from '../model';
+import { useAsyncLoad } from '../hooks';
+import { dateLabel } from '../model';
 import { productionService } from '../service';
 import { Confirm, CopyButton } from './controls';
 import { scopeLabels, TokenDialog } from './TokenDialog';
+
+const EMPTY_TOKENS: AgentTokenRecord[] = [];
+const fetchTokens = (signal?: AbortSignal) => productionService.tokens(signal).then((r) => r.tokens);
 
 const grantIssue = (r: AgentTokenRecord) =>
   r.invalidScopes?.length ? '权限已失效' : r.scopes.length ? null : '无授权';
@@ -21,27 +25,8 @@ const ShortDate = ({ value }: { value: string }) => (
 
 export function ConnectionsPage() {
   const base = getEnvironment() === 'production' ? 'https://his.fm' : window.location.origin;
-  const [tokens, setTokens] = useState<AgentTokenRecord[]>([]);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState('');
+  const { data: tokens, setData: setTokens, loading, error, load } = useAsyncLoad(fetchTokens, EMPTY_TOKENS);
   const [target, setTarget] = useState<AgentTokenRecord | null>(null);
-  const load = useCallback(async (signal?: AbortSignal) => {
-    setLoading(true);
-    setError('');
-    try {
-      const result = await productionService.tokens(signal);
-      if (!signal?.aborted) setTokens(result.tokens);
-    } catch (cause) {
-      if (!signal?.aborted) setError(errorMessage(cause));
-    } finally {
-      if (!signal?.aborted) setLoading(false);
-    }
-  }, []);
-  useEffect(() => {
-    const controller = new AbortController();
-    void load(controller.signal);
-    return () => controller.abort();
-  }, [load]);
 
   const columns: DataTableColumn<AgentTokenRecord>[] = [
     {

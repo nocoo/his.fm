@@ -71,7 +71,6 @@ export type EpisodeInput = z.infer<typeof episodeInputSchema>;
 export const episodeCreateSchema = episodeBodySchema
   .extend({ episodeNumber: episodeBodySchema.shape.episodeNumber.optional() })
   .refine(...publishedAtRule);
-export type EpisodeCreateInput = z.infer<typeof episodeCreateSchema>;
 /** Updates keep omitted mention/topic lists so prose-only clients cannot erase them. */
 export const episodeUpdateSchema = episodeBodySchema
   .extend({

@@ -69,7 +69,11 @@ export function useDraft<T extends Record<string, unknown>>(incoming: T) {
   };
 }
 
-function useAsyncLoad<T>(fetcher: (signal?: AbortSignal) => Promise<T>, initial: T, resetOnLoad = false) {
+export function useAsyncLoad<T>(
+  fetcher: (signal?: AbortSignal) => Promise<T>,
+  initial: T,
+  resetOnLoad = false,
+) {
   const [data, setData] = useState<T>(initial);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
@@ -96,7 +100,7 @@ function useAsyncLoad<T>(fetcher: (signal?: AbortSignal) => Promise<T>, initial:
     void load(controller.signal);
     return () => controller.abort();
   }, [load]);
-  return { data, loading, error, load };
+  return { data, setData, loading, error, load };
 }
 
 const EMPTY_CATEGORIES: PublicCategory[] = [];

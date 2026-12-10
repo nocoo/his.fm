@@ -199,7 +199,6 @@ function Editor({ id }: { id: string }) {
                 production={production}
                 categoryName={categoryName}
                 pending={vm.pending}
-                dirty={drafts.assets ?? false}
                 onDirty={(d) => markDirty(panel, d)}
                 onSave={save}
                 mutate={vm.mutate}

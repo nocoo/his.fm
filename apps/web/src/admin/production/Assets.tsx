@@ -28,9 +28,48 @@ import { productionService } from '../service';
 import { CoverDownload } from './CoverDownload';
 import { Confirm, DraftConflicts } from './controls';
 
-const coverRules =
-  'JPEG、PNG 或 WebP，最大 8 MB。只上传无文字、标志、边框的干净原图；品牌框架仅在下载成品时叠加。';
-const audioRules = `WAV：24 kHz / 单声道 / 16-bit PCM，最大 ${productionAudioMaxBytes.toLocaleString('en-US')} 字节。MP3：audio/mpeg，推荐 96–128 kbps 单声道，最大 ${productionAudioMp3MaxBytes.toLocaleString('en-US')} 字节。最长 ${productionAudioMaxDurationSeconds} 秒；服务器检查格式并读取真实时长。`;
+type AssetKind = 'cover' | 'audio';
+
+const SLOTS: Record<
+  AssetKind,
+  {
+    title: string;
+    noun: string;
+    rules: string;
+    accept: string;
+    maxSize: number;
+    browseLabel: string;
+    rejectMessage: string;
+    errorMessage: string;
+    uploadedMessage: string;
+    upload: (production: Production, file: File) => Promise<{ production: Production }>;
+  }
+> = {
+  cover: {
+    title: '节目封面',
+    noun: '封面',
+    rules: 'JPEG、PNG 或 WebP，最大 8 MB。只上传无文字、标志、边框的干净原图；品牌框架仅在下载成品时叠加。',
+    accept: 'image/jpeg,image/png,image/webp',
+    maxSize: 8 * 1024 * 1024,
+    browseLabel: '选择封面',
+    rejectMessage: '请选择 8 MB 以内的 JPEG、PNG 或 WebP 图片。',
+    errorMessage: '封面格式或大小不符合要求。',
+    uploadedMessage: '封面已上传',
+    upload: (p, f) => productionService.cover(p.id, p.version, f),
+  },
+  audio: {
+    title: '完整音频',
+    noun: '音频',
+    rules: `WAV：24 kHz / 单声道 / 16-bit PCM，最大 ${productionAudioMaxBytes.toLocaleString('en-US')} 字节。MP3：audio/mpeg，推荐 96–128 kbps 单声道，最大 ${productionAudioMp3MaxBytes.toLocaleString('en-US')} 字节。最长 ${productionAudioMaxDurationSeconds} 秒；服务器检查格式并读取真实时长。`,
+    accept: 'audio/wav,.wav,audio/mpeg,.mp3',
+    maxSize: Math.max(productionAudioMaxBytes, productionAudioMp3MaxBytes),
+    browseLabel: '选择 WAV 或 MP3 音频',
+    rejectMessage: '请选择符合大小与格式要求的 WAV 或 MP3 文件。',
+    errorMessage: '音频格式或大小不符合要求。',
+    uploadedMessage: '音频已上传',
+    upload: (p, f) => productionService.audio(p.id, p.version, f),
+  },
+};
 
 function InfoPopover({
   label,
@@ -55,133 +94,6 @@ function InfoPopover({
   );
 }
 
-function AssetSlotCard({
-  title,
-  noun,
-  asset,
-  scriptVersion,
-  preview,
-  replaceOpen,
-  onToggleReplace,
-  onDetach,
-  file,
-  onFile,
-  onUpload,
-  rules,
-  accept,
-  maxSize,
-  browseLabel,
-  rejectMessage,
-  errorMessage,
-  pending,
-  toolsDisabled,
-  uploadDisabled,
-  extra,
-}: {
-  title: string;
-  noun: string;
-  asset: NonNullable<Production['assets']['audio']> | null;
-  scriptVersion: number;
-  preview: ReactNode;
-  replaceOpen: boolean;
-  onToggleReplace: () => void;
-  onDetach: () => void;
-  file: File | null;
-  onFile: (file: File | null, error?: string) => void;
-  onUpload: () => Promise<void>;
-  rules: string;
-  accept: string;
-  maxSize: number;
-  browseLabel: string;
-  rejectMessage: string;
-  errorMessage: string;
-  pending: boolean;
-  toolsDisabled: boolean;
-  uploadDisabled: boolean;
-  extra?: ReactNode;
-}) {
-  const actions = [
-    { label: `替换节目${noun}`, tip: `替换${noun}`, icon: Replace, onClick: onToggleReplace },
-    { label: `解除${noun}关联`, tip: '解除关联', icon: Link2Off, onClick: onDetach },
-  ];
-  return (
-    <LayerCard className="studio-asset-card">
-      <div className="studio-asset-card-head">
-        <strong>{title}</strong>
-        {asset && (
-          <InfoPopover label="原件信息" className="studio-asset-meta">
-            <p>
-              逐字稿 v{asset.scriptVersion}
-              {asset.scriptVersion !== scriptVersion ? ' · 与当前稿不一致' : ''}
-            </p>
-            <p>
-              {(asset.size / 1024 / 1024).toFixed(2)} MB · {asset.mimeType}
-            </p>
-            <p>{new Date(asset.createdAt).toLocaleString('zh-CN')}</p>
-            <code className="studio-wrap studio-asset-meta-key">{asset.key}</code>
-          </InfoPopover>
-        )}
-        <div className="studio-asset-card-tools">
-          {asset &&
-            actions.map(({ label, tip, icon: Icon, onClick }) => (
-              <Tooltip key={label}>
-                <TooltipTrigger asChild>
-                  <Button
-                    variant="ghost"
-                    size="icon"
-                    aria-label={label}
-                    disabled={toolsDisabled}
-                    onClick={onClick}
-                  >
-                    <Icon size={15} />
-                  </Button>
-                </TooltipTrigger>
-                <TooltipContent>{tip}</TooltipContent>
-              </Tooltip>
-            ))}
-        </div>
-      </div>
-      <div className="studio-asset-card-body">{preview}</div>
-      {replaceOpen && (
-        <div className="studio-asset-upload">
-          <p className="admin-muted studio-asset-upload-hint">
-            格式要求
-            <InfoPopover label={`${noun}上传格式`} className="studio-asset-rules">
-              <p>{rules}</p>
-            </InfoPopover>
-          </p>
-          <FileDropzone
-            label={`${asset ? '替换' : '上传'}节目${noun}`}
-            description={rules}
-            accept={accept}
-            multiple={false}
-            maxSize={maxSize}
-            disabled={pending}
-            browseLabel={browseLabel}
-            formatRejection={() => rejectMessage}
-            onFilesAccepted={([next]) => onFile(next, '')}
-            onFilesRejected={() => onFile(null, errorMessage)}
-          />
-          {file && (
-            <div className="studio-row">
-              <span className="studio-wrap">{file.name}</span>
-              <div className="studio-actions">
-                <Button variant="ghost" disabled={pending} onClick={() => onFile(null)}>
-                  取消选择
-                </Button>
-                <Button loading={pending} disabled={uploadDisabled} onClick={() => void onUpload()}>
-                  上传{noun}
-                </Button>
-              </div>
-            </div>
-          )}
-          {extra}
-        </div>
-      )}
-    </LayerCard>
-  );
-}
-
 export function Assets({
   production,
   categoryName,
@@ -193,7 +105,6 @@ export function Assets({
   production: Production;
   categoryName: string;
   pending: boolean;
-  dirty: boolean;
   onDirty: (dirty: boolean) => void;
   onSave: (fields: {
     summary: string;
@@ -205,12 +116,13 @@ export function Assets({
   }) => Promise<void>;
   mutate: (operation: () => Promise<{ production: Production }>, message: string) => Promise<boolean>;
 }) {
-  const [cover, setCover] = useState<File | null>(null);
-  const [audio, setAudio] = useState<File | null>(null);
+  const [files, setFiles] = useState<Record<AssetKind, File | null>>({ cover: null, audio: null });
   const [error, setError] = useState('');
-  const [detach, setDetach] = useState<'cover' | 'audio' | null>(null);
-  const [replaceCover, setReplaceCover] = useState(!production.assets.cover);
-  const [replaceAudio, setReplaceAudio] = useState(!production.assets.audio);
+  const [detach, setDetach] = useState<AssetKind | null>(null);
+  const [replaceOpen, setReplaceOpen] = useState<Record<AssetKind, boolean>>({
+    cover: !production.assets.cover,
+    audio: !production.assets.audio,
+  });
   const draft = useDraft({
     summary: production.summary,
     lead: production.lead,
@@ -219,96 +131,144 @@ export function Assets({
     body: production.body,
     topics: production.topics,
   });
-  useEffect(() => onDirty(draft.dirty || Boolean(cover || audio)), [draft.dirty, cover, audio, onDirty]);
+  useEffect(
+    () => onDirty(draft.dirty || Boolean(files.cover || files.audio)),
+    [draft.dirty, files.cover, files.audio, onDirty],
+  );
   useEffect(() => {
-    if (!production.assets.cover) setReplaceCover(true);
-    if (!production.assets.audio) setReplaceAudio(true);
+    setReplaceOpen((cur) => {
+      const cover = cur.cover || !production.assets.cover;
+      const audio = cur.audio || !production.assets.audio;
+      return cover === cur.cover && audio === cur.audio ? cur : { cover, audio };
+    });
   }, [production.assets.cover, production.assets.audio]);
   const blocked = pending || draft.dirty || draft.conflicts.length > 0;
-  const toolsDisabled = blocked || Boolean(cover || audio);
+  const toolsDisabled = blocked || Boolean(files.cover || files.audio);
   return (
     <div className="studio-stack">
       <p className="admin-muted">
         外部工具制作成品，在此上传干净原图与完整音频。上传不会覆盖原文件，解除关联也不会删除存储中的原件。
       </p>
       <div className="studio-grid studio-assets-grid">
-        <AssetSlotCard
-          title="节目封面"
-          noun="封面"
-          asset={production.assets.cover}
-          scriptVersion={production.scriptVersion}
-          preview={<CoverPreview production={production} categoryName={categoryName} />}
-          replaceOpen={replaceCover}
-          onToggleReplace={() => setReplaceCover((open) => !open)}
-          onDetach={() => setDetach('cover')}
-          file={cover}
-          onFile={(f, err) => {
-            if (f !== null || err === undefined) setCover(f);
-            if (err !== undefined) setError(err);
-          }}
-          onUpload={async () => {
-            if (
-              cover &&
-              (await mutate(
-                () => productionService.cover(production.id, production.version, cover),
-                '封面已上传',
-              ))
-            ) {
-              setCover(null);
-              setReplaceCover(false);
-            }
-          }}
-          rules={coverRules}
-          accept="image/jpeg,image/png,image/webp"
-          maxSize={8 * 1024 * 1024}
-          browseLabel="选择封面"
-          rejectMessage="请选择 8 MB 以内的 JPEG、PNG 或 WebP 图片。"
-          errorMessage="封面格式或大小不符合要求。"
-          pending={pending}
-          toolsDisabled={toolsDisabled}
-          uploadDisabled={blocked}
-        />
-        <AssetSlotCard
-          title="完整音频"
-          noun="音频"
-          asset={production.assets.audio}
-          scriptVersion={production.scriptVersion}
-          preview={<AudioPreview production={production} categoryName={categoryName} />}
-          replaceOpen={replaceAudio}
-          onToggleReplace={() => setReplaceAudio((open) => !open)}
-          onDetach={() => setDetach('audio')}
-          file={audio}
-          onFile={(f, err) => {
-            if (f !== null || err === undefined) setAudio(f);
-            if (err !== undefined) setError(err);
-          }}
-          onUpload={async () => {
-            if (
-              audio &&
-              (await mutate(
-                () => productionService.audio(production.id, production.version, audio),
-                '音频已上传',
-              ))
-            ) {
-              setAudio(null);
-              setReplaceAudio(false);
-            }
-          }}
-          rules={audioRules}
-          accept="audio/wav,.wav,audio/mpeg,.mp3"
-          maxSize={Math.max(productionAudioMaxBytes, productionAudioMp3MaxBytes)}
-          browseLabel="选择 WAV 或 MP3 音频"
-          rejectMessage="请选择符合大小与格式要求的 WAV 或 MP3 文件。"
-          errorMessage="音频格式或大小不符合要求。"
-          pending={pending}
-          toolsDisabled={toolsDisabled}
-          uploadDisabled={blocked || !production.approvals.script}
-          extra={
-            !production.approvals.script && (
-              <p className="admin-muted">确认逐字稿后，才能上传对应版本的音频。</p>
-            )
-          }
-        />
+        {(['cover', 'audio'] as const).map((kind) => {
+          const slot = SLOTS[kind];
+          const asset = production.assets[kind];
+          const file = files[kind];
+          const actions = [
+            {
+              label: `替换节目${slot.noun}`,
+              tip: `替换${slot.noun}`,
+              icon: Replace,
+              onClick: () => setReplaceOpen((cur) => ({ ...cur, [kind]: !cur[kind] })),
+            },
+            {
+              label: `解除${slot.noun}关联`,
+              tip: '解除关联',
+              icon: Link2Off,
+              onClick: () => setDetach(kind),
+            },
+          ];
+          return (
+            <LayerCard className="studio-asset-card" key={kind}>
+              <div className="studio-asset-card-head">
+                <strong>{slot.title}</strong>
+                {asset && (
+                  <InfoPopover label="原件信息" className="studio-asset-meta">
+                    <p>
+                      逐字稿 v{asset.scriptVersion}
+                      {asset.scriptVersion !== production.scriptVersion ? ' · 与当前稿不一致' : ''}
+                    </p>
+                    <p>
+                      {(asset.size / 1024 / 1024).toFixed(2)} MB · {asset.mimeType}
+                    </p>
+                    <p>{new Date(asset.createdAt).toLocaleString('zh-CN')}</p>
+                    <code className="studio-wrap studio-asset-meta-key">{asset.key}</code>
+                  </InfoPopover>
+                )}
+                <div className="studio-asset-card-tools">
+                  {asset &&
+                    actions.map(({ label, tip, icon: Icon, onClick }) => (
+                      <Tooltip key={label}>
+                        <TooltipTrigger asChild>
+                          <Button
+                            variant="ghost"
+                            size="icon"
+                            aria-label={label}
+                            disabled={toolsDisabled}
+                            onClick={onClick}
+                          >
+                            <Icon size={15} />
+                          </Button>
+                        </TooltipTrigger>
+                        <TooltipContent>{tip}</TooltipContent>
+                      </Tooltip>
+                    ))}
+                </div>
+              </div>
+              <div className="studio-asset-card-body">
+                {kind === 'cover' ? (
+                  <CoverPreview production={production} categoryName={categoryName} />
+                ) : (
+                  <AudioPreview production={production} categoryName={categoryName} />
+                )}
+              </div>
+              {replaceOpen[kind] && (
+                <div className="studio-asset-upload">
+                  <p className="admin-muted studio-asset-upload-hint">
+                    格式要求
+                    <InfoPopover label={`${slot.noun}上传格式`} className="studio-asset-rules">
+                      <p>{slot.rules}</p>
+                    </InfoPopover>
+                  </p>
+                  <FileDropzone
+                    label={`${asset ? '替换' : '上传'}节目${slot.noun}`}
+                    description={slot.rules}
+                    accept={slot.accept}
+                    multiple={false}
+                    maxSize={slot.maxSize}
+                    disabled={pending}
+                    browseLabel={slot.browseLabel}
+                    formatRejection={() => slot.rejectMessage}
+                    onFilesAccepted={([next]) => {
+                      setFiles((cur) => ({ ...cur, [kind]: next }));
+                      setError('');
+                    }}
+                    onFilesRejected={() => setError(slot.errorMessage)}
+                  />
+                  {file && (
+                    <div className="studio-row">
+                      <span className="studio-wrap">{file.name}</span>
+                      <div className="studio-actions">
+                        <Button
+                          variant="ghost"
+                          disabled={pending}
+                          onClick={() => setFiles((cur) => ({ ...cur, [kind]: null }))}
+                        >
+                          取消选择
+                        </Button>
+                        <Button
+                          loading={pending}
+                          disabled={blocked || (kind === 'audio' && !production.approvals.script)}
+                          onClick={async () => {
+                            if (await mutate(() => slot.upload(production, file), slot.uploadedMessage)) {
+                              setFiles((cur) => ({ ...cur, [kind]: null }));
+                              setReplaceOpen((cur) => ({ ...cur, [kind]: false }));
+                            }
+                          }}
+                        >
+                          上传{slot.noun}
+                        </Button>
+                      </div>
+                    </div>
+                  )}
+                  {kind === 'audio' && !production.approvals.script && (
+                    <p className="admin-muted">确认逐字稿后，才能上传对应版本的音频。</p>
+                  )}
+                </div>
+              )}
+            </LayerCard>
+          );
+        })}
       </div>
       {error && (
         <p className="admin-error" role="alert">

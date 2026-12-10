@@ -71,7 +71,6 @@ export type ProductionBrief = z.infer<typeof briefSchema>;
 export const briefCreateSchema = briefSchema.extend({
   episodeNumber: briefSchema.shape.episodeNumber.optional(),
 });
-export type ProductionBriefCreate = z.infer<typeof briefCreateSchema>;
 
 export const productionPatchSchema = z
   .strictObject(stripDefaults(briefSchema.shape))
@@ -196,7 +195,6 @@ export const productionAudioBindSchema = z.strictObject({
   version: z.number().int().min(1),
   key: z.string().trim().min(1).max(320).regex(productionAudioBindKey),
 });
-export type ProductionAudioBind = z.infer<typeof productionAudioBindSchema>;
 export type Bumper = { key: string; url: string; durationSeconds: number; size: number };
 export type BumperRecord = Bumper & {
   id: string;
