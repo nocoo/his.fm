@@ -11,11 +11,11 @@ import { Textarea } from '@nocoo/basalt/components/textarea';
 import { Check } from '@nocoo/basalt/icons';
 import type { SiteSeo } from '../../shared/seo';
 import { getEnvironment } from '../environment';
+import { useSiteSeoSettings } from '../hooks';
+import { homepageSocialPreview } from '../model';
 import { Failure } from '../production/controls';
 import { SeoOverrideFields } from './SeoOverrideFields';
 import { SocialPreview } from './SocialPreview';
-import { homepageSocialPreview } from './social-preview.model';
-import { useSiteSeoSettings } from './useSiteSeoSettings';
 
 function SiteSeoForm({
   value,

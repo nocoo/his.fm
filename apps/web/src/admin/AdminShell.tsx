@@ -42,8 +42,7 @@ import { BrandSymbol, Wordmark } from '../brand/Brand';
 import { ThemeFavicon } from '../brand/ThemeFavicon';
 import { themeStyle, themes } from '../brand/themes';
 import { useResolvedThemeId } from '../shared/useResolvedThemeId';
-import { errorMessage, sessionDisplayName, sessionInitials } from './model';
-import { adminBreadcrumbs } from './navigation.model';
+import { adminBreadcrumbs, errorMessage, sessionDisplayName, sessionInitials } from './model';
 import { EnvironmentSwitch } from './production/EnvironmentSwitch';
 import { adminService, type Session } from './service';
 

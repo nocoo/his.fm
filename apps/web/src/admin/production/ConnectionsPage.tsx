@@ -6,10 +6,9 @@ import { RefreshCw } from '@nocoo/basalt/icons';
 import { useCallback, useEffect, useState } from 'react';
 import type { AgentTokenRecord } from '../../shared/production';
 import { getEnvironment } from '../environment';
-import { errorMessage } from '../model';
+import { dateLabel, errorMessage } from '../model';
+import { productionService } from '../service';
 import { Confirm, CopyButton } from './controls';
-import { dateLabel } from './model';
-import { productionService } from './service';
 import { scopeLabels, TokenDialog } from './TokenDialog';
 
 const grantIssue = (record: AgentTokenRecord) =>

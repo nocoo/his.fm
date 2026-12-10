@@ -20,8 +20,8 @@ import { Plus } from '@nocoo/basalt/icons';
 import { useState } from 'react';
 import type { AgentTokenRecord } from '../../shared/production';
 import { errorMessage } from '../model';
+import { productionService } from '../service';
 import { Choice, CopyButton } from './controls';
-import { productionService } from './service';
 
 export const scopeLabels: Record<Scope, string> = {
   'productions:read': '读取制作',

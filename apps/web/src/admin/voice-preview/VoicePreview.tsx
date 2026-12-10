@@ -26,8 +26,8 @@ import {
   voiceProviderInfo,
   voiceProvidersWithSamples,
 } from '../../shared/voice-samples';
+import { useReferenceSample } from '../hooks';
 import { ProviderMark } from './ProviderMark';
-import { useReferenceSample } from './useReferenceSample';
 import './voice-preview.css';
 
 const catalog = voicePreviewCatalog();

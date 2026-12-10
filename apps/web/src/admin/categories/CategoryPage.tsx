@@ -8,11 +8,11 @@ import { Link, useNavigate, useParams } from 'react-router';
 import { type Category, categoryColors, categoryIcons, type PublicCategory } from '../../shared/category';
 import { categoryIconComponents } from '../../shared/category-icons';
 import { ReadingText } from '../../shared/ReadingText';
+import { useCategories } from '../hooks';
 import { Confirm, Failure } from '../production/controls';
 import { SeoOverrideFields } from '../seo/SeoOverrideFields';
+import { categoryService } from '../service';
 import { CategoryBadge } from './CategoryBadge';
-import { categoryService } from './service';
-import { useCategories } from './useCategories';
 import { useCategory } from './useCategory';
 import './categories.css';
 

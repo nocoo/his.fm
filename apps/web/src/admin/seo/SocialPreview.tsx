@@ -8,7 +8,7 @@ import {
 } from '@nocoo/basalt/components/select';
 import { useId, useState } from 'react';
 import type { ResolvedPageSeo } from '../../shared/seo';
-import { type SocialPlatform, socialPlatforms } from './social-preview.model';
+import { type SocialPlatform, socialPlatforms } from '../model';
 import './social-preview.css';
 
 export function SocialPreview({

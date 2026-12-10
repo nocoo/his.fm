@@ -10,7 +10,7 @@ import {
 } from './theme-state';
 
 const read = vi.fn();
-vi.mock('../admin/appearance/service', () => ({
+vi.mock('../admin/service', () => ({
   appearanceService: { read: (...args: unknown[]) => read(...args) },
 }));
 

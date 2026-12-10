@@ -4,10 +4,10 @@ import { PageHeader } from '@nocoo/basalt/components/page-header';
 import { useEffect, useState } from 'react';
 import { AudioPlayer } from '../../components/AudioPlayer';
 import type { BumperRecord } from '../../shared/production';
+import { useUnsavedChanges } from '../hooks';
 import { errorMessage } from '../model';
 import { request } from '../service';
 import { Choice, Failure } from './controls';
-import { useUnsavedChanges } from './useUnsavedChanges';
 
 export function BumpersPage() {
   const [bumpers, setBumpers] = useState<BumperRecord[]>([]);

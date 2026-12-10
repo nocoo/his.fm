@@ -2,13 +2,12 @@ import { LayerCard } from '@nocoo/basalt';
 import { useEffect, useState } from 'react';
 import type { Episode } from '../../shared/episode';
 import type { SiteSeo } from '../../shared/seo';
-import { useCategories } from '../categories/useCategories';
 import { getEnvironment } from '../environment';
-import { errorMessage } from '../model';
+import { useCategories } from '../hooks';
+import { episodeSocialPreview, errorMessage } from '../model';
 import { Failure } from '../production/controls';
+import { siteSeoService } from '../service';
 import { SocialPreview } from './SocialPreview';
-import { siteSeoService } from './service';
-import { episodeSocialPreview } from './social-preview.model';
 
 export function EpisodeSocialPreview({
   episode,

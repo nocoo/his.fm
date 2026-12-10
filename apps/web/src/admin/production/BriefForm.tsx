@@ -6,12 +6,12 @@ import { mentionsSchema } from '../../shared/episode';
 import type { ProductionBrief } from '../../shared/production';
 import { CategorySelect } from '../categories/CategorySelect';
 import { DraftConflicts } from '../draft/DraftConflicts';
-import { useDraft } from '../draft/useDraft';
+import { useDraft } from '../hooks';
 import { MentionsEditor } from '../MentionsEditor';
 import { MarkdownEditor } from '../markdown/MarkdownEditor';
+import { readBrief } from '../model';
 import { SeoOverrideFields } from '../seo/SeoOverrideFields';
 import { Failure } from './controls';
-import { readBrief } from './model';
 import { type SourceDraft, SourceEditor, SourceList } from './SourceEditor';
 
 export function BriefForm({

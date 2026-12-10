@@ -1,11 +1,9 @@
 import { type PromptSlotInput, type PromptSlotTable, promptSlotReplaceSchema } from '@his-fm/contracts';
 import { useCallback, useEffect, useState } from 'react';
 import { getEnvironment } from '../environment';
-import { errorMessage } from '../model';
-import { useUnsavedChanges } from '../production/useUnsavedChanges';
-import { ApiError } from '../service';
-import { promptSlotsDraftSchema, slotInputs } from './model';
-import { promptSlotsService } from './service';
+import { useUnsavedChanges } from '../hooks';
+import { errorMessage, promptSlotsDraftSchema, slotInputs } from '../model';
+import { ApiError, promptSlotsService } from '../service';
 
 export function usePromptSlots(categoryId: string | null, active: boolean) {
   const [table, setTable] = useState<PromptSlotTable | null>(null);
@@ -27,15 +25,16 @@ export function usePromptSlots(categoryId: string | null, active: boolean) {
       try {
         const result = await promptSlotsService.get(categoryId, signal);
         if (signal?.aborted) return;
+        const base = slotInputs(result);
         setTable(result);
-        setSlots(slotInputs(result));
+        setSlots(base);
         setVersion(result.version);
         setConflict(null);
         setNotice('');
         try {
           const text = sessionStorage.getItem(storageKey);
           const draft = text ? promptSlotsDraftSchema.safeParse(JSON.parse(text)) : null;
-          if (draft?.success && JSON.stringify(draft.data.slots) !== JSON.stringify(slotInputs(result))) {
+          if (draft?.success && JSON.stringify(draft.data.slots) !== JSON.stringify(base)) {
             setSlots(draft.data.slots);
             setVersion(draft.data.version);
             setNotice('已恢复此标签页中未保存的草稿。');
@@ -74,7 +73,7 @@ export function usePromptSlots(categoryId: string | null, active: boolean) {
     setConflict(null);
     setError('');
     setNotice('');
-    setResetKey((key) => key + 1);
+    setResetKey((k) => k + 1);
   }
 
   const save = useCallback(
@@ -92,9 +91,7 @@ export function usePromptSlots(categoryId: string | null, active: boolean) {
         }
         const result = await promptSlotsService.save(categoryId, latest.version, parsed.data.slots);
         setTable(result);
-        setSlots((current) =>
-          JSON.stringify(current) === JSON.stringify(slots) ? slotInputs(result) : current,
-        );
+        setSlots((cur) => (JSON.stringify(cur) === JSON.stringify(slots) ? slotInputs(result) : cur));
         setVersion(result.version);
         setConflict(null);
         setNotice('');
@@ -115,14 +112,9 @@ export function usePromptSlots(categoryId: string | null, active: boolean) {
   );
 
   useEffect(() => {
-    const keyboard = (event: KeyboardEvent) => {
-      if (
-        active &&
-        (event.metaKey || event.ctrlKey) &&
-        event.key.toLowerCase() === 's' &&
-        !event.isComposing
-      ) {
-        event.preventDefault();
+    const keyboard = (e: KeyboardEvent) => {
+      if (active && (e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 's' && !e.isComposing) {
+        e.preventDefault();
         if (!conflict) void save();
       }
     };

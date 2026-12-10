@@ -5,9 +5,9 @@ import {
   SelectTrigger,
   SelectValue,
 } from '@nocoo/basalt/components/select';
+import { useCategories } from '../hooks';
 import { Failure } from '../production/controls';
 import { CategoryBadge } from './CategoryBadge';
-import { useCategories } from './useCategories';
 
 export function CategorySelect({
   value,

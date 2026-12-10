@@ -6,18 +6,20 @@ import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router';
 import type { Episode } from '../../shared/episode';
 import { type ProductionAction, stageLabels } from '../../shared/production';
-import { useCategories } from '../categories/useCategories';
-import { productionSections as sections } from '../navigation.model';
-import { adminService } from '../service';
+import { useCategories, useProduction, useUnsavedChanges } from '../hooks';
+import {
+  actionLabels,
+  canDeleteProduction,
+  dateLabel,
+  finalMissing,
+  productionSections as sections,
+} from '../model';
+import { adminService, productionService } from '../service';
 import { Assets, FinalReview } from './Assets';
 import { BriefForm } from './BriefForm';
 import { Confirm, Failure } from './controls';
-import { actionLabels, canDeleteProduction, dateLabel, finalMissing } from './model';
 import { PublicationPanel } from './PublicationPanel';
 import { ScriptStage } from './ScriptStage';
-import { productionService } from './service';
-import { useProduction } from './useProduction';
-import { useUnsavedChanges } from './useUnsavedChanges';
 
 type Section = (typeof sections)[number]['id'];
 type Changes = Parameters<typeof productionService.update>[2];

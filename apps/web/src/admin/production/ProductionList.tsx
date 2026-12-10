@@ -16,20 +16,19 @@ import {
 import { useCallback, useEffect, useState } from 'react';
 import { Link, useSearchParams } from 'react-router';
 import { FramedCover } from '../../components/FramedCover';
+import { formatEpisodeLabel } from '../../shared/episode';
 import { stageLabels } from '../../shared/production';
-import { useCategories } from '../categories/useCategories';
-import { errorMessage } from '../model';
-import { adminService } from '../service';
-import { Choice, Confirm, Failure } from './controls';
+import { useCategories } from '../hooks';
 import {
   canDeleteLibraryEntry,
   dateLabel,
-  episodeLabel,
+  errorMessage,
   filterLibrary,
   type LibraryEntry,
   programLibrary,
-} from './model';
-import { productionService } from './service';
+} from '../model';
+import { adminService, productionService } from '../service';
+import { Choice, Confirm, Failure } from './controls';
 
 const statusLabels = { draft: '草稿', ready: '待发布', published: '已发布' } as const;
 function Status({ row }: { row: LibraryEntry }) {
@@ -125,7 +124,7 @@ export function ProductionList() {
           </Link>
           <div>
             <Link to={row.href}>{row.title}</Link>
-            <span>{episodeLabel(categoryName(row), row.episodeNumber)}</span>
+            <span>{formatEpisodeLabel(categoryName(row), row.episodeNumber)}</span>
           </div>
         </div>
       ),
@@ -327,7 +326,7 @@ export function ProductionList() {
                     <div className="library-card-copy">
                       <div className="studio-row">
                         <span className="admin-number">
-                          {episodeLabel(categoryName(row), row.episodeNumber)}
+                          {formatEpisodeLabel(categoryName(row), row.episodeNumber)}
                         </span>
                         <Status row={row} />
                       </div>

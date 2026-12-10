@@ -1,4 +1,4 @@
-import { appearanceService } from '../admin/appearance/service';
+import { appearanceService } from '../admin/service';
 import type { ThemeId } from './appearance';
 
 export type AdminAppearanceThemeStatus = 'idle' | 'loading' | 'ready' | 'error';

@@ -2,10 +2,10 @@ import { toast } from '@nocoo/basalt';
 import { SegmentControl } from '@nocoo/basalt/components/segment-control';
 import { useState } from 'react';
 import { type AdminEnvironment, getEnvironment, selectEnvironment } from '../environment';
+import { confirmEnvironmentNavigation, hasUnsavedChanges } from '../hooks';
 import { errorMessage } from '../model';
 import { connectProduction } from '../service';
 import { Confirm } from './controls';
-import { confirmEnvironmentNavigation, hasUnsavedChanges } from './useUnsavedChanges';
 
 export function EnvironmentSwitch() {
   const environment = getEnvironment();

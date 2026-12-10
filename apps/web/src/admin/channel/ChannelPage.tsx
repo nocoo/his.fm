@@ -7,10 +7,10 @@ import { createPortal } from 'react-dom';
 import { Link, useSearchParams } from 'react-router';
 import { FramedCover } from '../../components/FramedCover';
 import { ReadingText } from '../../shared/ReadingText';
-import { useCategories } from '../categories/useCategories';
+import { useCategories } from '../hooks';
 import { MarkdownEditor } from '../markdown/MarkdownEditor';
+import { moveSlot } from '../model';
 import { Choice, Confirm, CopyButton, Failure } from '../production/controls';
-import { moveSlot } from './model';
 import { usePromptSlots } from './usePromptSlots';
 import './channel.css';
 

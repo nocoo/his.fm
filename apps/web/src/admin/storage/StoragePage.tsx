@@ -16,10 +16,9 @@ import { useState } from 'react';
 import { AudioPlayer } from '../../components/AudioPlayer';
 import { formatBytes, type StorageObject, storageKindLabels, storageKinds } from '../../shared/storage';
 import { getEnvironment } from '../environment';
+import { dateLabel, filterStorage, storageStateLabels, storageSummary } from '../model';
 import { Choice, Confirm, CopyButton, Failure } from '../production/controls';
-import { dateLabel } from '../production/model';
-import { filterStorage, storageStateLabels, storageSummary } from './model';
-import { storageMediaUrl } from './service';
+import { storageMediaUrl } from '../service';
 import { useStorage } from './useStorage';
 import './storage.css';
 

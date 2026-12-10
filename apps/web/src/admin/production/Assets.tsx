@@ -23,12 +23,12 @@ import {
 } from '../../shared/production';
 import { ReadingText } from '../../shared/ReadingText';
 import { DraftConflicts } from '../draft/DraftConflicts';
-import { useDraft } from '../draft/useDraft';
+import { useDraft } from '../hooks';
 import { MarkdownEditor } from '../markdown/MarkdownEditor';
+import { productionService } from '../service';
 import { TopicsEditor } from '../TopicsEditor';
 import { CoverDownload } from './CoverDownload';
 import { Confirm } from './controls';
-import { productionService } from './service';
 
 const coverRules =
   'JPEG、PNG 或 WebP，最大 8 MB。只上传无文字、标志、边框的干净原图；品牌框架仅在下载成品时叠加。';

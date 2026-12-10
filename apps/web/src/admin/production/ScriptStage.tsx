@@ -2,7 +2,7 @@ import { Button, Field } from '@nocoo/basalt';
 import { useEffect } from 'react';
 import type { Production } from '../../shared/production';
 import { DraftConflicts } from '../draft/DraftConflicts';
-import { useDraft } from '../draft/useDraft';
+import { useDraft } from '../hooks';
 import { MarkdownEditor } from '../markdown/MarkdownEditor';
 
 export function ScriptStage({

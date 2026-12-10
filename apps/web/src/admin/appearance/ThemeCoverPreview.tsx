@@ -13,7 +13,7 @@ import { ImageOff, X } from '@nocoo/basalt/icons';
 import { useRef, useState } from 'react';
 import { FramedCover } from '../../components/FramedCover';
 import type { ThemeId } from '../../shared/appearance';
-import type { CoverPreviewSource } from './service';
+import type { CoverPreviewSource } from '../service';
 
 export function ThemeCoverPreview({
   name,

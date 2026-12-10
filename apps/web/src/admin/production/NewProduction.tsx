@@ -5,14 +5,11 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } fr
 import { Link, useNavigate, useSearchParams } from 'react-router';
 import type { Episode } from '../../shared/episode';
 import type { Production } from '../../shared/production';
-import { useCategories } from '../categories/useCategories';
-import { errorMessage } from '../model';
-import { adminService } from '../service';
+import { useCategories, useUnsavedChanges } from '../hooks';
+import { emptyBrief, errorMessage, nextEpisodeNumberForCategory } from '../model';
+import { adminService, productionService } from '../service';
 import { BriefForm } from './BriefForm';
 import { Failure } from './controls';
-import { emptyBrief, nextEpisodeNumberForCategory } from './model';
-import { productionService } from './service';
-import { useUnsavedChanges } from './useUnsavedChanges';
 
 export function NewProduction() {
   const navigate = useNavigate();

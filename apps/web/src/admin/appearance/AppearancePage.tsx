@@ -6,10 +6,9 @@ import { BrandLockup } from '../../brand/Brand';
 import { themeCoverFrameSrc, themeMedia, themeStyle, themes } from '../../brand/themes';
 import { themeIdSchema, themeIds } from '../../shared/appearance';
 import { getEnvironment } from '../environment';
+import { useAppearancePreviews, useAppearanceSettings } from '../hooks';
 import { Failure } from '../production/controls';
 import { ThemeCoverPreview } from './ThemeCoverPreview';
-import { useAppearancePreviews } from './useAppearancePreviews';
-import { useAppearanceSettings } from './useAppearanceSettings';
 import './appearance.css';
 
 export default function AppearancePage() {

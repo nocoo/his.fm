@@ -1,9 +1,9 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { StorageCleanupResult, StorageObject } from '../../shared/storage';
 import { getEnvironment } from '../environment';
+import { useUnsavedChanges } from '../hooks';
 import { errorMessage } from '../model';
-import { useUnsavedChanges } from '../production/useUnsavedChanges';
-import { storageService } from './service';
+import { storageService } from '../service';
 
 export function useStorage() {
   const [environment] = useState(getEnvironment);
@@ -32,7 +32,7 @@ export function useStorage() {
       do {
         const page = await storageService.scan(cursor, active.signal, environment);
         if (active.signal.aborted) return;
-        for (const object of page.objects) scanned.set(object.key, object);
+        for (const obj of page.objects) scanned.set(obj.key, obj);
         setObjects([...scanned.values()]);
         if (page.cursor && page.cursor === cursor) throw new Error('扫描游标未推进，请重新扫描');
         cursor = page.cursor;
@@ -54,21 +54,19 @@ export function useStorage() {
     setCleaning(true);
     setError('');
     setResults([]);
-    const items = objects.filter((object) => selected.has(object.key) && object.state === 'unused');
+    const items = objects.filter((o) => selected.has(o.key) && o.state === 'unused');
     const collected: StorageCleanupResult['results'] = [];
     try {
-      for (let start = 0; start < items.length; start += 25) {
+      for (let i = 0; i < items.length; i += 25) {
         const batch = await storageService.cleanup(
-          items.slice(start, start + 25).map(({ key, version }) => ({ key, version })),
+          items.slice(i, i + 25).map(({ key, version }) => ({ key, version })),
           environment,
         );
         collected.push(...batch.results);
         setResults([...collected]);
-        const deleted = new Set(
-          collected.filter((item) => item.status === 'deleted').map((item) => item.key),
-        );
-        setObjects((current) => current.filter((object) => !deleted.has(object.key)));
-        setSelected((current) => new Set([...current].filter((key) => !deleted.has(key))));
+        const deleted = new Set(collected.filter((r) => r.status === 'deleted').map((r) => r.key));
+        setObjects((cur) => cur.filter((o) => !deleted.has(o.key)));
+        setSelected((cur) => new Set([...cur].filter((k) => !deleted.has(k))));
       }
       await scan();
       return true;
@@ -81,14 +79,14 @@ export function useStorage() {
     }
   }
 
-  function toggle(key: string) {
-    setSelected((current) => {
-      const next = new Set(current);
+  const toggle = (key: string) =>
+    setSelected((cur) => {
+      const next = new Set(cur);
       if (next.has(key)) next.delete(key);
       else next.add(key);
       return next;
     });
-  }
+
   return {
     objects,
     loading,
