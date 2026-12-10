@@ -8,7 +8,7 @@ Docs: [README](README.md) · [Architecture](docs/architecture.md) · [Appearance
 - Env & dev: env names in `.env.example`, Worker secrets in ignored `apps/web/.dev.vars`; `npm run dev` migrates/seeds local D1 once on `127.0.0.1:7056`.
 - Types & assets: `npm run cf:typegen` regenerates Worker types without loading `.env`; `npm run check:cover-frames` verifies exported theme cover frames.
 - Suites: `npm run test:worker` runs Miniflare (`L2`); `npm run test:e2e` uses local dev or CI smoke (`CI=true`); `npm run test:gate` probes Husky staged gate.
-- Build: `npm run build` outputs `apps/web/.cloudflare/output/v0`; CI runs `npm run ci:ensure-native-binaries` before build and test jobs.
+- Build: `npm run build` outputs `apps/web/.cloudflare/output/v1`; CI runs `npm run ci:ensure-native-binaries` before build and test jobs.
 
 ## Invariants
 

@@ -327,7 +327,7 @@ describe('episode art descriptors, cache prefixes and routing', () => {
 
   it('uses edge cache on production GET/HEAD/304/Range, bypasses in local and tolerates cache errors', async () => {
     await mf.purgeCache();
-    const edge: Cache = Reflect.get(await mf.getCaches(), 'default');
+    const edge = Reflect.get(await mf.getCaches(), 'default');
     vi.stubGlobal('caches', { default: edge });
     const bytes = new Uint8Array([0xff, 0xd8, 0xff, 0xd9]);
     const loc = await artLocation(

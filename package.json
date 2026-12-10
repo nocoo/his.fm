@@ -47,6 +47,7 @@
     "ws": "^8.23.0"
   },
   "allowScripts": {
+    "workerd@1.20261207.1": true,
     "workerd@1.20261006.1": true,
     "workerd@1.20261001.1": true,
     "workerd@1.20260930.2": true

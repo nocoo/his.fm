@@ -39,7 +39,7 @@ describe('Cloudflare configuration', () => {
 
   it('keeps the dependency tree free of Wrangler', () => {
     const lock = JSON.parse(readFileSync(new URL('../../../package-lock.json', import.meta.url), 'utf8'));
-    expect(lock.packages['apps/web'].devDependencies.cf).toBe('1.0.0-beta.12');
+    expect(lock.packages['apps/web'].devDependencies.cf).toBe('1.0.0');
     expect(Object.keys(lock.packages).filter((path) => path.endsWith('/wrangler'))).toEqual([]);
     expect(
       Object.keys(lock.packages).filter((path) => /frogie|pi-durable|packages\/agent/.test(path)),

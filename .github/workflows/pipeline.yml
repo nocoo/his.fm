@@ -41,9 +41,9 @@ jobs:
       node-version: "26.12.1"
       install-policy: project
       artifact-name: web-build
-      artifact-path: apps/web/.cloudflare/output/v0
+      artifact-path: apps/web/.cloudflare/output/v1
       deploy-cli: cf
-      cf-version: "1.0.0-beta.12"
+      cf-version: "1.0.0"
       deploy-script: "node scripts/deploy.mjs"
       environment: production
       concurrency-group: deploy-worker-production
