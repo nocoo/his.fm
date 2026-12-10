@@ -216,14 +216,6 @@ html:has(.appearance-gate) body {
 .public-site .main-nav a[aria-current="page"] {
   border-color: currentColor;
 }
-.public-site .header-listen {
-  display: flex;
-  align-items: center;
-  gap: 25px;
-  font-size: 12px;
-  padding: 9px 0;
-  border-bottom: 1px solid currentColor;
-}
 .public-site .menu-button {
   display: none;
   border: 1px solid var(--line);
@@ -1705,7 +1697,6 @@ html:has(.appearance-gate) body {
     padding-block: 15px;
     gap: 20px;
   }
-  .public-site .header-listen,
   .public-site .footer-copyright-full,
   .public-site .episode-bar-label {
     display: none;

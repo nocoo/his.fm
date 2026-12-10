@@ -172,9 +172,6 @@ function Header() {
         <NavLink to="/episodes">全部播客</NavLink>
         <NavLink to="/about">关于 his.fm</NavLink>
       </nav>
-      <Link className="header-listen" to="/episodes">
-        给自己一点时间 <ArrowUpRight size={17} aria-hidden="true" />
-      </Link>
       <button
         ref={menuButtonRef}
         type="button"

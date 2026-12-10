@@ -31,7 +31,6 @@ const criticalSelectors = new Set([
   '.public-site .wordmark',
   '.public-site .brand-caption',
   '.public-site .main-nav',
-  '.public-site .header-listen',
   '.public-site .menu-button',
   '.public-site .pill-button',
   '.public-site .pill-button.dark',
