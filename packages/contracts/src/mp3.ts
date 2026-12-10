@@ -91,34 +91,48 @@ function findFirstFrame(bytes: Uint8Array, start: number, limit: number, fileSiz
   throw new AudioError('音频必须是有效的 MP3 文件');
 }
 
+function nextFrame(
+  first: Frame,
+  bytes: Uint8Array,
+  offset: number,
+  cursor: number,
+  audioEnd: number,
+  frames: number,
+): Frame {
+  if (!syncAt(bytes, offset)) throw new AudioError('MP3 文件不完整或包含无效数据');
+  const cur = parseHeader(bytes, offset);
+  if (cursor + cur.length > audioEnd) throw new AudioError('MP3 文件不完整');
+  if (frames > 0 && (cur.sampleRate !== first.sampleRate || cur.versionBits !== first.versionBits)) {
+    throw new AudioError('MP3 文件不完整或包含无效数据');
+  }
+  return cur;
+}
+
 function resolveDuration(
   frame: Frame,
   xing: Xing | null,
-  scanned: Mp3Info & { frameCount: number },
+  cursor: number,
+  audioEnd: number,
+  frameCount: number,
+  totalSamples: number,
 ): Mp3Info {
-  let info: Mp3Info = {
-    durationSeconds: scanned.durationSeconds,
-    sampleRate: scanned.sampleRate,
-    channels: scanned.channels,
-  };
+  if (!frameCount) throw new AudioError('无法从 MP3 文件读取时长');
+  if (cursor < audioEnd) throw new AudioError('MP3 文件不完整或包含无效数据');
+  let durationSeconds = totalSamples / frame.sampleRate;
   if (xing) {
     if (xing.frames === 0) throw new AudioError('无法从 MP3 文件读取时长');
     const declared = xing.frames + 1;
-    if (scanned.frameCount < declared) throw new AudioError('MP3 文件不完整');
-    if (scanned.frameCount - declared <= 2) {
+    if (frameCount < declared) throw new AudioError('MP3 文件不完整');
+    if (frameCount - declared <= 2) {
       const total = xing.frames * frame.samples;
       const trim = xing.delay + xing.padding < total ? xing.delay + xing.padding : 0;
-      info = {
-        durationSeconds: (total - trim) / frame.sampleRate,
-        sampleRate: frame.sampleRate,
-        channels: frame.channels,
-      };
+      durationSeconds = (total - trim) / frame.sampleRate;
     }
   }
-  if (!Number.isFinite(info.durationSeconds) || info.durationSeconds <= 0) {
+  if (!Number.isFinite(durationSeconds) || durationSeconds <= 0) {
     throw new AudioError('无法从 MP3 文件读取时长');
   }
-  return info;
+  return { durationSeconds, sampleRate: frame.sampleRate, channels: frame.channels };
 }
 
 export function parseMp3(bytes: Uint8Array, fileSize = bytes.byteLength): Mp3Info {
@@ -135,24 +149,12 @@ export function parseMp3(bytes: Uint8Array, fileSize = bytes.byteLength): Mp3Inf
   let frames = 0;
   let totalSamples = 0;
   while (cursor + 4 <= audioEnd) {
-    if (!syncAt(bytes, cursor)) throw new AudioError('MP3 文件不完整或包含无效数据');
-    const cur = parseHeader(bytes, cursor);
-    if (cursor + cur.length > audioEnd) throw new AudioError('MP3 文件不完整');
-    if (frames > 0 && (cur.sampleRate !== frame.sampleRate || cur.versionBits !== frame.versionBits)) {
-      throw new AudioError('MP3 文件不完整或包含无效数据');
-    }
+    const cur = nextFrame(frame, bytes, cursor, cursor, audioEnd, frames);
     totalSamples += cur.samples;
     cursor += cur.length;
     frames++;
   }
-  if (!frames) throw new AudioError('无法从 MP3 文件读取时长');
-  if (cursor < audioEnd) throw new AudioError('MP3 文件不完整或包含无效数据');
-  return resolveDuration(frame, xing, {
-    durationSeconds: totalSamples / frame.sampleRate,
-    sampleRate: frame.sampleRate,
-    channels: frame.channels,
-    frameCount: frames,
-  });
+  return resolveDuration(frame, xing, cursor, audioEnd, frames, totalSamples);
 }
 
 export async function measureMp3Duration(
@@ -194,23 +196,10 @@ export async function measureMp3Duration(
   let frames = 0;
   let totalSamples = 0;
   while (cursor + 4 <= audioEnd) {
-    const hdr = await ensure(cursor, 4);
-    if (!syncAt(hdr, 0)) throw new AudioError('MP3 文件不完整或包含无效数据');
-    const cur = parseHeader(hdr, 0);
-    if (cursor + cur.length > audioEnd) throw new AudioError('MP3 文件不完整');
-    if (frames > 0 && (cur.sampleRate !== frame.sampleRate || cur.versionBits !== frame.versionBits)) {
-      throw new AudioError('MP3 文件不完整或包含无效数据');
-    }
+    const cur = nextFrame(frame, await ensure(cursor, 4), 0, cursor, audioEnd, frames);
     totalSamples += cur.samples;
     cursor += cur.length;
     frames++;
   }
-  if (!frames) throw new AudioError('无法从 MP3 文件读取时长');
-  if (cursor < audioEnd) throw new AudioError('MP3 文件不完整或包含无效数据');
-  return resolveDuration(frame, xing, {
-    durationSeconds: totalSamples / frame.sampleRate,
-    sampleRate: frame.sampleRate,
-    channels: frame.channels,
-    frameCount: frames,
-  });
+  return resolveDuration(frame, xing, cursor, audioEnd, frames, totalSamples);
 }

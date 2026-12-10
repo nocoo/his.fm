@@ -17,8 +17,6 @@ export type WavInfo = {
   durationSeconds: number;
 };
 
-export type StoredWav = WavInfo & { key: string; etag: string; size: number };
-
 export function parseWav(bytes: Uint8Array, fileSize = bytes.byteLength): WavInfo {
   const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
   const label = (offset: number) => new TextDecoder().decode(bytes.subarray(offset, offset + 4));

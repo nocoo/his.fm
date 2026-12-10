@@ -11,7 +11,7 @@ import {
 } from '../src/shared/storage';
 import { parseVoicePreviewStorageKey, voicePreviewEntries } from '../src/shared/voice-samples';
 import { parseWav } from './audio';
-import { currentArtPrefixes } from './episode-art-cache';
+import { currentArtPrefixes } from './episode-art';
 import { HttpError, json, readBytes, readJson, requireScope } from './http';
 import { streamMedia } from './media';
 import { rasterType } from './media-validation';

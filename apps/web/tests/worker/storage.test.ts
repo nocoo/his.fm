@@ -3,7 +3,7 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } 
 import { artLocation } from '../../src/shared/episode-art';
 import type { StorageCleanupResult, StoragePage } from '../../src/shared/storage';
 import worker from '../../worker';
-import { artRecords } from '../../worker/episode-art-cache';
+import { artRecords } from '../../worker/episode-art';
 import { runStorageGc, STORAGE_GC_GRACE_MS, STORAGE_RETENTION_MS } from '../../worker/storage';
 import { readyFixture } from './production-fixture';
 import { agedEnv, clearBucket, createTestMiniflare, devLogin, origin } from './worker-fixture';

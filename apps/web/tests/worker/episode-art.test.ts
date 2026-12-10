@@ -8,8 +8,7 @@ import { type ArtRecord, artLocation, artVersion, withShareArtwork } from '../..
 import type { Production } from '../../src/shared/production';
 import worker from '../../worker';
 import { renderCoverJpeg } from '../../worker/cover-raster';
-import { ensureEpisodeArt, routeEpisodeArt } from '../../worker/episode-art';
-import { artRecords, currentArtPrefixes } from '../../worker/episode-art-cache';
+import { artRecords, currentArtPrefixes, ensureEpisodeArt, routeEpisodeArt } from '../../worker/episode-art';
 import * as pregeneration from '../../worker/episode-art-pregenerate';
 import { HttpError } from '../../worker/http';
 import { routeManagement } from '../../worker/management';

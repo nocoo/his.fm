@@ -1,7 +1,6 @@
 import type { ArtRecord } from '../src/shared/episode-art';
 import { getAppearance } from './appearance';
-import { ensureEpisodeArt } from './episode-art';
-import { artRecords } from './episode-art-cache';
+import { artRecords, ensureEpisodeArt } from './episode-art';
 
 export async function pregenerateEpisodeArt(env: Env, origin: string, path: string) {
   try {

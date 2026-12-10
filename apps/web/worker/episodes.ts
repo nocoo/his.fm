@@ -29,30 +29,15 @@ import { getSiteSeo } from './seo-store';
 
 type EpisodeUpdate = z.infer<typeof episodeUpdateSchema>;
 
-type EpisodeRow = {
-  id: string;
-  version: number;
-  source_production_id: string | null;
-  slug: string;
-  episode_number: number;
-  title: string;
-  summary: string;
-  transcript: string;
-  lead: string;
-  research_note: string;
-  credits: string;
-  body: string;
-  cover_url: string;
-  category: string;
+const EPISODE_COLS = `id, version, source_production_id AS sourceProductionId, slug, episode_number AS episodeNumber,
+  title, summary, transcript, lead, research_note AS researchNote, credits, body, cover_url AS coverUrl,
+  category, tags, seo, duration_seconds AS durationSeconds, audio_url AS audioUrl, status, featured,
+  published_at AS publishedAt, created_at AS createdAt, updated_at AS updatedAt`;
+
+type EpisodeRow = Omit<Episode, 'topics' | 'mentions' | 'tags' | 'seo' | 'featured'> & {
   tags: string;
   seo: string;
-  duration_seconds: number;
-  audio_url: string | null;
-  status: Episode['status'];
   featured: number;
-  published_at: string | null;
-  created_at: string;
-  updated_at: string;
 };
 
 type TopicRow = { episode_id: string; title: string; detail: string; source_urls: string };
@@ -84,36 +69,6 @@ export async function findPublishedEpisodeBySlug(
   return row ? { category: row.category, slug: row.slug } : null;
 }
 
-function fromRow(row: EpisodeRow): Episode {
-  return {
-    id: row.id,
-    version: row.version,
-    sourceProductionId: row.source_production_id,
-    slug: row.slug,
-    episodeNumber: row.episode_number,
-    title: row.title,
-    summary: row.summary,
-    transcript: row.transcript,
-    lead: row.lead,
-    researchNote: row.research_note,
-    credits: row.credits,
-    body: row.body,
-    topics: [],
-    mentions: [],
-    coverUrl: row.cover_url,
-    category: row.category,
-    tags: JSON.parse(row.tags),
-    seo: parseSeoOverride(row.seo),
-    durationSeconds: row.duration_seconds,
-    audioUrl: row.audio_url,
-    status: row.status,
-    featured: Boolean(row.featured),
-    publishedAt: row.published_at,
-    createdAt: row.created_at,
-    updatedAt: row.updated_at,
-  };
-}
-
 async function hydrateEpisodes(db: D1Database, rows: EpisodeRow[]): Promise<Episode[]> {
   if (!rows.length) return [];
   const ids = rows.map((row) => row.id);
@@ -143,7 +98,10 @@ async function hydrateEpisodes(db: D1Database, rows: EpisodeRow[]): Promise<Epis
     mentions.set(row.episode_id, list);
   }
   return rows.map((row) => ({
-    ...fromRow(row),
+    ...row,
+    tags: JSON.parse(row.tags) as string[],
+    seo: parseSeoOverride(row.seo),
+    featured: Boolean(row.featured),
     topics: topics.get(row.id) ?? [],
     mentions: mentions.get(row.id) ?? [],
   }));
@@ -152,7 +110,7 @@ async function hydrateEpisodes(db: D1Database, rows: EpisodeRow[]): Promise<Epis
 export async function readPublishedEpisodes(db: D1Database): Promise<Episode[]> {
   const result = await db
     .prepare(
-      "SELECT * FROM episodes WHERE status = 'published' AND published_at <= ? ORDER BY published_at DESC, episode_number DESC",
+      `SELECT ${EPISODE_COLS} FROM episodes WHERE status = 'published' AND published_at <= ? ORDER BY published_at DESC, episode_number DESC`,
     )
     .bind(new Date().toISOString())
     .all<EpisodeRow>();
@@ -173,7 +131,7 @@ export async function listAllEpisodes(db: D1Database, actor?: Actor): Promise<Ep
   if (!actor) throw new HttpError(403, 'Missing scope: episodes:read');
   requireScope(actor, 'episodes:read');
   const result = await db
-    .prepare('SELECT * FROM episodes ORDER BY updated_at DESC, episode_number DESC')
+    .prepare(`SELECT ${EPISODE_COLS} FROM episodes ORDER BY updated_at DESC, episode_number DESC`)
     .all<EpisodeRow>();
   return hydrateEpisodes(db, result.results);
 }
@@ -189,7 +147,10 @@ export async function getEpisode(
   if (!publishedOnly) {
     if (!actor) throw new HttpError(403, 'Missing scope: episodes:read');
     requireScope(actor, 'episodes:read');
-    const row = await db.prepare('SELECT * FROM episodes WHERE id = ?').bind(key).first<EpisodeRow>();
+    const row = await db
+      .prepare(`SELECT ${EPISODE_COLS} FROM episodes WHERE id = ?`)
+      .bind(key)
+      .first<EpisodeRow>();
     if (!row) throw new HttpError(404, '这期节目不存在');
     return (await hydrateEpisodes(db, [row]))[0];
   }
@@ -199,7 +160,7 @@ export async function getEpisode(
   const row = target
     ? await db
         .prepare(
-          "SELECT * FROM episodes WHERE category = ? AND slug = ? AND status = 'published' AND published_at <= ?",
+          `SELECT ${EPISODE_COLS} FROM episodes WHERE category = ? AND slug = ? AND status = 'published' AND published_at <= ?`,
         )
         .bind(target.category, target.slug, new Date().toISOString())
         .first<EpisodeRow>()
@@ -295,21 +256,21 @@ export async function mutateEpisode(request: Request, db: D1Database, actor: Act
     throw new HttpError(405, '不支持这个请求方式');
   requireScope(actor, request.method === 'DELETE' ? 'episodes:delete' : 'episodes:write');
   const current = id
-    ? await db.prepare('SELECT * FROM episodes WHERE id = ?').bind(id).first<EpisodeRow>()
+    ? await db.prepare(`SELECT ${EPISODE_COLS} FROM episodes WHERE id = ?`).bind(id).first<EpisodeRow>()
     : null;
   if (id && !current) throw new HttpError(404, '这期节目不存在');
   if (request.method === 'PATCH') {
     const input = await readJson(request, episodeDisplaySchema);
     const row = await db
       .prepare(
-        'UPDATE episodes SET featured = ?, version = version + 1, updated_at = ? WHERE id = ? AND version = ? RETURNING *',
+        `UPDATE episodes SET featured = ?, version = version + 1, updated_at = ? WHERE id = ? AND version = ? RETURNING ${EPISODE_COLS}`,
       )
       .bind(Number(input.featured), new Date().toISOString(), id, input.version)
       .first<EpisodeRow>();
     if (!row) throw new HttpError(409, '节目已被修改，请刷新后重试');
     return respond(row);
   }
-  if (current?.source_production_id)
+  if (current?.sourceProductionId)
     throw new HttpError(409, '这期节目由制作流程管理，请进入制作任务修改和重新审核');
   if (request.method === 'DELETE') {
     if (!id) throw new HttpError(404, '这期节目不存在');
@@ -332,7 +293,7 @@ export async function mutateEpisode(request: Request, db: D1Database, actor: Act
   if (
     input.status === 'published' ||
     current?.status === 'published' ||
-    input.publishedAt !== (current?.published_at ?? null)
+    input.publishedAt !== (current?.publishedAt ?? null)
   )
     requireScope(actor, 'episodes:publish');
   await getCategory(db, input.category);
@@ -341,10 +302,10 @@ export async function mutateEpisode(request: Request, db: D1Database, actor: Act
   if (id && current) {
     const episodeNumber = await resolveEpisodePatchEpisodeNumber(
       db,
-      { id: current.id, category: current.category, episodeNumber: current.episode_number },
+      { id: current.id, category: current.category, episodeNumber: current.episodeNumber },
       { category: input.category, episodeNumber: input.episodeNumber },
     );
-    const claimChanged = current.category !== input.category || current.episode_number !== episodeNumber;
+    const claimChanged = current.category !== input.category || current.episodeNumber !== episodeNumber;
     const expectedVersion = (input as EpisodeUpdate).version;
     const statements = [
       db
@@ -364,7 +325,10 @@ export async function mutateEpisode(request: Request, db: D1Database, actor: Act
     try {
       const results = await db.batch(statements);
       if (results[0].meta.changes !== 1) throw new HttpError(409, '节目已被修改，请刷新后重试');
-      const row = await db.prepare('SELECT * FROM episodes WHERE id = ?').bind(id).first<EpisodeRow>();
+      const row = await db
+        .prepare(`SELECT ${EPISODE_COLS} FROM episodes WHERE id = ?`)
+        .bind(id)
+        .first<EpisodeRow>();
       if (!row) throw new HttpError(409, '节目已被修改，请刷新后重试');
       return respond(row);
     } catch (error) {
@@ -385,7 +349,7 @@ export async function mutateEpisode(request: Request, db: D1Database, actor: Act
           `INSERT INTO episodes (slug, episode_number, title, summary, transcript, lead, research_note,
             credits, body, cover_url, category, tags, seo, duration_seconds, audio_url, status, featured,
             published_at, created_at, updated_at, write_id, id)
-          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING *`,
+          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING ${EPISODE_COLS}`,
         )
         .bind(...episodeValues(input, episodeNumber), now, now, writeId, newId),
     }),
