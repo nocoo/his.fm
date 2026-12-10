@@ -2,6 +2,19 @@
 
 All notable changes to his.fm are documented here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions use the owner’s patch-only deployment policy in `AGENTS.md`, with the authoritative version in `package.json`.
 
+## 2.11.38 - 2026-12-10
+
+### Changed
+
+- Streamline public header and footer chrome: remove the redundant top-right `/episodes` CTA link (`.header-listen`) and narrow the footer right-hand navigation to `RSS`, `Apple Podcasts`, and `hexly family`, keeping critical CSS synchronized.
+- Execute a lossless codebase-wide simplification (~38% reduction in files and lines across `apps/`, `packages/`, and `scripts/` with all 8 public visual themes and existing features preserved): generate `@font-face` rules from `font-shards.tsv` in Vite, compact voice and cover-layout manifests into TSV data tables, unify admin pages/models/services/hooks/stylesheets on `@nocoo/basalt` primitives, consolidate shared/worker/contracts modules, and deduplicate L1/L2/E2E test suites.
+- Normalize `AGENTS.md` to v3 and prune obsolete maintenance scripts.
+
+### Fixed
+
+- Avoid implicit return values in React `useEffect` callbacks (including `window.scrollTo` in `Layout`) so Chromium's Promise return value cannot trigger `TypeError: destroy is not a function` on effect cleanup.
+- Tighten Worker OpenAPI contract and routing consistency across `agent-api`, `agent-contract`, `card`, `feed`, and `storage`.
+
 ## 2.11.37 - 2026-12-08
 
 ### Fixed
