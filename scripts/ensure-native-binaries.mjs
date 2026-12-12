@@ -86,11 +86,16 @@ function firstInstallDirWithBin(installDirs, packageName, binRelative) {
   throw new Error(`Missing local ${packageName}/${binRelative} under ${installDirs.join(', ')}`);
 }
 
+function resolveWorkerdBin() {
+  const workerdDir = firstInstallDirWithBin(['apps/web', '.'], 'workerd', 'bin/workerd');
+  return resolvePackageBin(repoRoot, workerdDir, 'workerd', 'bin/workerd');
+}
+
 function verifyNativeBinariesLoad() {
   const biomeBin = resolvePackageBin(repoRoot, '.', '@biomejs/biome', 'bin/biome');
   runStep('biome', process.execPath, [biomeBin, '--version']);
 
-  const workerdBin = resolvePackageBin(repoRoot, 'apps/web', 'workerd', 'bin/workerd');
+  const workerdBin = resolveWorkerdBin();
   runStep('workerd', workerdBin, ['--version'], { cwd: join(repoRoot, 'apps/web') });
 
   const typescriptDir = firstInstallDirWithBin(['packages/contracts', '.'], 'typescript', 'bin/tsc');
@@ -104,7 +109,7 @@ function verifyNativeBinariesLoad() {
 
 function canRunWorkerd() {
   try {
-    const workerdBin = resolvePackageBin(repoRoot, 'apps/web', 'workerd', 'bin/workerd');
+    const workerdBin = resolveWorkerdBin();
     const result = spawnSync(workerdBin, ['--version'], {
       cwd: join(repoRoot, 'apps/web'),
       encoding: 'utf8',
@@ -117,7 +122,10 @@ function canRunWorkerd() {
 }
 
 function rebuildWorkerd() {
-  execSync('npm rebuild workerd --workspaces --if-present', { cwd: repoRoot, stdio: 'inherit' });
+  execSync('npm rebuild workerd --workspaces --include-workspace-root --if-present', {
+    cwd: repoRoot,
+    stdio: 'inherit',
+  });
 }
 
 async function main() {
