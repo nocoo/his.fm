@@ -87,6 +87,22 @@ describe('cover typography', () => {
     const narrow = coverText(theme, { title: 'i'.repeat(32) });
     expect(wide[0].fontSize).toBeLessThan(narrow[0].fontSize);
   });
+
+  it.each(themeIds)(
+    '%s unifies two-line title fontSize and tightens baseline spacing when shrunk',
+    (theme) => {
+      const canonical = coverLayouts[theme].text.filter((slot) => slot.template.startsWith('{title'));
+      expect(canonical[0].size).toBe(canonical[1].size);
+      const titles = coverText(theme, {
+        title: 'Andrew Wilkinson: 软件吞噬了世界，如今正在挨饿 | 看看外面',
+      }).filter((slot) => slot.template.startsWith('{title'));
+      expect(titles).toHaveLength(2);
+      expect(titles[0].fontSize).toBe(titles[1].fontSize);
+      expect(titles[0].fontSize).toBeLessThan(canonical[0].size);
+      expect(titles[1].y - titles[0].y).toBeLessThan(canonical[1].y - canonical[0].y);
+      expect(titles[1].y).toBeLessThan(canonical[1].y);
+    },
+  );
 });
 
 describe('shared preview and PNG composition', () => {

@@ -118,7 +118,7 @@ export function coverText(theme: ThemeId, copy: CoverCopy) {
       : '';
   const category = copy.categoryName?.trim() ?? '';
   const titleSlots = coverLayouts[theme].text.filter((s) => s.template.startsWith('{title'));
-  return coverLayouts[theme].text.flatMap((slot) => {
+  const rendered = coverLayouts[theme].text.flatMap((slot) => {
     if (slot.template.includes('{number}') && !number && !slot.template.includes('{category}')) return [];
     let value = slot.template
       .replace('{number}', number)
@@ -139,6 +139,21 @@ export function coverText(theme: ThemeId, copy: CoverCopy) {
     const y = slot.template === '{title1}' && !title2 ? (titleSlots[0].y + titleSlots[1].y) / 2 : slot.y;
     return [{ ...slot, y, value, fontSize, fontFamily: coverFontFamilies[slot.font] }];
   });
+  const first = rendered.find((s) => s.template === '{title1}');
+  const second = rendered.find((s) => s.template === '{title2}');
+  if (first && second) {
+    const unified = Math.min(first.fontSize, second.fontSize);
+    const baseSize = Math.min(first.size, second.size);
+    first.fontSize = unified;
+    second.fontSize = unified;
+    if (unified < baseSize) {
+      const gap = (second.y - first.y) * (unified / baseSize);
+      const midBaseline = (first.y + second.y) / 2 - 0.35 * (baseSize - unified);
+      first.y = Math.round((midBaseline - gap / 2) * 100) / 100;
+      second.y = Math.round((midBaseline + gap / 2) * 100) / 100;
+    }
+  }
+  return rendered;
 }
 
 const unwrapSvg = (svg: string) => svg.replace(/<svg\b[^>]*>/, '').replace(/<\/svg>\s*$/, '');

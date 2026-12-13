@@ -34,6 +34,17 @@ EXPORT_SIZE = 1600
 SOURCE_SIZE = 1024
 TITLE_RIGHT = 842
 
+TITLE_SLOT_OVERRIDES = {
+    'grove': {'size': 64, '{title1}': 844, '{title2}': 924},
+    'interval': {'size': 58, '{title1}': 872, '{title2}': 944},
+    'soft-landing': {'size': 62, '{title1}': 870, '{title2}': 948},
+    'human-sample': {'size': 64, '{title1}': 864, '{title2}': 944},
+    'stillwood': {'size': 62, '{title1}': 842, '{title2}': 922},
+    'tidal-hours': {'size': 62, '{title1}': 854, '{title2}': 936},
+    'window-seat': {'size': 59, '{title1}': 884, '{title2}': 958},
+    'alpine-bloom': {'size': 62, '{title1}': 845, '{title2}': 925},
+}
+
 ART_WINDOWS = {
     'grove': (0, 0, 1024, 1024),
     'interval': (92, 174, 892, 559),
@@ -93,14 +104,12 @@ def export_frames(destination: Path, layout_path: Path, quiet: bool = False) -> 
             if any(token in value for token in ('{number}', '{category}', '{title1}', '{title2}')):
                 if value in ('{title1}', '{title2}'):
                     max_width = min(max_width or SOURCE_SIZE - x - 32, TITLE_RIGHT - x)
-                if theme_id == 'window-seat' and value in ('{title1}', '{title2}'):
-                    y = 886 if value == '{title1}' else 959
-                if theme_id == 'interval':
-                    if value == '{number}':
-                        y = 1000
-                    elif value in ('{title1}', '{title2}'):
-                        size = 58
-                        y = 872 if value == '{title1}' else 944
+                    override = TITLE_SLOT_OVERRIDES.get(theme_id)
+                    if override:
+                        size = override['size']
+                        y = override[value]
+                if theme_id == 'interval' and value == '{number}':
+                    y = 1000
                 slots.append({
                     'template': value, 'x': x, 'y': y, 'size': size, 'fill': color,
                     'font': font, 'weight': weight, 'maxWidth': max_width or SOURCE_SIZE - x - 32,
