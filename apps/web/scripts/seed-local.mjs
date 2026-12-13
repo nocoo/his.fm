@@ -89,49 +89,153 @@ const published = [
   },
 ];
 
+const diverseMarker = 'hisfm-layout-diversity-v1';
+const diversePublished = [
+  {
+    slug: 'proactive-agent-platforms-long-tail',
+    title: 'Ashpreet Bedi: 主动式 Agent 平台，怎么帮团队接住公共长尾工作 | 看看外面',
+    summary:
+      '本期一起学习 Agno 创始人 Ashpreet Bedi 的架构文章，探讨为何再强的个人编程助手也解决不了团队文档滞后与问题单积压，以及如何通过持续目标接住公共长尾。',
+    category: 'conversations',
+    tags: ['Agent 平台', '团队协作'],
+    duration: 1740,
+    publishedAt: '2026-12-13T08:00:00.000Z',
+  },
+  {
+    slug: 'software-ate-the-world-now-starving',
+    title: 'Andrew Wilkinson: 软件吞噬了世界，如今正在挨饿 | 看看外面',
+    summary:
+      '本期一起学习软件创业与运营者 Andrew Wilkinson 的长文，拆解当大模型与编程 Agent 让定制开发边际成本逼近于零时，为何软件总量会像铝箔纸一样迅速贬值。',
+    category: 'conversations',
+    tags: ['SaaS', '软件行业'],
+    duration: 2040,
+    publishedAt: '2026-12-13T06:00:00.000Z',
+  },
+  {
+    slug: 'daily-pour-over-2026-12-13',
+    title: '每日手冲 | 2026-12-13',
+    summary:
+      '本期审视 OpenAI 未经形式化核验的数学仓库新论文与 GPT-6.3 Astra 登榜实测，追踪 Molmo 3 空间视觉及长效令牌失窃与 AI 搜索自证偏差。',
+    category: 'learning',
+    tags: ['每日手冲', 'AI 日报'],
+    duration: 2100,
+    publishedAt: '2026-12-13T04:00:00.000Z',
+  },
+  {
+    slug: 'quiet-margin',
+    title: '留白',
+    summary: '把日程表空出半小时，什么也不听。',
+    category: 'life',
+    tags: ['极简标题', '生活节奏'],
+    duration: 420,
+    publishedAt: '2026-12-10T08:00:00.000Z',
+  },
+  {
+    slug: 'three-am-incident-queue-rewrite',
+    title: '从一次凌晨三点的线上告警说起：我们为什么花了三个月重写整个异步任务队列、重试策略与可观测性链路',
+    summary:
+      '复盘一次因为幂等键缺失和指数退避配置失当引发的雪崩事故，聊清楚为什么小团队在引入分布式队列之前，往往更需要把状态机和死信排查做简单。',
+    category: 'manager-notes',
+    tags: ['故障复盘', '系统架构'],
+    duration: 2460,
+    publishedAt: '2026-12-08T08:00:00.000Z',
+  },
+  {
+    slug: 'claude-code-to-codex-cli-sandboxes',
+    title: 'From Claude Code to Codex CLI: Building Reliable Multi-Agent Sandboxes | 深度对谈',
+    summary:
+      'Comparing filesystem isolation, deterministic verification gates, and tool permission boundaries across modern coding agents.',
+    category: 'conversations',
+    tags: ['Multi-Agent', 'Sandbox'],
+    duration: 1920,
+    publishedAt: '2026-12-05T08:00:00.000Z',
+  },
+  {
+    slug: 'week-42-notes-slow-reading',
+    title: '第 42 周手记 / 为什么越快的模型越需要慢下来读文档',
+    summary: '当生成十页方案只需要八秒，真正的瓶颈就变成了我们是否愿意花十五分钟把边界条件读透。',
+    category: 'manager-notes',
+    tags: [],
+    duration: 960,
+    publishedAt: '2026-11-28T08:00:00.000Z',
+  },
+  {
+    slug: 'wind-outside-five-years-indie-tools',
+    title: '窗外有风：一个人做小工具的第五年',
+    summary: '没有融资计划，也不追增长曲线，聊聊维护几个常青小软件的日常体感。',
+    category: 'life',
+    tags: ['独立开发'],
+    duration: 1140,
+    publishedAt: '2026-11-22T08:00:00.000Z',
+  },
+  {
+    slug: 'engineering-judgment-without-punctuation',
+    title: '如果明天所有编程语言都退居幕后工程师真正不可替代的判断力到底藏在哪些日常决策里',
+    summary:
+      '测试无标点超长中文标题在封面折行、截断与列表卡片中的排版表现，同时聊聊需求取舍、边界定义与长期维护成本。',
+    category: 'learning',
+    tags: ['工程判断', '长标题测试'],
+    duration: 1560,
+    publishedAt: '2026-11-15T08:00:00.000Z',
+  },
+];
+
 const quote = (value) => (value === null ? 'NULL' : `'${String(value).replaceAll("'", "''")}'`);
-const seedGuard = `NOT EXISTS (SELECT 1 FROM local_seed_runs WHERE name = ${quote(marker)})`;
 const nextEpisodeNumberInCategory = (category) =>
   `(SELECT COALESCE(MAX(episode_number), 0) + 1 FROM episode_number_claims WHERE category = ${quote(category)})`;
-const statements = published.flatMap((episode, index) => {
-  const timestamp = `2026-09-${String(24 - index * 3).padStart(2, '0')}T08:00:00.000Z`;
-  const id = `local-episode-${String(index + 1).padStart(2, '0')}`;
-  const cover = `https://f.no.mt/images/episode-${String((index % 3) + 1).padStart(2, '0')}.webp`;
-  const values = [
-    quote(id),
-    quote(episode.slug),
-    nextEpisodeNumberInCategory(episode.category),
-    quote(episode.title),
-    quote(episode.summary),
-    quote(episode.transcript),
-    quote(''),
-    quote(episode.researchNote),
-    quote(''),
-    quote(''),
-    quote(cover),
-    quote(episode.category),
-    quote(JSON.stringify(episode.tags)),
-    episode.duration,
-    'NULL',
-    quote('published'),
-    index === 0 ? 1 : 0,
-    quote(timestamp),
-    quote(timestamp),
-    quote(timestamp),
-  ];
-  const episodeInsert = `INSERT OR IGNORE INTO episodes (id, slug, episode_number, title, summary, transcript, lead, research_note, credits, body, cover_url, category, tags, duration_seconds, audio_url, status, featured, published_at, created_at, updated_at, version, write_id) SELECT ${values.join(', ')}, 1, lower(hex(randomblob(16))) WHERE ${seedGuard};`;
-  const claimInsert = `INSERT INTO episode_number_claims (category, episode_number, holder_id, holder_kind)
-   SELECT category, episode_number, id, 'episode' FROM episodes
-   WHERE id = ${quote(id)} AND ${seedGuard}
-   AND NOT EXISTS (
-     SELECT 1 FROM episode_number_claims existing
-     WHERE existing.holder_kind = 'episode' AND existing.holder_id = episodes.id
-   );`;
-  return [episodeInsert, claimInsert];
-});
-statements.push(
-  `INSERT OR IGNORE INTO local_seed_runs (name, created_at) VALUES (${quote(marker)}, strftime('%Y-%m-%dT%H:%M:%fZ', 'now'));`,
-);
+
+function episodeSeedStatements(batchMarker, items, idPrefix, options = {}) {
+  const guard = `NOT EXISTS (SELECT 1 FROM local_seed_runs WHERE name = ${quote(batchMarker)})`;
+  const rows = items.flatMap((episode, index) => {
+    const timestamp =
+      episode.publishedAt ?? `2026-09-${String(24 - index * 3).padStart(2, '0')}T08:00:00.000Z`;
+    const id = `${idPrefix}-${String(index + 1).padStart(2, '0')}`;
+    const cover = `https://f.no.mt/images/episode-${String((index % 3) + 1).padStart(2, '0')}.webp`;
+    const episodeTranscript = episode.transcript ?? `这是一期本地排版验证样稿。\n\n${episode.summary}`;
+    const episodeResearchNote =
+      episode.researchNote ?? `本地排版验证样稿（${episode.slug}）。\n\n本期音频尚未制作。`;
+    const values = [
+      quote(id),
+      quote(episode.slug),
+      nextEpisodeNumberInCategory(episode.category),
+      quote(episode.title),
+      quote(episode.summary),
+      quote(episodeTranscript),
+      quote(''),
+      quote(episodeResearchNote),
+      quote(''),
+      quote(''),
+      quote(cover),
+      quote(episode.category),
+      quote(JSON.stringify(episode.tags)),
+      episode.duration,
+      'NULL',
+      quote('published'),
+      options.featureFirst && index === 0 ? 1 : 0,
+      quote(timestamp),
+      quote(timestamp),
+      quote(timestamp),
+    ];
+    const episodeInsert = `INSERT OR IGNORE INTO episodes (id, slug, episode_number, title, summary, transcript, lead, research_note, credits, body, cover_url, category, tags, duration_seconds, audio_url, status, featured, published_at, created_at, updated_at, version, write_id) SELECT ${values.join(', ')}, 1, lower(hex(randomblob(16))) WHERE ${guard};`;
+    const claimInsert = `INSERT INTO episode_number_claims (category, episode_number, holder_id, holder_kind)
+     SELECT category, episode_number, id, 'episode' FROM episodes
+     WHERE id = ${quote(id)} AND ${guard}
+     AND NOT EXISTS (
+       SELECT 1 FROM episode_number_claims existing
+       WHERE existing.holder_kind = 'episode' AND existing.holder_id = episodes.id
+     );`;
+    return [episodeInsert, claimInsert];
+  });
+  rows.push(
+    `INSERT OR IGNORE INTO local_seed_runs (name, created_at) VALUES (${quote(batchMarker)}, strftime('%Y-%m-%dT%H:%M:%fZ', 'now'));`,
+  );
+  return rows;
+}
+
+const statements = [
+  ...episodeSeedStatements(marker, published, 'local-episode', { featureFirst: true }),
+  ...episodeSeedStatements(diverseMarker, diversePublished, 'local-diverse-episode'),
+];
 const exampleMarker = 'hisfm-real-production-example-v1';
 const research = readFileSync(
   new URL('../../../episodes/001-how-to-live-better/research.md', import.meta.url),
