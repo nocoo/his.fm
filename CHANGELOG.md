@@ -2,6 +2,19 @@
 
 All notable changes to his.fm are documented here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions use the owner’s patch-only deployment policy in `AGENTS.md`, with the authoritative version in `package.json`.
 
+## 2.11.39 - 2026-12-13
+
+### Fixed
+
+- Unify two-line cover title font sizing across `{title1}` and `{title2}` in `coverText`, proportionally tighten baseline spacing when long titles shrink, and lift tight lower title baselines across all 8 theme cover layouts (`cover-frame-layouts.tsv`) so cover copy no longer crowds the bottom tagline.
+- Stretch `.episode-grid > .public-reveal` and `.episode-card` to full row height so `.episode-bottom` dividers, publication dates, and tags align horizontally regardless of title wrapping, and reserve `aspect-ratio: 1` on `.episode-art` to prevent column collapse on image load errors.
+
+### Changed
+
+- Tighten episode card title/summary rhythm (`-webkit-line-clamp: 2` on grid titles, tabular numerals on metadata and dates, subtle cover image hover zoom respecting reduced motion) and synchronize `public-critical.generated.ts`.
+- Expand `apps/web/scripts/seed-local.mjs` with diverse local preview episodes using local `/images/episode-01..03.webp` covers.
+- Upgrade `cf` to `1.1.0`, `@cloudflare/vite-plugin` to `2.0.3`, `miniflare` to `5.20261208.1`, `vite` to `8.4.2`, `react-router` to `8.5.4`, `marked` to `18.4.1`, `jose` to `6.3.1`, `@codemirror/view` to `6.44.3`, `@types/node` to `26.6.12`, and `base-ci` to `v2026.26`.
+
 ## 2.11.38 - 2026-12-10
 
 ### Changed
