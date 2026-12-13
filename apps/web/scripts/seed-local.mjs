@@ -190,7 +190,8 @@ function episodeSeedStatements(batchMarker, items, idPrefix, options = {}) {
     const timestamp =
       episode.publishedAt ?? `2026-09-${String(24 - index * 3).padStart(2, '0')}T08:00:00.000Z`;
     const id = `${idPrefix}-${String(index + 1).padStart(2, '0')}`;
-    const cover = `https://f.no.mt/images/episode-${String((index % 3) + 1).padStart(2, '0')}.webp`;
+    const coverSlot = (index + Math.floor(index / 3)) % 3;
+    const cover = `/images/episode-${String(coverSlot + 1).padStart(2, '0')}.webp`;
     const episodeTranscript = episode.transcript ?? `这是一期本地排版验证样稿。\n\n${episode.summary}`;
     const episodeResearchNote =
       episode.researchNote ?? `本地排版验证样稿（${episode.slug}）。\n\n本期音频尚未制作。`;

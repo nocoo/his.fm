@@ -340,17 +340,32 @@ html:has(.appearance-gate) body {
 .public-site .programme-heading > .text-link {
   margin-left: auto;
 }
+.public-site .episode-grid > .public-reveal {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
 .public-site .episode-card {
   min-width: 0;
   display: flex;
   flex-direction: column;
+  flex: 1;
+  height: 100%;
 }
 .public-site .episode-art {
   display: block;
   position: relative;
   width: 100%;
+  aspect-ratio: 1;
+  background: var(--well);
   align-self: start;
   overflow: hidden;
+}
+.public-site .episode-art .framed-cover-image {
+  transition: transform 0.55s cubic-bezier(0.22, 1, 0.36, 1);
+}
+.public-site .episode-card:is(:hover, :focus-within) .framed-cover-image {
+  transform: scale(1.03);
 }
 .public-site .episode-cover {
   background: var(--well);
@@ -386,16 +401,21 @@ html:has(.appearance-gate) body {
   align-items: center;
   justify-content: space-between;
   gap: 12px;
-  margin-block: 19px 9px;
+  margin-block: 16px 8px;
   font-size: 11px;
+  font-variant-numeric: tabular-nums;
   color: var(--muted);
 }
 .public-site .episode-card h3 {
-  font-size: clamp(19px, 1.6vw, 24px);
-  line-height: 1.6;
+  font-size: clamp(19px, 1.55vw, 23px);
+  line-height: 1.45;
   letter-spacing: -0.025em;
   font-weight: 500;
   overflow-wrap: anywhere;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
 }
 .public-site :is(.episode-card h3, .about-programme-recent) a:hover {
   text-decoration: underline;
@@ -403,9 +423,9 @@ html:has(.appearance-gate) body {
 }
 .public-site .episode-card > p {
   font-size: 13px;
-  line-height: 1.9;
+  line-height: 1.75;
   color: var(--muted);
-  margin-block: 12px 19px;
+  margin-block: 10px 20px;
   display: -webkit-box;
   -webkit-line-clamp: 2;
   -webkit-box-orient: vertical;
@@ -413,13 +433,24 @@ html:has(.appearance-gate) body {
 }
 .public-site .episode-bottom {
   display: flex;
+  align-items: center;
   justify-content: space-between;
   gap: 15px;
   border-top: 1px solid var(--line);
-  padding-top: 14px;
+  padding-top: 13px;
   margin-top: auto;
   font-size: 11px;
+  font-variant-numeric: tabular-nums;
   color: var(--muted);
+}
+.public-site .episode-bottom > span:first-child {
+  flex: none;
+}
+.public-site .episode-bottom > span:last-child {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 .public-site .library-message {
   display: grid;
@@ -1512,7 +1543,7 @@ html:has(.appearance-gate) body {
   h3 {
   font-size: 21px;
   font-weight: 500;
-  line-height: 1.65;
+  line-height: 1.5;
 }
 .public-site:where([data-theme="stillwood"], [data-theme="alpine-bloom"]) .page-heading h1 {
   font-size: clamp(40px, 5.5vw, 75px);
@@ -2131,9 +2162,20 @@ html:has(.appearance-gate) body {
   }
 }
 @media (prefers-reduced-motion: reduce) {
-  .public-site :is(.episode-skeleton, .pill-button, .art-arrow, .location-dot::after, .subscribe-option > *) {
+  .public-site
+    :is(
+      .episode-skeleton,
+      .pill-button,
+      .art-arrow,
+      .framed-cover-image,
+      .location-dot::after,
+      .subscribe-option > *
+    ) {
     animation: none;
     transition: none;
+  }
+  .public-site .episode-card:is(:hover, :focus-within) .framed-cover-image {
+    transform: none;
   }
 }
 @media (forced-colors: active) {
