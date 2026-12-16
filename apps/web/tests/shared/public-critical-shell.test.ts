@@ -4,10 +4,10 @@ import { describe, expect, it } from 'vitest';
 import criticalCss from '../../src/public/public-critical.generated';
 
 const descendantIsSelectors = [
-  '.public-site :is(h1,h2,h3,p,figure)',
-  '.public-site[data-theme=tidal-hours] :is(.hero-seal,.hero-baseline)',
-  '.public-site[data-theme=interval] :is(.hero-overline,.hero-copy h1)',
-  '.public-site[data-theme=grove] :is(.hero-feature,.hero-baseline)',
+  '.public-site :is(h1,h2,h3,h4,p,figure)',
+  '.public-site[data-theme=interval] :is(.hero-visual,.hero-copy)',
+  '.public-site[data-theme=window-seat][data-home=true] :is(.brand-caption,.menu-button)',
+  '.public-site :is(.stillwood-copy,.broadcast-more,.episode-row) svg',
   '.public-site :is(.episode-topics h3,.episode-topics p,.topic-sources)',
   '.public-site .related-episodes :is(.episode-art .framed-cover-copy,.art-arrow,.episode-card>p,.episode-bottom)',
 ];
@@ -23,6 +23,8 @@ describe('public critical shell', () => {
     expect(criticalCss).toContain('html[data-public-theme]');
     expect(criticalCss).toContain('.site-header');
     expect(criticalCss).toContain('.home-hero');
+    expect(criticalCss).toContain('.stillwood-hero');
+    expect(criticalCss).toContain('.stillwood-broadcast');
   });
 
   it('preserves descendant :is() combinators and valid CSS syntax after minification', () => {

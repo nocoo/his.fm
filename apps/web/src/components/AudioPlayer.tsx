@@ -1,10 +1,11 @@
 import { Button } from '@nocoo/basalt';
 import { Slider } from '@nocoo/basalt/components/slider';
 import { Headphones, LoaderCircle, Pause, Play, RotateCcw, Volume2, VolumeX } from '@nocoo/basalt/icons';
-import { type SyntheticEvent, useEffect, useRef, useState } from 'react';
-import { audioErrorMessage, formatAudioTime } from './AudioPlayer.model';
+import * as Seek from '@nocoo/basalt/primitives/slider';
+import { type ReactNode, type Ref, useEffect } from 'react';
+import { formatAudioTime } from './AudioPlayer.model';
 import { FramedCover } from './FramedCover';
-import { clearMediaMetadata, setMediaMetadata } from './services/media-session';
+import { type AudioControls, useAudio } from './useAudio';
 
 export type AudioPlayerProps = {
   src: string;
@@ -22,150 +23,97 @@ export type AudioPlayerProps = {
   preload?: 'none' | 'metadata' | 'auto';
 };
 
-let activeAudio: HTMLAudioElement | null = null;
-const SPEEDS = [0.75, 1, 1.25, 1.5, 2];
-
 export function AudioPlayer(props: AudioPlayerProps) {
-  return <Player key={props.src} {...props} />;
+  return <LocalPlayer key={props.src} {...props} />;
 }
 
-function Player({
-  src,
+function LocalPlayer(props: AudioPlayerProps) {
+  const { src, title = '音频', categoryName, mediaArtworkUrl, preload } = props;
+  const track = { src, title, categoryName, mediaArtworkUrl };
+  const player = useAudio(track, preload);
+  return <AudioPlayerView {...props} controls={player.controlsFor(track)} localAudio={player.audio} />;
+}
+
+export function audioStatus(controls: AudioControls) {
+  if (controls.playNotice) return controls.playNotice;
+  if (controls.error) return '无法播放';
+  if (controls.loading) return '正在加载音频…';
+  switch (controls.phase) {
+    case 'playing':
+      return '正在播放';
+    case 'ended':
+      return '播放完毕';
+    case 'paused':
+      return '已暂停';
+    default:
+      return '可收听';
+  }
+}
+
+export function AudioSeek({ controls }: { controls: AudioControls }) {
+  const { duration, position, finishSeek, scrubbing } = controls;
+  const disabled = !duration || Boolean(controls.error);
+  useEffect(
+    () => () => {
+      scrubbing.current = false;
+    },
+    [scrubbing],
+  );
+  return (
+    <Seek.Root
+      className="his-audio-seek"
+      value={[position]}
+      min={0}
+      max={duration || 1}
+      step={1}
+      disabled={disabled}
+      onPointerDownCapture={() => {
+        if (!disabled && controls.selected) scrubbing.current = true;
+      }}
+      onPointerUpCapture={finishSeek}
+      onPointerCancel={finishSeek}
+      onLostPointerCapture={finishSeek}
+      onValueChange={([value]) => controls.seek(value)}
+    >
+      <Seek.Track>
+        <Seek.Range />
+      </Seek.Track>
+      <Seek.Thumb
+        aria-label="播放进度（秒）"
+        aria-valuetext={`${formatAudioTime(position)} / ${formatAudioTime(duration)}`}
+      />
+    </Seek.Root>
+  );
+}
+
+export function AudioPlayerView({
   title = '音频',
   coverUrl,
   coverSrcSet,
   coverSizes,
-  mediaArtworkUrl,
   episodeNumber,
   categoryName,
   subtitle,
   compact = false,
   quietStatus = false,
   className = '',
-  preload = 'metadata',
-}: AudioPlayerProps) {
-  const audioRef = useRef<HTMLAudioElement>(null);
-  const mediaMetadata = useRef<MediaMetadata | null>(null);
-  const scrubbing = useRef(false);
-  const [playing, setPlaying] = useState(false);
-  const [loading, setLoading] = useState(preload !== 'none');
-  const [position, setPosition] = useState(0);
-  const [duration, setDuration] = useState(0);
-  const [volume, setVolume] = useState(1);
-  const [muted, setMuted] = useState(false);
-  const [speed, setSpeed] = useState(1);
-  const [error, setError] = useState('');
-  const [playNotice, setPlayNotice] = useState('');
-
-  useEffect(() => {
-    const audio = audioRef.current;
-    return () => {
-      audio?.pause();
-      if (activeAudio === audio) activeAudio = null;
-      clearMediaMetadata(mediaMetadata.current);
-    };
-  }, []);
-
-  useEffect(() => {
-    if (activeAudio === audioRef.current)
-      mediaMetadata.current = setMediaMetadata(title, categoryName, mediaArtworkUrl);
-  }, [title, categoryName, mediaArtworkUrl]);
-
-  const syncDuration = (e: SyntheticEvent<HTMLAudioElement>) => {
-    const v = e.currentTarget.duration;
-    setDuration(Number.isFinite(v) && v > 0 ? v : 0);
-  };
-  const stopLoading = () => setLoading(false);
-  const startLoading = () => setLoading(true);
-  const stopPlaying = () => setPlaying(false);
-
-  async function togglePlayback() {
-    const audio = audioRef.current;
-    if (!audio) return;
-    setPlayNotice('');
-    if (!audio.paused) return audio.pause();
-    try {
-      await audio.play();
-    } catch (cause) {
-      if (audioRef.current !== audio || (cause instanceof DOMException && cause.name === 'AbortError'))
-        return;
-      setLoading(false);
-      if (audio.error) setError(audioErrorMessage(audio.error.code));
-      else setPlayNotice('播放未能开始，请再次点击播放。');
-    }
-  }
-
-  function seek(value: number) {
-    const audio = audioRef.current;
-    if (!audio || !duration) return;
-    const next = Math.max(0, Math.min(duration, value));
-    audio.currentTime = next;
-    setPosition(next);
-  }
-
-  function finishSeek() {
-    scrubbing.current = false;
-    if (audioRef.current) setPosition(audioRef.current.currentTime);
-  }
-
-  const isMuted = muted || volume === 0;
-  const statusText =
-    playNotice ||
-    (error
-      ? '无法播放'
-      : loading
-        ? '正在加载音频…'
-        : quietStatus
-          ? ''
-          : playing
-            ? '正在播放'
-            : '准备好，慢慢听');
-
+  controls,
+  playRef,
+  localAudio,
+}: AudioPlayerProps & {
+  controls: AudioControls;
+  playRef?: Ref<HTMLButtonElement>;
+  localAudio?: ReactNode;
+}) {
+  const { requested, position, duration, speed, muted, loading, error, playNotice } = controls;
+  const action = requested ? '暂停' : controls.phase === 'ended' ? '重播' : '播放';
   return (
     <section
       className={`his-audio-player ${compact ? 'is-compact' : ''} ${className}`}
       aria-label={`音频播放器：${title}`}
-      data-state={error ? 'error' : loading ? 'loading' : playing ? 'playing' : 'paused'}
+      data-state={error ? 'error' : loading ? 'loading' : controls.playing ? 'playing' : 'paused'}
     >
-      {/* biome-ignore lint/a11y/useMediaCaption: Transcripts belong to the surrounding episode or owner-managed asset, not the playback engine. */}
-      <audio
-        ref={audioRef}
-        src={src}
-        preload={preload}
-        hidden
-        onLoadStart={(e) => setLoading(e.currentTarget.preload !== 'none' || !e.currentTarget.paused)}
-        onLoadedMetadata={syncDuration}
-        onDurationChange={syncDuration}
-        onCanPlay={stopLoading}
-        onPlaying={stopLoading}
-        onWaiting={startLoading}
-        onSeeking={startLoading}
-        onSeeked={() => {
-          setLoading(false);
-          if (!scrubbing.current && audioRef.current) setPosition(audioRef.current.currentTime);
-        }}
-        onPlay={(e) => {
-          if (activeAudio && activeAudio !== e.currentTarget) activeAudio.pause();
-          activeAudio = e.currentTarget;
-          mediaMetadata.current = setMediaMetadata(title, categoryName, mediaArtworkUrl);
-          setPlaying(true);
-        }}
-        onPause={stopPlaying}
-        onEnded={stopPlaying}
-        onTimeUpdate={(e) => !scrubbing.current && setPosition(e.currentTarget.currentTime)}
-        onVolumeChange={(e) => {
-          setVolume(e.currentTarget.volume);
-          setMuted(e.currentTarget.muted);
-        }}
-        onRateChange={(e) => setSpeed(e.currentTarget.playbackRate)}
-        onError={(e) => {
-          clearMediaMetadata(mediaMetadata.current);
-          if (activeAudio === e.currentTarget) activeAudio = null;
-          setError(audioErrorMessage(e.currentTarget.error?.code));
-          setLoading(false);
-          setPlaying(false);
-        }}
-      />
+      {localAudio}
       {coverUrl && (
         <FramedCover
           className="his-audio-cover"
@@ -180,48 +128,36 @@ function Player({
         />
       )}
       <div className="his-audio-body">
-        <div className="his-audio-heading">
-          <span className="his-audio-kicker">
-            <Headphones size={13} aria-hidden="true" /> HIS.FM / LISTEN
-          </span>
-          <strong className="his-audio-title">{title}</strong>
-          {subtitle && <span className="his-audio-subtitle">{subtitle}</span>}
-        </div>
+        {localAudio && (
+          <div className="his-audio-heading">
+            <span className="his-audio-kicker">
+              <Headphones size={13} aria-hidden="true" /> HIS.FM / LISTEN
+            </span>
+            <strong className="his-audio-title">{title}</strong>
+            {subtitle && <span className="his-audio-subtitle">{subtitle}</span>}
+          </div>
+        )}
         <div className="his-audio-main">
           <Button
+            ref={playRef}
             className="his-audio-play"
             variant="default"
             size="icon"
-            aria-label={playing ? '暂停' : '播放'}
-            title={playing ? '暂停' : '播放'}
+            aria-label={action}
+            title={action}
             disabled={Boolean(error)}
-            onClick={() => void togglePlayback()}
+            onClick={controls.toggle}
           >
             {quietStatus && loading && !error ? (
               <LoaderCircle className="his-audio-play-spinner" aria-hidden="true" />
-            ) : playing ? (
+            ) : requested ? (
               <Pause aria-hidden="true" />
             ) : (
               <Play aria-hidden="true" />
             )}
           </Button>
           <div className="his-audio-timeline">
-            <Slider
-              className="his-audio-seek"
-              aria-label="播放进度（秒）"
-              value={[position]}
-              min={0}
-              max={duration || 1}
-              step={1}
-              disabled={!duration || Boolean(error)}
-              onPointerDownCapture={() => {
-                scrubbing.current = true;
-              }}
-              onPointerUpCapture={finishSeek}
-              onPointerCancel={finishSeek}
-              onLostPointerCapture={finishSeek}
-              onValueChange={([v]) => seek(v)}
-            />
+            <AudioSeek controls={controls} />
             <div className="his-audio-times">
               <span>{formatAudioTime(position)}</span>
               <span>{duration ? formatAudioTime(duration) : '—:——'}</span>
@@ -235,35 +171,20 @@ function Player({
               variant="ghost"
               size="icon"
               aria-label="静音"
-              title={isMuted ? '取消静音' : '静音'}
-              aria-pressed={isMuted}
-              onClick={() => {
-                const audio = audioRef.current;
-                if (!audio) return;
-                const nextMuted = !audio.muted && audio.volume !== 0;
-                if (audio.volume === 0) audio.volume = 1;
-                audio.muted = nextMuted;
-                setVolume(audio.volume);
-                setMuted(nextMuted);
-              }}
+              title={muted ? '取消静音' : '静音'}
+              aria-pressed={muted}
+              onClick={controls.toggleMute}
             >
-              {isMuted ? <VolumeX aria-hidden="true" /> : <Volume2 aria-hidden="true" />}
+              {muted ? <VolumeX aria-hidden="true" /> : <Volume2 aria-hidden="true" />}
             </Button>
             <Slider
               className="his-audio-volume-slider"
               aria-label="音量（百分比）"
-              value={[muted ? 0 : Math.round(volume * 100)]}
+              value={[controls.volume]}
               min={0}
               max={100}
               step={1}
-              onValueChange={([v]) => {
-                const audio = audioRef.current;
-                if (!audio) return;
-                audio.volume = v / 100;
-                audio.muted = false;
-                setVolume(audio.volume);
-                setMuted(false);
-              }}
+              onValueChange={([value]) => controls.changeVolume(value)}
             />
           </div>
           <span
@@ -271,8 +192,12 @@ function Player({
             role="status"
             aria-live="polite"
           >
-            {statusText}
-            {loading && !error && !quietStatus && <LoaderCircle size={12} aria-hidden="true" />}
+            {localAudio && !loading && !error && !playNotice && !requested
+              ? quietStatus
+                ? ''
+                : '准备好，慢慢听'
+              : audioStatus(controls)}
+            {localAudio && loading && !error && !quietStatus && <LoaderCircle size={12} aria-hidden="true" />}
           </span>
           <Button
             className="his-audio-tool his-audio-speed"
@@ -280,13 +205,7 @@ function Player({
             size="sm"
             aria-label={`播放速度 ${speed}×，点击切换`}
             title="切换播放速度：0.75 / 1 / 1.25 / 1.5 / 2 倍"
-            onClick={() => {
-              const audio = audioRef.current;
-              if (!audio) return;
-              const next = SPEEDS[(SPEEDS.indexOf(audio.playbackRate) + 1) % SPEEDS.length];
-              audio.playbackRate = next;
-              setSpeed(next);
-            }}
+            onClick={controls.cycleSpeed}
           >
             {speed}×
           </Button>
@@ -294,22 +213,7 @@ function Player({
         {error && (
           <div className="his-audio-error">
             <span role="alert">{error}</span>
-            <Button
-              variant="outline"
-              size="sm"
-              className="his-audio-retry"
-              onClick={() => {
-                setError('');
-                setPlayNotice('');
-                setLoading(true);
-                setPosition(0);
-                setDuration(0);
-                if (audioRef.current) {
-                  audioRef.current.preload = 'metadata';
-                  audioRef.current.load();
-                }
-              }}
-            >
+            <Button variant="outline" size="sm" className="his-audio-retry" onClick={controls.retry}>
               <RotateCcw size={14} aria-hidden="true" /> 重试
             </Button>
           </div>

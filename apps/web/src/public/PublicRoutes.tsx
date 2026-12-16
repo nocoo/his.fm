@@ -15,21 +15,35 @@ import {
   Search,
   X,
 } from '@nocoo/basalt/icons';
-import { createContext, type ReactNode, useContext, useEffect, useRef, useState } from 'react';
-import { Outlet, Route, Routes, useLocation, useParams, useSearchParams } from 'react-router';
+import {
+  createContext,
+  type ReactNode,
+  useContext,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from 'react';
+import {
+  Outlet,
+  Route,
+  Routes,
+  useLocation,
+  useNavigationType,
+  useParams,
+  useSearchParams,
+} from 'react-router';
 import { BrandLockup, BrandSymbol } from '../brand/Brand';
 import { themeMedia } from '../brand/themes';
-import { AudioPlayer } from '../components/AudioPlayer';
 import type { PublicCategory } from '../shared/category';
 import { categoryIconComponents } from '../shared/category-icons';
-import { coverArtwork, coverDesignSize } from '../shared/cover-composition';
 import {
   compareColumnEpisodes,
   episodePublicPath,
   formatEpisodeNumber,
   type PublicEpisodeSummary,
 } from '../shared/episode';
-import { episodeThumbnailProps, episodeThumbnailSizes } from '../shared/episode-art';
+import { episodeThumbnailProps } from '../shared/episode-art';
 import {
   APPLE_PODCASTS_URL,
   cataloguePageCount,
@@ -50,21 +64,24 @@ import {
 import { PublicLink as Link, PublicNavLink as NavLink, SiteAppearance, useAppearance } from './Appearance';
 import { EpisodeCover } from './EpisodeCover';
 import { EpisodeMentions } from './EpisodeMentions';
-import { Hero, ThemeImage } from './Hero';
+import { Hero } from './Hero';
 import {
   adjacentEpisodesInColumn,
   catalogueCategoryFromSearch,
   catalogueHref,
   catalogueSearchParamsForCategory,
   categoriesWithEpisodes,
+  categoryLabel,
   dateLabel,
   durationLabel,
   episodeDisplayLabel,
   filterEpisodes,
   relatedEpisodes,
 } from './model';
+import { EpisodePlayer, Playback } from './Playback';
 import { usePublicOrigin } from './PublicData';
-import { Reveal } from './Reveal';
+import { revealArtwork } from './Reveal';
+import { ThemeImage } from './ThemeImage';
 import { useEpisodeDetail, useEpisodes } from './useEpisodes';
 import { PublicSiteSeoProvider, usePublicSiteSeo } from './usePublicSiteSeo';
 
@@ -110,17 +127,9 @@ function useCopyLink(resetKey: string) {
   return { state, announcement, copy };
 }
 
-function SectionHeading({
-  eyebrow,
-  title,
-  reveal = false,
-}: {
-  eyebrow: string;
-  title: string;
-  reveal?: boolean;
-}) {
-  const content = (
-    <>
+function SectionHeading({ eyebrow, title }: { eyebrow: string; title: string }) {
+  return (
+    <div className="section-heading">
       <div>
         <p className="eyebrow">{eyebrow}</p>
         <h2>{title}</h2>
@@ -128,12 +137,7 @@ function SectionHeading({
       <Link to="/episodes" className="text-link">
         全部播客 <ArrowUpRight size={18} />
       </Link>
-    </>
-  );
-  return reveal ? (
-    <Reveal className="section-heading">{content}</Reveal>
-  ) : (
-    <div className="section-heading">{content}</div>
+    </div>
   );
 }
 
@@ -141,6 +145,7 @@ function Header() {
   const [open, setOpen] = useState(false);
   const menuButtonRef = useRef<HTMLButtonElement>(null);
   const { pathname } = useLocation();
+  const { id } = useAppearance();
   // biome-ignore lint/correctness/useExhaustiveDependencies: Navigation resets the mobile menu.
   useEffect(() => {
     setOpen(false);
@@ -153,8 +158,18 @@ function Header() {
         menuButtonRef.current?.focus();
       }
     };
+    const closeOutside = (e: Event) => {
+      if (e.target instanceof Node && !menuButtonRef.current?.parentElement?.contains(e.target))
+        setOpen(false);
+    };
     window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
+    window.addEventListener('focusin', closeOutside);
+    window.addEventListener('pointerdown', closeOutside);
+    return () => {
+      window.removeEventListener('keydown', onKeyDown);
+      window.removeEventListener('focusin', closeOutside);
+      window.removeEventListener('pointerdown', closeOutside);
+    };
   }, [open]);
   return (
     <header className="site-header">
@@ -163,15 +178,20 @@ function Header() {
           his.fm
         </span>
         <BrandLockup />
-        <span className="brand-caption">中文播客</span>
+        <span className="brand-caption">
+          {id === 'human-sample' && pathname === '/' ? (
+            <>
+              独立中文播客
+              <br />
+              工作 / 学习 / 生活
+            </>
+          ) : id === 'stillwood' ? (
+            '给开发者的中文播客'
+          ) : (
+            '中文播客'
+          )}
+        </span>
       </Link>
-      <nav id="public-main-nav" className={`main-nav ${open ? 'is-open' : ''}`} aria-label="主导航">
-        <NavLink to="/" end>
-          首页
-        </NavLink>
-        <NavLink to="/episodes">全部播客</NavLink>
-        <NavLink to="/about">关于 his.fm</NavLink>
-      </nav>
       <button
         ref={menuButtonRef}
         type="button"
@@ -183,6 +203,17 @@ function Header() {
       >
         {open ? <X aria-hidden="true" /> : <Menu aria-hidden="true" />}
       </button>
+      <nav id="public-main-nav" className={`main-nav ${open ? 'is-open' : ''}`} aria-label="主导航">
+        <NavLink to="/" end onClick={() => setOpen(false)}>
+          首页
+        </NavLink>
+        <NavLink to="/episodes" onClick={() => setOpen(false)}>
+          全部播客
+        </NavLink>
+        <NavLink to="/about" onClick={() => setOpen(false)}>
+          关于 his.fm
+        </NavLink>
+      </nav>
     </header>
   );
 }
@@ -239,19 +270,40 @@ function Footer() {
 
 function Layout() {
   const library = useEpisodes();
-  const { pathname } = useLocation();
-  // biome-ignore lint/correctness/useExhaustiveDependencies: A new route resets scroll position.
-  useEffect(() => {
-    window.scrollTo({ top: 0, behavior: 'instant' });
-  }, [pathname]);
+  const { pathname, key, hash } = useLocation();
+  const navigation = useNavigationType();
+  const lastResult = useRef<{ key: string; href: string; top: number } | null>(null);
+  useLayoutEffect(() => {
+    if (hash) return;
+    const saved = lastResult.current;
+    if (navigation === 'POP' && saved?.key === key) {
+      const results = document.querySelectorAll<HTMLAnchorElement>(
+        '.catalogue .episode-card a:not([aria-hidden])',
+      );
+      const link = Array.from(results).find((item) => item.href === saved.href);
+      link?.focus({ preventScroll: true });
+      window.scrollTo({ top: saved.top, behavior: 'instant' });
+    } else if (navigation === 'PUSH') {
+      window.scrollTo({ top: 0, behavior: 'instant' });
+    }
+  }, [key, navigation, hash]);
   return (
     <EpisodeContext.Provider value={library}>
       <SiteAppearance>
-        <Header />
-        <main id="main">
-          <Outlet />
-        </main>
-        <Footer />
+        <Playback>
+          <Header />
+          <main
+            id="main"
+            onClickCapture={(event) => {
+              if (pathname !== '/episodes' || !(event.target instanceof Element)) return;
+              const result = event.target.closest<HTMLAnchorElement>('.episode-card a');
+              if (result) lastResult.current = { key, href: result.href, top: window.scrollY };
+            }}
+          >
+            <Outlet />
+          </main>
+          <Footer />
+        </Playback>
       </SiteAppearance>
     </EpisodeContext.Provider>
   );
@@ -290,16 +342,26 @@ function LibraryState({ children }: { children: ReactNode }) {
   return children;
 }
 
-function EpisodeCard({ episode, priority = false }: { episode: PublicEpisodeSummary; priority?: boolean }) {
+function EpisodeCard({
+  episode,
+  priority = false,
+  layout,
+}: {
+  episode: PublicEpisodeSummary;
+  priority?: boolean;
+  layout?: 'catalogue' | 'related';
+}) {
   const { categories } = useLibrary();
   const path = episodePublicPath(episode.category, episode.slug);
+  const Title = layout === 'catalogue' ? 'h2' : layout === 'related' ? 'h3' : 'h4';
   return (
     <article className="episode-card">
-      <Link to={path} className="episode-art" tabIndex={-1} aria-hidden="true">
+      <Link to={path} className="episode-art" ref={revealArtwork} tabIndex={-1} aria-hidden="true">
         <EpisodeCover
           episode={episode}
-          categoryName={categories.find((c) => c.id === episode.category)?.name ?? ''}
+          categoryName={categoryLabel(episode.category, categories) ?? ''}
           priority={priority}
+          layout={layout}
         />
         <span className="art-arrow">
           <ArrowUpRight size={25} />
@@ -312,9 +374,9 @@ function EpisodeCard({ episode, priority = false }: { episode: PublicEpisodeSumm
           {!episode.audioUrl && ' · 摘要'}
         </span>
       </div>
-      <h3>
+      <Title className="episode-title">
         <Link to={path}>{episode.title}</Link>
-      </h3>
+      </Title>
       <p>{episode.summary}</p>
       <div className="episode-bottom">
         <span>{dateLabel(episode.publishedAt)}</span>
@@ -324,16 +386,89 @@ function EpisodeCard({ episode, priority = false }: { episode: PublicEpisodeSumm
   );
 }
 
+function EpisodeRow({
+  episode,
+  catalogue = false,
+  priority = false,
+}: {
+  episode: PublicEpisodeSummary;
+  catalogue?: boolean;
+  priority?: boolean;
+}) {
+  const { categories } = useLibrary();
+  const { id } = useAppearance();
+  const Title = catalogue ? 'h2' : 'h4';
+  return (
+    <article className="episode-card episode-row">
+      <Link to={episodePublicPath(episode.category, episode.slug)} aria-label={episode.title}>
+        <img
+          ref={revealArtwork}
+          {...episodeThumbnailProps(episode, id)}
+          sizes="(max-width: 760px) 76px, 116px"
+          width={116}
+          height={116}
+          alt=""
+          loading={priority ? 'eager' : 'lazy'}
+        />
+        <div>
+          <Title>{episode.title}</Title>
+          <p>
+            {catalogue
+              ? episodeDisplayLabel(episode, categories)
+              : formatEpisodeNumber(episode.episodeNumber)}
+            {' · '}
+            <span>{episode.audioUrl ? durationLabel(episode.durationSeconds) : '摘要'}</span>
+          </p>
+        </div>
+        <ArrowUpRight aria-hidden="true" />
+      </Link>
+    </article>
+  );
+}
+
+function ProgrammePicks({ list, category }: { list: PublicEpisodeSummary[]; category: PublicCategory }) {
+  const [first, ...more] = list;
+  const path = episodePublicPath(first.category, first.slug);
+  return (
+    <div className="programme-picks">
+      <Link to={path} className="episode-art" ref={revealArtwork} tabIndex={-1} aria-hidden="true">
+        <EpisodeCover episode={first} categoryName={category.name} layout="picks" />
+      </Link>
+      <div className="programme-list">
+        <article className="episode-card programme-first">
+          <Link to={path} aria-label={first.title}>
+            <h4>{first.title}</h4>
+            <div>
+              <span>
+                {formatEpisodeNumber(first.episodeNumber)} · {dateLabel(first.publishedAt)}
+              </span>
+              <span>
+                {first.audioUrl ? durationLabel(first.durationSeconds) : '先读摘要'}{' '}
+                <ArrowUpRight size={18} aria-hidden="true" />
+              </span>
+            </div>
+            <p>{first.summary}</p>
+          </Link>
+        </article>
+        {more.map((episode) => (
+          <EpisodeRow key={episode.id} episode={episode} />
+        ))}
+      </div>
+    </div>
+  );
+}
+
 function ProgrammeSections() {
   const { episodes, categories } = useLibrary();
+  const { id } = useAppearance();
   return (
     <>
-      {categoriesWithEpisodes(categories, episodes).map((category, index) => {
+      {categoriesWithEpisodes(categories, episodes).map((category) => {
         const list = episodes.filter((e) => e.category === category.id).sort(compareColumnEpisodes);
         const Icon = categoryIconComponents[category.icon];
         return (
-          <section className="programme-group" key={category.id} id={index === 0 ? 'episodes' : undefined}>
-            <Reveal className="programme-heading">
+          <section className="programme-group" key={category.id}>
+            <div className="programme-heading">
               <h3>
                 <span className="programme-icon" aria-hidden="true">
                   <Icon size={18} strokeWidth={1.5} />
@@ -343,14 +478,16 @@ function ProgrammeSections() {
               <Link to={catalogueHref(new URLSearchParams(), category.id)} className="text-link">
                 全部 {list.length} 期 <ArrowUpRight size={18} aria-hidden="true" />
               </Link>
-            </Reveal>
-            <div className="episode-grid">
-              {list.slice(0, 3).map((episode) => (
-                <Reveal key={episode.id}>
-                  <EpisodeCard episode={episode} />
-                </Reveal>
-              ))}
             </div>
+            {id === 'stillwood' ? (
+              <ProgrammePicks list={list.slice(0, 3)} category={category} />
+            ) : (
+              <div className="episode-grid">
+                {list.slice(0, 3).map((episode) => (
+                  <EpisodeCard key={episode.id} episode={episode} />
+                ))}
+              </div>
+            )}
           </section>
         );
       })}
@@ -386,7 +523,7 @@ const SUBSCRIBE_ITEMS = [
 function Subscribe() {
   return (
     <section className="subscribe wrap" aria-labelledby="subscribe-heading">
-      <Reveal className="subscribe-inner">
+      <div className="subscribe-inner">
         <div className="subscribe-copy">
           <p className="eyebrow">SUBSCRIBE / 订阅</p>
           <h2 id="subscribe-heading">
@@ -431,7 +568,7 @@ function Subscribe() {
           })}
         </div>
         <BrandSymbol className="subscribe-symbol" />
-      </Reveal>
+      </div>
     </section>
   );
 }
@@ -450,17 +587,14 @@ function Home() {
     <>
       <Hero
         featured={featured}
-        episodeLabel={featured ? episodeDisplayLabel(featured, categories) : undefined}
+        categoryName={featured ? (categoryLabel(featured.category, categories) ?? '栏目') : ''}
       />
-      <div className="pace-line" aria-hidden="true">
-        <span>主理人手札</span>
-        <i />
-        <Headphones size={18} strokeWidth={1.5} />
-        <i />
-        <span>生活还在继续</span>
-      </div>
-      <section className="episode-section wrap">
-        <SectionHeading eyebrow="ON THE OTHER SIDE OF THE SCREEN" title="把耳朵，借给生活。" reveal />
+      <section className="episode-section wrap" id="episodes">
+        {id === 'stillwood' ? (
+          <h2 className="sr-only">播客栏目</h2>
+        ) : (
+          <SectionHeading eyebrow="ON THE OTHER SIDE OF THE SCREEN" title="把耳朵，借给生活。" />
+        )}
         <LibraryState>
           <ProgrammeSections />
         </LibraryState>
@@ -482,7 +616,7 @@ function Home() {
         </section>
       )}
       <section className={`about-teaser ${quiet ? 'quiet-reflection' : 'wrap'}`}>
-        <Reveal className="about-teaser-copy">
+        <div className="about-teaser-copy">
           <p className="eyebrow">HELLO, WE ARE HIS.FM</p>
           <h2>
             新的工具一直来。
@@ -494,8 +628,8 @@ function Home() {
           <Link to="/about" className="text-link">
             关于这个频道 <ArrowUpRight size={19} />
           </Link>
-        </Reveal>
-        <Reveal className="about-teaser-image">
+        </div>
+        <div className="about-teaser-image" ref={revealArtwork}>
           <img
             src={themeMedia[id].artwork}
             alt="屏幕之外，一点安静的日常"
@@ -503,7 +637,7 @@ function Home() {
             width={768}
             height={768}
           />
-        </Reveal>
+        </div>
       </section>
       <Subscribe />
     </>
@@ -512,15 +646,22 @@ function Home() {
 
 function Catalogue() {
   const { episodes, categories, hasData } = useLibrary();
+  const compact = useAppearance().id === 'stillwood';
   const site = usePublicSiteSeo();
   const origin = usePublicOrigin();
   const [searchParams, setSearchParams] = useSearchParams();
   const category = catalogueCategoryFromSearch(searchParams.get('category'));
   const page = parseCataloguePage(searchParams.get('page'));
-  const [query, setQuery] = useState('');
+  const navigation = useNavigationType();
+  const urlQuery = searchParams.get('q') ?? '';
+  const [query, setQuery] = useState(urlQuery);
+  // Input updates must be synchronous, including intermediate IME text. Router transitions can lag behind.
+  useLayoutEffect(() => {
+    if (navigation !== 'REPLACE') setQuery(urlQuery);
+  }, [navigation, urlQuery]);
   const categoryEpisodes = filterEpisodes(episodes, category, '');
   const filtered = filterEpisodes(categoryEpisodes, 'all', query);
-  const paged = query ? filtered : paginateList(filtered, page);
+  const paged = query.trim() ? filtered : paginateList(filtered, page);
   const totalPages = cataloguePageCount(filtered.length);
   const activeCategory = category === 'all' ? undefined : categories.find((c) => c.id === category);
   useEffect(() => {
@@ -530,10 +671,32 @@ function Catalogue() {
       [podcastSeriesJsonLd(origin, site, categories)],
     );
   }, [site, origin, activeCategory, categoryEpisodes.length, hasData, page, categories]);
+  const search = (
+    <search className="episode-search">
+      <Search size={18} aria-hidden="true" />
+      <input
+        type="search"
+        enterKeyHint="search"
+        value={query}
+        onChange={(event) => {
+          setQuery(event.target.value);
+          const next = new URLSearchParams(searchParams);
+          next.delete('page');
+          if (event.target.value) next.set('q', event.target.value);
+          else next.delete('q');
+          setSearchParams(next, { replace: true });
+        }}
+        placeholder="找个话题…"
+        aria-label="搜索播客"
+      />
+    </search>
+  );
   return (
     <section className="catalogue wrap">
-      <Reveal className="page-heading">
-        <p className="eyebrow">{activeCategory ? 'PROGRAMME / 栏目' : 'THE LISTENING ROOM / 全部播客'}</p>
+      <div className="page-heading">
+        {!compact && (
+          <p className="eyebrow">{activeCategory ? 'PROGRAMME / 栏目' : 'THE LISTENING ROOM / 全部播客'}</p>
+        )}
         {activeCategory ? (
           <div className="catalogue-title-row">
             <h1>{activeCategory.name}</h1>
@@ -545,6 +708,8 @@ function Catalogue() {
               <Rss size={17} aria-hidden="true" /> 订阅栏目 RSS
             </a>
           </div>
+        ) : compact ? (
+          <h1>今天，想听点什么？</h1>
         ) : (
           <h1>
             今天，
@@ -553,12 +718,16 @@ function Catalogue() {
             <BrandSymbol />
           </h1>
         )}
-        <p>
-          {activeCategory
-            ? resolveCatalogueSeo(site, origin, categoryEpisodes.length, activeCategory).description
-            : '不必按顺序。挑一个此刻想聊的话题。'}
-        </p>
-      </Reveal>
+        {compact ? (
+          search
+        ) : (
+          <p>
+            {activeCategory
+              ? resolveCatalogueSeo(site, origin, categoryEpisodes.length, activeCategory).description
+              : '不必按顺序。挑一个此刻想聊的话题。'}
+          </p>
+        )}
+      </div>
       <div className="catalogue-tools">
         <nav className="category-filters" aria-label="播客栏目">
           <Link
@@ -566,7 +735,7 @@ function Catalogue() {
             className={category === 'all' ? 'selected' : ''}
             aria-current={category === 'all' ? 'page' : undefined}
           >
-            全部 <span>{episodes.length.toString().padStart(2, '0')}</span>
+            全部{!compact && <span>{episodes.length.toString().padStart(2, '0')}</span>}
           </Link>
           {categoriesWithEpisodes(categories, episodes).map((item) => (
             <Link
@@ -579,17 +748,7 @@ function Catalogue() {
             </Link>
           ))}
         </nav>
-        <search className="episode-search">
-          <Search size={18} aria-hidden="true" />
-          <input
-            type="search"
-            enterKeyHint="search"
-            value={query}
-            onChange={(e) => setQuery(e.target.value)}
-            placeholder="找个话题…"
-            aria-label="搜索播客"
-          />
-        </search>
+        {!compact && search}
       </div>
       <LibraryState>
         <p className="result-count" aria-live="polite">
@@ -597,11 +756,13 @@ function Catalogue() {
         </p>
         {filtered.length ? (
           <div className="episode-grid">
-            {paged.map((ep, i) => (
-              <Reveal key={ep.id}>
-                <EpisodeCard episode={ep} priority={i === 0} />
-              </Reveal>
-            ))}
+            {paged.map((ep, i) =>
+              compact ? (
+                <EpisodeRow key={ep.id} episode={ep} catalogue priority={i === 0} />
+              ) : (
+                <EpisodeCard key={ep.id} episode={ep} layout="catalogue" priority={i === 0} />
+              ),
+            )}
           </div>
         ) : (
           <div className="library-message">
@@ -611,15 +772,17 @@ function Catalogue() {
               type="button"
               className="pill-button dark"
               onClick={() => {
-                setSearchParams(catalogueSearchParamsForCategory(searchParams, 'all'), { replace: true });
                 setQuery('');
+                const next = catalogueSearchParamsForCategory(searchParams, 'all');
+                next.delete('q');
+                setSearchParams(next, { replace: true });
               }}
             >
               查看全部 <ArrowRight size={18} />
             </button>
           </div>
         )}
-        {!query && totalPages > 1 && (
+        {!query.trim() && totalPages > 1 && (
           <nav className="catalogue-pagination" aria-label="栏目分页">
             {page > 1 ? (
               <Link
@@ -700,7 +863,6 @@ function PagerButton({ target, dir }: { target: PublicEpisodeSummary | null; dir
 
 function EpisodeDetail() {
   const { categoryId, slug } = useParams();
-  const { id: theme } = useAppearance();
   const { episodes, categories } = useLibrary();
   const { episode, error, loading, retry } = useEpisodeDetail(categoryId, slug);
   const site = usePublicSiteSeo();
@@ -743,7 +905,6 @@ function EpisodeDetail() {
   if (!episode) return <NotFound />;
 
   const activeCategory = categories.find((c) => c.id === episode.category);
-  const cover = episodeThumbnailProps(episode, theme);
   const { previous, next } = adjacentEpisodesInColumn(episodes, episode);
   const suggestions = relatedEpisodes(episodes, episode);
   const hasWriting = Boolean(
@@ -784,24 +945,20 @@ function EpisodeDetail() {
         }
       />
       <div className="episode-layout">
-        <Reveal className="detail-art">
+        <div className="detail-art">
           {episode.audioUrl ? (
-            <AudioPlayer
-              src={episode.audioUrl}
-              title={episode.title}
-              coverUrl={cover.src}
-              coverSrcSet={cover.srcSet}
-              coverSizes={episodeThumbnailSizes(coverArtwork(theme).width / coverDesignSize, true)}
-              mediaArtworkUrl={`${origin}/episodes/${encodeURIComponent(episode.id)}/art.jpg`}
-              episodeNumber={episode.episodeNumber}
-              categoryName={activeCategory?.name ?? ''}
-            />
+            <EpisodePlayer episode={episode} categoryName={activeCategory?.name} />
           ) : (
-            <EpisodeCover episode={episode} categoryName={activeCategory?.name ?? ''} priority />
+            <EpisodeCover
+              episode={episode}
+              categoryName={activeCategory?.name ?? ''}
+              priority
+              layout="detail"
+            />
           )}
-        </Reveal>
+        </div>
         <div className="episode-main">
-          <Reveal className="detail-intro">
+          <div className="detail-intro">
             <div className="detail-lead">
               <p className="eyebrow detail-meta">
                 <span>{formatEpisodeNumber(episode.episodeNumber)}</span>
@@ -836,7 +993,7 @@ function EpisodeDetail() {
                 </div>
               )}
             </div>
-          </Reveal>
+          </div>
           {hasWriting && (
             <div className="episode-writing" id="episode-content">
               <h2 className="sr-only">本期内容</h2>
@@ -906,7 +1063,7 @@ function EpisodeDetail() {
         <SectionHeading eyebrow="STAY A LITTLE LONGER" title="再坐一会儿。" />
         <div className="episode-grid">
           {suggestions.map((item) => (
-            <EpisodeCard key={item.id} episode={item} />
+            <EpisodeCard key={item.id} episode={item} layout="related" />
           ))}
         </div>
       </section>
@@ -916,6 +1073,7 @@ function EpisodeDetail() {
 
 function About() {
   const { episodes, categories } = useLibrary();
+  const stillwood = useAppearance().id === 'stillwood';
   const site = usePublicSiteSeo();
   const origin = usePublicOrigin();
   const active = categoriesWithEpisodes(categories, episodes).map((category) => ({
@@ -935,17 +1093,32 @@ function About() {
     ['单期时长', minutes.length ? `${Math.min(...minutes)}–${Math.max(...minutes)} 分钟` : '待定'],
     ...(latest?.publishedAt ? [['最近更新', dateLabel(latest.publishedAt)]] : []),
   ];
+  const statistics = episodes.length > 0 && (
+    <dl className="about-facts">
+      {facts.map(([term, val]) => (
+        <div key={term}>
+          <dt>{term}</dt>
+          <dd>{val}</dd>
+        </div>
+      ))}
+    </dl>
+  );
   return (
     <div className="about-page">
       <section className="about-opening wrap">
-        <Reveal>
-          <p className="eyebrow">A PODCAST. A PAUSE. A LITTLE COMPANY.</p>
+        <div>
+          {!stillwood && <p className="eyebrow">A PODCAST. A PAUSE. A LITTLE COMPANY.</p>}
           <h1>
             你好。
             <br />
-            这里是 <span>his.fm</span>
-            <span className="about-star" aria-hidden="true">
-              <BrandSymbol />
+            这里是{' '}
+            <span>
+              his.fm
+              {!stillwood && (
+                <span className="about-star" aria-hidden="true">
+                  <BrandSymbol />
+                </span>
+              )}
             </span>
           </h1>
           <div className="about-opening-bottom">
@@ -954,42 +1127,47 @@ function About() {
               <br />
               一些声音，一点陪伴。
             </p>
-            <ArrowDown size={40} strokeWidth={1} />
+            {!stillwood && <ArrowDown size={40} strokeWidth={1} />}
           </div>
-        </Reveal>
-      </section>
-      <section className="about-plate wrap">
-        <Reveal className="about-plate-art">
-          <ThemeImage
-            sizes="(max-width: 760px) max(calc(100vw - 48px), 360px), max(44vw, 640px)"
-            mobileSizes="max(calc(100vw - 48px), 360px)"
+        </div>
+        {stillwood && (
+          <img
+            className="about-interior"
+            src="/images/stillwood-interior-20261215-1536.webp"
+            srcSet="/images/stillwood-interior-20261215-768.webp 768w, /images/stillwood-interior-20261215-1536.webp 1536w"
+            sizes="(max-width: 760px) calc(100vw - 48px), min(53vw, 844px)"
+            width={1536}
+            height={1024}
+            fetchPriority="high"
+            alt="耳机放在木窗前，雨滴挂在玻璃上，窗外是起雾的杉林"
           />
-        </Reveal>
-        <Reveal className="about-plate-copy">
-          <p className="eyebrow">BEYOND THE SCREEN / 镜头之外</p>
-          <h2>
-            生活还在继续。
-            <br />
-            <em>BEYOND THE SCREEN.</em>
-          </h2>
-          <p>
-            每一期的封面都从同一套画里长出来：一段路、一扇窗、一处需要坐下来的地方。声音可以边走边听，也可以听到一半就停下来。
-          </p>
-          {episodes.length > 0 && (
-            <dl className="about-facts">
-              {facts.map(([term, val]) => (
-                <div key={term}>
-                  <dt>{term}</dt>
-                  <dd>{val}</dd>
-                </div>
-              ))}
-            </dl>
-          )}
-        </Reveal>
+        )}
       </section>
+      {!stillwood && (
+        <section className="about-plate wrap">
+          <div className="about-plate-art" ref={revealArtwork}>
+            <ThemeImage
+              sizes="(max-width: 760px) max(calc(100vw - 48px), 360px), max(44vw, 640px)"
+              mobileSizes="max(calc(100vw - 48px), 360px)"
+            />
+          </div>
+          <div className="about-plate-copy">
+            <p className="eyebrow">BEYOND THE SCREEN / 镜头之外</p>
+            <h2>
+              生活还在继续。
+              <br />
+              <em>BEYOND THE SCREEN.</em>
+            </h2>
+            <p>
+              每一期的封面都从同一套画里长出来：一段路、一扇窗、一处需要坐下来的地方。声音可以边走边听，也可以听到一半就停下来。
+            </p>
+            {statistics}
+          </div>
+        </section>
+      )}
       <section className="about-story wrap">
         <div className="about-story-lead">
-          <p className="eyebrow">WHY WE PRESS RECORD / 为什么开始</p>
+          {!stillwood && <p className="eyebrow">WHY WE PRESS RECORD / 为什么开始</p>}
           <h2>
             新的一天，
             <br />
@@ -1030,6 +1208,7 @@ function About() {
           <Link to="/episodes" className="pill-button dark">
             从一期节目开始 <MoveUpRight size={19} />
           </Link>
+          {stillwood && statistics}
         </div>
       </section>
       {active.length > 0 && (

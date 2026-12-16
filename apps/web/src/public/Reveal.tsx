@@ -1,37 +1,25 @@
-import type { ReactNode } from 'react';
-
-function observeReveal(el: HTMLDivElement | null) {
-  if (!el) return;
-  const pref = window.matchMedia('(prefers-reduced-motion: reduce)');
-  if (pref.matches) {
-    el.dataset.revealed = '';
+export function revealArtwork(element: HTMLElement | null) {
+  if (
+    !element ||
+    !window.IntersectionObserver ||
+    window.matchMedia('(prefers-reduced-motion: reduce)').matches
+  )
     return;
-  }
-  el.dataset.revealPending = '';
-  const cleanup = () => {
+  let belowFold = false;
+  const observer = new IntersectionObserver(([entry]) => {
+    if (!entry.isIntersecting) {
+      belowFold = entry.boundingClientRect.top >= window.innerHeight;
+      return;
+    }
     observer.disconnect();
-    pref.removeEventListener('change', onPref);
-    el.removeEventListener('focusin', reveal);
-  };
-  const reveal = () => {
-    el.dataset.revealed = '';
-    delete el.dataset.revealPending;
-    cleanup();
-  };
-  const onPref = () => pref.matches && reveal();
-  const observer = new IntersectionObserver((entries) => entries.some((e) => e.isIntersecting) && reveal(), {
-    rootMargin: '-40px',
+    if (
+      belowFold &&
+      entry.boundingClientRect.top > window.innerHeight - 80 &&
+      !element.matches(':focus-within')
+    ) {
+      element.dataset.revealed = '';
+    }
   });
-  observer.observe(el);
-  pref.addEventListener('change', onPref);
-  el.addEventListener('focusin', reveal);
-  return cleanup;
-}
-
-export function Reveal({ children, className = '' }: { children: ReactNode; className?: string }) {
-  return (
-    <div ref={observeReveal} className={`public-reveal ${className}`}>
-      {children}
-    </div>
-  );
+  observer.observe(element);
+  return () => observer.disconnect();
 }

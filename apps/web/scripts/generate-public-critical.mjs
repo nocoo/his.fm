@@ -17,6 +17,8 @@ const criticalSelectors = new Set([
   '.brand-lockup > .brand-wordmark',
   '.brand-lockup > .brand-symbol',
   '.public-site',
+  '.public-site:has(> .appearance-preview)',
+  '.public-site .appearance-preview',
   '.public-site main',
   '.public-site *',
   '.public-site *::before',
@@ -24,7 +26,8 @@ const criticalSelectors = new Set([
   '.public-site a',
   '.public-site button',
   '.public-site input',
-  '.public-site :is(h1, h2, h3, p, figure)',
+  '.public-site :is(h1, h2, h3, h4, p, figure)',
+  '.public-site main :is(h1, h2, h3, h4)',
   '.public-site img',
   '.public-site .wrap',
   '.public-site .eyebrow',
@@ -35,6 +38,10 @@ const criticalSelectors = new Set([
   '.public-site .menu-button',
   '.public-site .pill-button',
   '.public-site .pill-button.dark',
+  '.public-site .pill-button.lime',
+  '.public-site .play-button',
+  '.public-site .play-button svg',
+  '.public-site .play-button[data-requested="false"] .pause-icon',
   '.public-site .text-link',
   '.public-site .page-heading h1',
   '.public-site .catalogue-tools',
@@ -125,16 +132,17 @@ function extractPrefix(css, startNeedle, endNeedle) {
 }
 
 const hero = read('src/public/hero.css');
+const stillwood = read('src/public/stillwood.css');
 const publicCss = read('src/public/public.css');
 const framed = read('src/components/FramedCover.css');
 
 const parts = [
   extractCriticalShell(publicCss),
   framed,
-  extractPrefix(hero, '.public-site .home-hero {', '@media'),
-  extractMedia(hero, '(max-width: 760px)'),
   extractMedia(publicCss, '(max-width: 760px)'),
   extractMedia(publicCss, '(max-width: 480px)'),
+  extractPrefix(hero, '.public-site .home-hero {', '@media (prefers-reduced-motion:'),
+  extractPrefix(stillwood, '.public-site[data-theme="stillwood"] {', '@media (prefers-reduced-motion:'),
 ];
 
 const generated = minify(parts.join('\n'));

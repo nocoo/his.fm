@@ -102,6 +102,17 @@
   flex: 1;
   min-width: 0;
 }
+.his-audio-seek > span:first-child {
+  position: relative;
+  flex: 1;
+}
+.his-audio-seek > span:first-child > span {
+  position: absolute;
+  height: 100%;
+}
+.his-audio-seek [role="slider"] {
+  display: block;
+}
 .his-audio-player :is(.his-audio-seek, .his-audio-volume-slider) {
   position: relative;
   display: flex;

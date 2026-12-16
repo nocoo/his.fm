@@ -1,4 +1,3 @@
-import { useLocation } from 'react-router';
 import { FramedCover } from '../components/FramedCover';
 import { coverArtwork, coverDesignSize } from '../shared/cover-composition';
 import type { PublicEpisodeSummary } from '../shared/episode';
@@ -8,25 +7,23 @@ import { useAppearance } from './Appearance';
 export function EpisodeCover({
   episode,
   categoryName,
+  layout = 'grid',
   priority = false,
 }: {
   episode: PublicEpisodeSummary;
   categoryName: string;
+  layout?: 'grid' | 'catalogue' | 'related' | 'picks' | 'detail';
   priority?: boolean;
 }) {
   const { id } = useAppearance();
-  const { pathname } = useLocation();
-  const artwork = coverArtwork(id);
+  const scale = coverArtwork(id).width / coverDesignSize;
+  const catalogueLayout = id === 'human-sample' ? 'list' : 'grid';
   return (
     <FramedCover
       className="episode-cover"
       imageClassName="episode-cover-image"
       {...episodeThumbnailProps(episode, id)}
-      sizes={episodeThumbnailSizes(
-        artwork.width / coverDesignSize,
-        priority,
-        id === 'human-sample' && pathname === '/episodes',
-      )}
+      sizes={episodeThumbnailSizes(scale, layout === 'catalogue' ? catalogueLayout : layout)}
       title={episode.title}
       episodeNumber={episode.episodeNumber}
       categoryName={categoryName}

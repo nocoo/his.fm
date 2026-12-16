@@ -1,152 +1,91 @@
-import { ArrowDown, ArrowUpRight, Headphones } from '@nocoo/basalt/icons';
-import { BrandSymbol, Wordmark } from '../brand/Brand';
-import { themeMedia, themes } from '../brand/themes';
-import type { ThemeId } from '../shared/appearance';
-import { episodePublicPath, type PublicEpisodeSummary } from '../shared/episode';
+import { ArrowUpRight } from '@nocoo/basalt/icons';
+import { BrandSymbol } from '../brand/Brand';
+import { themes } from '../brand/themes';
+import { episodePublicPath, formatEpisodeLabel, type PublicEpisodeSummary } from '../shared/episode';
 import { PublicLink, useAppearance } from './Appearance';
 import { durationLabel } from './model';
+import { usePlayback } from './Playback';
+import { StillwoodHero } from './StillwoodHero';
+import { heroImageSizes, SPLIT_THEMES, ThemeImage } from './ThemeImage';
 
-const SPLIT_THEMES = new Set<string>(['interval', 'human-sample', 'window-seat']);
-const QUIET_THEMES = new Set<ThemeId>(['stillwood', 'tidal-hours', 'alpine-bloom']);
-const HANDWRITING: Partial<Record<ThemeId, [string, string]>> = {
-  'soft-landing': ['a softer', 'landing.'],
-  'tidal-hours': ['at your', 'own tide.'],
-};
-
-export function heroImageSizes(id: string) {
-  const split = SPLIT_THEMES.has(id);
-  return {
-    sizes: split ? 'max(52vw, 825px)' : 'max(100vw, 1290px)',
-    mobileSizes: split ? 'max(calc(100vw - 48px), 370px)' : 'max(100vw, 740px)',
-  };
-}
-
-export function ThemeImage({
-  className = '',
-  priority = false,
-  sizes = '100vw',
-  mobileSizes = 'max(100vw, 720px)',
-}: {
-  className?: string;
-  priority?: boolean;
-  sizes?: string;
-  mobileSizes?: string;
-}) {
+export function Hero({ featured, categoryName }: { featured?: PublicEpisodeSummary; categoryName: string }) {
   const { id } = useAppearance();
-  const media = themeMedia[id];
-  return (
-    <picture className={className}>
-      <source
-        media="(max-width: 760px)"
-        srcSet={media.mobileSrcSet}
-        sizes={mobileSizes}
-        width={1024}
-        height={1024}
-      />
-      <img
-        src={media.hero}
-        srcSet={media.srcSet}
-        sizes={sizes}
-        width={media.width}
-        height={media.height}
-        alt={themes[id].imageAlt}
-        loading={priority ? undefined : 'lazy'}
-        fetchPriority={priority ? 'high' : undefined}
-        decoding={priority ? 'sync' : 'async'}
-      />
-    </picture>
-  );
-}
+  if (id === 'stillwood') return <StillwoodHero featured={featured} categoryName={categoryName} />;
 
-export function Hero({ featured, episodeLabel }: { featured?: PublicEpisodeSummary; episodeLabel?: string }) {
-  const { id } = useAppearance();
   const theme = themes[id];
-  const quiet = QUIET_THEMES.has(id);
   const layout = SPLIT_THEMES.has(id) ? 'split' : 'bleed';
-  const script = HANDWRITING[id];
   return (
-    <section className="home-hero" data-hero-layout={layout} data-hero-quiet={quiet || undefined}>
-      {id === 'human-sample' && (
-        <div className="hero-masthead">
-          <Wordmark />
-          <p>
-            独立中文播客
-            <br />
-            工作 / 学习 / 生活
-          </p>
-          <BrandSymbol />
-        </div>
-      )}
-      {id === 'interval' && (
-        <div className="hero-index">
-          <span>HIS.FM / A LITTLE OPEN SPACE</span>
-          <span>
-            <Headphones size={15} strokeWidth={1.5} /> 给自己一点时间
-          </span>
-        </div>
-      )}
+    <section className="home-hero" data-hero-layout={layout}>
       <div className="hero-copy">
-        <p className="hero-overline">
-          {quiet || id === 'window-seat' ? `HIS.FM / ${theme.english}` : '一档给开发者的中文播客'}
-        </p>
-        {id === 'window-seat' && <BrandSymbol className="hero-copy-mark" />}
         <h1>
           {theme.heading.map((line) => (
             <span key={line}>{line}</span>
           ))}
         </h1>
         <p className="hero-introduction">{theme.introduction}</p>
-        <PublicLink to="/episodes" className="pill-button lime">
-          找一期，歇一会儿 <ArrowUpRight size={20} />
+        <PublicLink to="/episodes" className={id === 'grove' ? 'pill-button lime' : 'pill-button dark'}>
+          找一期，歇一会儿 <ArrowUpRight size={20} aria-hidden="true" />
         </PublicLink>
       </div>
       <figure className="hero-visual">
         <ThemeImage priority {...heroImageSizes(id)} />
-        <BrandSymbol />
-        <figcaption>{theme.note}</figcaption>
+        {id === 'interval' && (
+          <figcaption>
+            {theme.note}
+            <span className="hero-brackets">
+              <BrandSymbol />
+              <BrandSymbol />
+            </span>
+          </figcaption>
+        )}
+        {id === 'human-sample' && <figcaption>{theme.note}</figcaption>}
+        {id === 'soft-landing' && (
+          <p className="hero-handwriting" aria-hidden="true" lang="en">
+            a softer
+            <br />
+            landing.
+          </p>
+        )}
       </figure>
-      {script && (
-        <p className="hero-handwriting" aria-hidden="true">
-          {script[0]}
+      {id === 'tidal-hours' && (
+        <p className="hero-handwriting" aria-hidden="true" lang="en">
+          at your
           <br />
-          <em>{script[1]}</em>
+          own tide.
         </p>
       )}
-      {quiet && (
-        <div className="hero-seal" aria-hidden="true">
+      {id === 'alpine-bloom' && (
+        <div className="hero-seal" aria-hidden="true" lang="en">
           <BrandSymbol />
           <span>
             {theme.english}
             <br />
-            {id === 'alpine-bloom' ? (
-              <em>in its own time.</em>
-            ) : id === 'stillwood' ? (
-              'HIS.FM'
-            ) : (
-              'A LITTLE TIME, YOUR OWN.'
-            )}
+            <em>in its own time.</em>
           </span>
         </div>
       )}
-      {featured && (
-        <PublicLink to={episodePublicPath(featured.category, featured.slug)} className="hero-feature">
-          <span className="hero-feature-number">
-            {episodeLabel}
-            <small>{featured.audioUrl ? '本期声音' : '本期摘要'}</small>
-          </span>
-          <strong>{featured.title}</strong>
-          <span className="hero-feature-action">
-            {featured.audioUrl ? durationLabel(featured.durationSeconds) : '先看摘要'}
-            <ArrowUpRight size={22} />
-          </span>
-        </PublicLink>
-      )}
-      <a href="#episodes" className="hero-baseline">
-        <span>{theme.note}</span>
-        <span>
-          慢慢往下看 <ArrowDown size={14} />
-        </span>
-      </a>
+      {featured && <HeroFeature episode={featured} categoryName={categoryName} />}
     </section>
+  );
+}
+
+function HeroFeature({ episode, categoryName }: { episode: PublicEpisodeSummary; categoryName: string }) {
+  const { current, controlsFor } = usePlayback();
+  const path = episodePublicPath(episode.category, episode.slug);
+  const controls = current?.href === path ? controlsFor(current) : null;
+  const progress = controls?.duration ? controls.position / controls.duration : 0;
+  return (
+    <PublicLink
+      to={path}
+      className="hero-feature"
+      style={progress ? { '--episode-progress': `${progress * 100}%` } : undefined}
+    >
+      <span className="hero-feature-number">{formatEpisodeLabel(categoryName, episode.episodeNumber)}</span>
+      <strong>{episode.title}</strong>
+      <span className="hero-feature-action">
+        <span>{episode.audioUrl ? durationLabel(episode.durationSeconds) : '先读摘要'}</span>
+        <ArrowUpRight size={22} aria-hidden="true" />
+      </span>
+    </PublicLink>
   );
 }

@@ -75,9 +75,9 @@ html:has(.appearance-gate) body {
   --on-ink: #fff;
   --space: clamp(24px, 4.6vw, 80px);
   --radius: 2px;
-  --reveal-distance: 24px;
-  --reveal-duration: 650ms;
-  --reveal-ease: cubic-bezier(0.22, 1, 0.36, 1);
+  --header-height: 88px;
+  --preview-height: 0px;
+  --mini-height: 76px;
   --font: "Space Grotesk", "Noto Sans SC", "PingFang SC", sans-serif;
   display: flex;
   flex-direction: column;
@@ -92,6 +92,9 @@ html:has(.appearance-gate) body {
   min-height: 100svh;
   padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom)
     env(safe-area-inset-left);
+}
+.public-site:has(> .appearance-preview) {
+  --preview-height: 36px;
 }
 .public-site main {
   flex: 1 0 auto;
@@ -121,7 +124,7 @@ html:has(.appearance-gate) body {
   outline: 3px solid currentColor;
   outline-offset: 5px;
 }
-.public-site :is(h1, h2, h3, p, figure) {
+.public-site :is(h1, h2, h3, h4, p, figure) {
   margin: 0;
 }
 .public-site img {
@@ -153,7 +156,8 @@ html:has(.appearance-gate) body {
 .public-site .public-skip:focus {
   transform: none;
 }
-.public-site .sr-only {
+.public-site .sr-only,
+.public-site .programme-picks:has(.framed-cover-copy) .programme-first h4 {
   position: absolute;
   width: 1px;
   height: 1px;
@@ -173,6 +177,8 @@ html:has(.appearance-gate) body {
   background: var(--ink);
   color: var(--paper);
   font-size: 12px;
+  line-height: 20px;
+  min-height: var(--preview-height);
 }
 .public-site .appearance-preview button {
   background: transparent;
@@ -181,7 +187,7 @@ html:has(.appearance-gate) body {
   text-decoration: underline;
 }
 .public-site .site-header {
-  min-height: 88px;
+  min-height: var(--header-height);
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -219,8 +225,8 @@ html:has(.appearance-gate) body {
 .public-site .menu-button {
   display: none;
   border: 1px solid var(--line);
-  width: 42px;
-  height: 42px;
+  width: 44px;
+  height: 44px;
   background: transparent;
   align-items: center;
   justify-content: center;
@@ -236,10 +242,7 @@ html:has(.appearance-gate) body {
   border-radius: var(--radius);
   font-size: 13px;
   font-weight: 500;
-  transition: transform 0.2s;
-}
-.public-site .pill-button:hover {
-  transform: translateY(-2px);
+  transition: background-color 180ms ease-out;
 }
 .public-site .pill-button.lime {
   background: var(--accent);
@@ -248,6 +251,12 @@ html:has(.appearance-gate) body {
 .public-site .pill-button.dark {
   background: var(--ink);
   color: var(--paper);
+}
+.public-site .pill-button.dark:is(:hover, :focus-visible) {
+  background: color-mix(in srgb, var(--ink) 86%, var(--paper));
+}
+.public-site .pill-button.lime:is(:hover, :focus-visible) {
+  background: color-mix(in srgb, var(--accent) 70%, white);
 }
 .public-site .text-link {
   display: inline-flex;
@@ -266,20 +275,6 @@ html:has(.appearance-gate) body {
   border: 1px solid currentColor;
   border-radius: 50%;
   flex: none;
-}
-.public-site .pace-line {
-  display: flex;
-  align-items: center;
-  gap: 24px;
-  padding: 20px var(--space);
-  border-bottom: 1px solid var(--line);
-  font-size: 11px;
-  letter-spacing: 0.12em;
-}
-.public-site .pace-line i {
-  flex: 1;
-  height: 1px;
-  background: var(--line);
 }
 .public-site .section-heading {
   display: flex;
@@ -340,11 +335,6 @@ html:has(.appearance-gate) body {
 .public-site .programme-heading > .text-link {
   margin-left: auto;
 }
-.public-site .episode-grid > .public-reveal {
-  display: flex;
-  flex-direction: column;
-  min-width: 0;
-}
 .public-site .episode-card {
   min-width: 0;
   display: flex;
@@ -402,11 +392,13 @@ html:has(.appearance-gate) body {
   justify-content: space-between;
   gap: 12px;
   margin-block: 16px 8px;
-  font-size: 11px;
+  font-size: 13px;
+  flex-wrap: wrap;
+  row-gap: 4px;
   font-variant-numeric: tabular-nums;
   color: var(--muted);
 }
-.public-site .episode-card h3 {
+.public-site .episode-card .episode-title {
   font-size: clamp(19px, 1.55vw, 23px);
   line-height: 1.45;
   letter-spacing: -0.025em;
@@ -417,7 +409,7 @@ html:has(.appearance-gate) body {
   -webkit-box-orient: vertical;
   overflow: hidden;
 }
-.public-site :is(.episode-card h3, .about-programme-recent) a:hover {
+.public-site :is(.episode-card .episode-title, .about-programme-recent) a:hover {
   text-decoration: underline;
   text-underline-offset: 5px;
 }
@@ -585,14 +577,8 @@ html:has(.appearance-gate) body {
   border-bottom: 1px solid color-mix(in srgb, var(--paper) 26%, var(--ink));
   transition: background-color 0.2s ease;
 }
-.public-site .subscribe-option > * {
-  transition: transform 0.2s ease;
-}
 .public-site .subscribe-option:is(:hover, :focus-visible) {
   background-color: color-mix(in srgb, var(--paper) 7%, transparent);
-}
-.public-site .subscribe-option:is(:hover, :focus-visible) > * {
-  transform: translateX(10px);
 }
 .public-site .subscribe-mark {
   display: grid;
@@ -1189,6 +1175,101 @@ html:has(.appearance-gate) body {
   --player-track: var(--ink);
   --player-radius: var(--radius);
 }
+.public-site .his-audio-status {
+  font-size: 13px;
+}
+.public-site .play-button {
+  display: grid;
+  place-items: center;
+  flex: none;
+  position: relative;
+  width: 46px;
+  height: 46px;
+  border-radius: 50%;
+  border: 0;
+  padding: 0;
+  color: var(--paper);
+  background: var(--ink);
+}
+.public-site .play-button svg {
+  grid-area: 1 / 1;
+  width: 43%;
+  height: 43%;
+  stroke-width: 1.65;
+}
+.public-site .play-button :is(.play-icon, .pause-icon) {
+  fill: currentColor;
+}
+.public-site .play-icon {
+  margin-left: 5%;
+}
+.public-site .play-button[data-requested="false"] .pause-icon,
+.public-site .play-button[data-requested="true"] .play-icon {
+  opacity: 0;
+}
+.public-site .play-button[aria-busy="true"]::before,
+.public-site .his-audio-player[data-state="loading"] .his-audio-play::before {
+  content: "";
+  position: absolute;
+  inset: -5px;
+  border-radius: 50%;
+  border: 2px solid transparent;
+  border-top-color: var(--ring, var(--ink));
+  border-left-color: var(--ring, var(--ink));
+}
+.public-site :is(.play-button, .his-audio-play):focus-visible {
+  outline-color: var(--ring, var(--ink));
+}
+.public-site .mini-player {
+  position: fixed;
+  inset: auto 0 0;
+  z-index: 20;
+  display: flex;
+  align-items: center;
+  gap: clamp(10px, 1.25vw, 20px);
+  height: calc(var(--mini-height) + env(safe-area-inset-bottom));
+  padding: 0 max(var(--space), env(safe-area-inset-right)) env(safe-area-inset-bottom)
+    max(var(--space), env(safe-area-inset-left));
+  background: var(--well);
+  font-variant-numeric: tabular-nums;
+}
+.public-site .mini-player progress {
+  position: absolute;
+  inset: 0 0 auto;
+  width: 100%;
+  height: 2px;
+  border: 0;
+  background: var(--line);
+  appearance: none;
+}
+.public-site .mini-player progress::-webkit-progress-bar {
+  background: var(--line);
+}
+.public-site .mini-player progress::-webkit-progress-value {
+  background: var(--progress, var(--ink));
+}
+.public-site .mini-player progress::-moz-progress-bar {
+  background: var(--progress, var(--ink));
+}
+.public-site .mini-player a {
+  min-width: 0;
+  margin-right: auto;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 1.1em;
+  line-height: 44px;
+}
+.public-site .mini-player span {
+  flex: none;
+  color: var(--muted);
+}
+.public-site:has(.mini-player) .site-footer {
+  padding-bottom: var(--mini-height);
+}
+html:has(.mini-player) {
+  scroll-padding-bottom: 100px;
+}
 .public-site .recording-note {
   display: flex;
   align-items: center;
@@ -1266,7 +1347,8 @@ html:has(.appearance-gate) body {
 }
 .public-site .episode-pager-cards {
   display: grid;
-  grid-template-columns: 1fr 1fr;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  overflow-wrap: anywhere;
   gap: 12px;
   margin-top: 40px;
 }
@@ -1308,8 +1390,9 @@ html:has(.appearance-gate) body {
   font-weight: 400;
   margin-block: 28px;
 }
-.public-site .about-opening h1 > span:first-child {
-  font-weight: 500;
+.public-site .about-opening h1 > span {
+  display: inline-block;
+  white-space: nowrap;
 }
 .public-site .about-star {
   display: inline-block;
@@ -1413,6 +1496,7 @@ html:has(.appearance-gate) body {
 }
 .public-site .about-programme {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 14px;
   align-content: start;
   padding-top: 22px;
@@ -1435,7 +1519,9 @@ html:has(.appearance-gate) body {
 .public-site .about-programme-recent {
   list-style: none;
   margin: 0;
+  padding: 0;
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 10px;
 }
 .public-site .about-programme-recent li {
@@ -1450,9 +1536,11 @@ html:has(.appearance-gate) body {
 }
 .public-site .about-programme-recent a {
   min-width: 0;
+  overflow-wrap: anywhere;
   overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
 }
 .public-site .about-programme-recent span {
   flex: none;
@@ -1529,7 +1617,7 @@ html:has(.appearance-gate) body {
 .public-site:is([data-theme="stillwood"], [data-theme="alpine-bloom"]) {
   --interlude-bg: var(--well);
 }
-.public-site main :is(h1, h2, h3) {
+.public-site main :is(h1, h2, h3, h4) {
   font-family: var(--display, var(--font));
 }
 .public-site:where([data-theme="soft-landing"], [data-theme="stillwood"], [data-theme="alpine-bloom"])
@@ -1540,7 +1628,7 @@ html:has(.appearance-gate) body {
 }
 .public-site:where([data-theme="soft-landing"], [data-theme="stillwood"], [data-theme="alpine-bloom"])
   .episode-card
-  h3 {
+  .episode-title {
   font-size: 21px;
   font-weight: 500;
   line-height: 1.5;
@@ -1555,7 +1643,7 @@ html:has(.appearance-gate) body {
 .public-site:where([data-theme="soft-landing"]) .readable-text {
   font-family: "Noto Serif SC", serif;
 }
-.public-site:where([data-theme="human-sample"]) .episode-card h3 {
+.public-site:where([data-theme="human-sample"]) .episode-card .episode-title {
   font-weight: 700;
 }
 .public-site:where([data-theme="human-sample"])
@@ -1574,15 +1662,6 @@ html:has(.appearance-gate) body {
 }
 .public-site:where([data-theme="human-sample"]) .interlude-inner h2 {
   line-height: 1.35;
-}
-.public-site[data-theme="interval"] .pace-line {
-  background: var(--accent);
-  border: 0;
-}
-.public-site[data-theme="tidal-hours"] .pace-line i {
-  height: 4px;
-  background: transparent;
-  border-block: 1px solid var(--line);
 }
 .public-site .quiet-reflection {
   grid-template-columns: 1.1fr 0.9fr;
@@ -1656,8 +1735,11 @@ html:has(.appearance-gate) body {
   grid-column: 2 / 4;
   margin-block: 5px;
 }
-.public-site[data-theme="human-sample"] .catalogue .episode-card h3 {
+.public-site[data-theme="human-sample"] .catalogue .episode-card .episode-title {
   grid-column: 2;
+}
+.public-site[data-theme="human-sample"] .catalogue .episode-card > :is(.episode-title, p) {
+  align-self: start;
 }
 .public-site[data-theme="human-sample"] .catalogue .episode-card > p {
   grid-column: 3;
@@ -1721,14 +1803,18 @@ html:has(.appearance-gate) body {
   .public-site .episode-layout {
     grid-template-columns: minmax(240px, 360px) minmax(0, 1fr);
   }
+  .public-site .detail-art {
+    top: min(24px, 100svh - 530px);
+  }
 }
 @media (max-width: 760px) {
   .public-site {
     --space: 24px;
     --quiet-img-max: none;
+    --header-height: 75px;
+    --mini-height: 68px;
   }
   .public-site .site-header {
-    min-height: 74px;
     padding-block: 15px;
     gap: 20px;
   }
@@ -1762,7 +1848,7 @@ html:has(.appearance-gate) body {
   .public-site .episode-section {
     padding-block: 44px;
   }
-  .public-site .episode-card h3 {
+  .public-site .episode-card .episode-title {
     font-size: 20px;
   }
   .public-site .interlude-inner {
@@ -1888,25 +1974,7 @@ html:has(.appearance-gate) body {
     border-radius: 0;
   }
   .public-site .detail-art .his-audio-player .his-audio-body {
-    display: grid;
-    grid-template-columns: minmax(0, 1fr) auto;
-    align-items: center;
-    column-gap: 8px;
-    padding: 14px var(--space) 12px;
-  }
-  .public-site .detail-art .his-audio-player .his-audio-heading {
-    grid-column: 1 / -1;
-    margin-bottom: 8px;
-    gap: 2px;
-  }
-  .public-site .detail-art .his-audio-player .his-audio-kicker {
-    margin-bottom: 0;
-  }
-  .public-site .detail-art .his-audio-player .his-audio-title {
-    font-size: 15px;
-    white-space: nowrap;
-    overflow: hidden;
-    text-overflow: ellipsis;
+    padding: 16px var(--space) 6px;
   }
   .public-site .detail-art .his-audio-player .his-audio-main {
     gap: 14px;
@@ -1918,19 +1986,12 @@ html:has(.appearance-gate) body {
   .public-site .detail-art .his-audio-player .his-audio-toolbar {
     margin: 0;
   }
-  .public-site .detail-art .his-audio-player .his-audio-volume {
+  .public-site .detail-art .his-audio-player .his-audio-volume-slider {
     display: none;
   }
-  .public-site .detail-art .his-audio-player .his-audio-status {
-    position: absolute;
-    width: 1px;
-    height: 1px;
-    overflow: hidden;
-    clip-path: inset(50%);
-    white-space: nowrap;
-  }
-  .public-site .detail-art .his-audio-player .his-audio-error {
-    grid-column: 1 / -1;
+  .public-site .mini-player {
+    font-size: 12px;
+    padding-inline: max(18px, env(safe-area-inset-left)) max(18px, env(safe-area-inset-right));
   }
   .public-site .detail-intro h1 {
     font-size: 26px;
@@ -1999,7 +2060,7 @@ html:has(.appearance-gate) body {
     grid-column: 2;
     margin: 0;
   }
-  .public-site .related-episodes .episode-card h3 {
+  .public-site .related-episodes .episode-card .episode-title {
     grid-column: 2;
     font-size: 16px;
     line-height: 1.45;
@@ -2077,16 +2138,18 @@ html:has(.appearance-gate) body {
   .public-site .main-nav.is-open {
     display: flex;
   }
+  .public-site .main-nav a {
+    display: flex;
+    align-items: center;
+    min-height: 44px;
+  }
   .public-site .episode-grid,
   .public-site .episode-skeletons {
     grid-template-columns: 1fr;
     gap: 36px;
   }
-  .public-site .episode-card h3 {
+  .public-site .episode-card .episode-title {
     font-size: 23px;
-  }
-  .public-site .pace-line {
-    gap: 15px;
   }
   .public-site .section-heading h2 {
     font-size: 25px;
@@ -2112,7 +2175,7 @@ html:has(.appearance-gate) body {
     font-size: 29px;
   }
   .public-site .about-opening h1 {
-    font-size: 52px;
+    font-size: min(52px, 14vw);
   }
   .public-site .about-opening h1 .about-star {
     margin-left: 0.25em;
@@ -2121,7 +2184,7 @@ html:has(.appearance-gate) body {
     font-size: 31px;
   }
   .public-site .page-heading h1 {
-    font-size: 46px;
+    font-size: min(46px, 11.7vw);
   }
   .public-site .category-filters a {
     padding-inline: 10px;
@@ -2146,35 +2209,45 @@ html:has(.appearance-gate) body {
     grid-template-columns: 120px 1fr;
     gap: 10px 16px;
   }
-  .public-site[data-theme="human-sample"] .catalogue .episode-card h3 {
+  .public-site[data-theme="human-sample"] .catalogue .episode-card .episode-title {
     font-size: 19px;
   }
 }
-@media (prefers-reduced-motion: no-preference) {
-  .public-site .public-reveal {
-    transition:
-      opacity var(--reveal-duration) var(--reveal-ease),
-      transform var(--reveal-duration) var(--reveal-ease);
+@media (max-width: 370px) {
+  .public-site .episode-bar {
+    flex-wrap: wrap;
+    gap: 0 12px;
   }
-  .public-site .public-reveal[data-reveal-pending]:not([data-revealed]) {
-    opacity: 0;
-    transform: translateY(var(--reveal-distance));
+  .public-site .episode-bar-actions {
+    margin-left: auto;
+  }
+}
+@keyframes reveal-artwork {
+  from {
+    opacity: 0.8;
+    transform: translateY(7px);
+  }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .public-site [data-revealed] {
+    animation: reveal-artwork 300ms cubic-bezier(0.22, 1, 0.36, 1);
+  }
+  .public-site .play-button svg {
+    transition: opacity 120ms ease-out;
+  }
+  .public-site .play-button[aria-busy="true"]::before,
+  .public-site .his-audio-player[data-state="loading"] .his-audio-play::before {
+    animation: his-audio-spin 1s linear infinite;
   }
 }
 @media (prefers-reduced-motion: reduce) {
-  .public-site
-    :is(
-      .episode-skeleton,
-      .pill-button,
-      .art-arrow,
-      .framed-cover-image,
-      .location-dot::after,
-      .subscribe-option > *
-    ) {
+  .public-site .location-dot::after,
+  .public-site :is(.episode-skeleton, .pill-button, .art-arrow, .framed-cover-image, .subscribe-option) {
     animation: none;
     transition: none;
   }
-  .public-site .episode-card:is(:hover, :focus-within) .framed-cover-image {
+  .public-site .episode-card:is(:hover, :focus-within) .framed-cover-image,
+  .public-site .art-arrow {
     transform: none;
   }
 }

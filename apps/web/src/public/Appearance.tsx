@@ -1,4 +1,12 @@
-import { createContext, type ReactNode, useContext, useEffect, useLayoutEffect, useState } from 'react';
+import {
+  createContext,
+  type ReactNode,
+  type Ref,
+  useContext,
+  useEffect,
+  useLayoutEffect,
+  useState,
+} from 'react';
 import { Link, type LinkProps, NavLink, type NavLinkProps, useLocation } from 'react-router';
 import { BrandSymbol } from '../brand/Brand';
 import { ThemeFavicon } from '../brand/ThemeFavicon';
@@ -17,7 +25,10 @@ export function useAppearance() {
 
 export const useOptionalAppearance = () => useContext(AppearanceContext);
 
-export function PublicLink({ to, ...props }: Omit<LinkProps, 'to'> & { to: string }) {
+export function PublicLink({
+  to,
+  ...props
+}: Omit<LinkProps, 'to'> & { to: string; ref?: Ref<HTMLAnchorElement> }) {
   return <Link {...props} to={appearanceHref(to, useAppearance().preview)} />;
 }
 

@@ -85,6 +85,14 @@ test('public SSR pages, navigation, search and health endpoints work against the
   await page.goto('/about');
   await expect(page.getByRole('heading', { level: 1 })).toContainText('his.fm');
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+
+  await page.goto('/?theme=stillwood');
+  const summary = page.locator('.stillwood-broadcast');
+  await expect(summary).toContainText('先读摘要');
+  await expect(summary.getByRole('button')).toHaveCount(0);
+  await summary.click();
+  await expect(page).toHaveURL(/\/episodes\/manager-notes\/how-many-ai-tools-after-work\?theme=stillwood$/);
+  await expect(page.locator('.recording-note')).toContainText('声音正在准备中');
   expect(errors).toEqual([]);
 });
 

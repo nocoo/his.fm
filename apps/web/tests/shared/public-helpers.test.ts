@@ -202,14 +202,16 @@ describe('shared public, episode, thumbnail and storage helpers', () => {
         src: coverUrl,
       });
     }
-    expect(episodeThumbnailSizes(0.875)).toContain(
-      '(max-width: 480px) calc(min((100vw - 48px), 240px) * 0.875)',
+    expect(episodeThumbnailSizes(0.875)).toBe(
+      '(max-width: 480px) calc((100vw - 48px) * 0.875), (max-width: 760px) calc((100vw - 68px) * 0.875 / 2), ' +
+        '(max-width: 1100px) calc((90.8vw - 48px) * 0.875 / 3), calc((min(90.8vw, 1424px) - 64px) * 0.875 / 3)',
     );
-    expect(episodeThumbnailSizes(1, false, true)).toBe(
-      '(max-width: 760px) calc(min(160px, 160px) * 1), calc(min(260px, 260px) * 1)',
+    expect(episodeThumbnailSizes(1, 'list')).toBe(
+      '(max-width: 480px) 120px, (max-width: 760px) 160px, 260px',
     );
-    expect(episodeThumbnailSizes(1, true)).toContain(
-      '(max-width: 538px) calc(min((100vw - 48px), 274px) * 1)',
+    expect(episodeThumbnailSizes(1, 'related')).toMatch(/^\(max-width: 760px\) 76px, /);
+    expect(episodeThumbnailSizes(1, 'detail')).toBe(
+      '(max-width: 760px) 100vw, (max-height: 820px) 360px, (max-width: 1080px) 320px, 430px',
     );
 
     for (const [key, type, expected] of [

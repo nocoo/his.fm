@@ -2,9 +2,9 @@ import { Suspense } from 'react';
 import { renderToString } from 'react-dom/server.edge';
 import { Route, Routes, StaticRouter } from 'react-router';
 import { themeMedia } from '../src/brand/themes';
-import { heroImageSizes } from '../src/public/Hero';
 import { type PublicData, PublicDataContext } from '../src/public/PublicData';
 import { PublicRoutes } from '../src/public/PublicRoutes';
+import { heroImageSizes } from '../src/public/ThemeImage';
 import type { ThemeId } from '../src/shared/appearance';
 
 export function renderHeroPreloads(theme: ThemeId) {

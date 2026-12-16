@@ -97,25 +97,36 @@ export function episodeThumbnailProps(
   };
 }
 
-const slot = (expr: string, cap: number, scale: number) => `calc(min(${expr}, ${cap}px) * ${scale})`;
-
-export function episodeThumbnailSizes(scale: number, detail = false, list = false): string {
-  const entries: Array<[string, string, number]> = detail
-    ? [
-        ['(max-width: 538px) ', '(100vw - 48px)', 274],
-        ['(max-width: 760px) ', '490px', 490],
-        ['', 'min(90.8vw, 1424px) * 0.4185', 640],
-      ]
-    : list
-      ? [
-          ['(max-width: 760px) ', '160px', 160],
-          ['', '260px', 260],
-        ]
+export function episodeThumbnailSizes(
+  scale: number,
+  layout: 'grid' | 'list' | 'related' | 'picks' | 'detail' = 'grid',
+): string {
+  if (layout === 'detail' || layout === 'picks') {
+    const mobile = layout === 'detail' ? `${100 * scale}vw` : `calc((100vw - 48px) * ${scale})`;
+    return [
+      `(max-width: 760px) ${mobile}`,
+      `(max-height: 820px) ${360 * scale}px`,
+      `(max-width: 1080px) ${320 * scale}px`,
+      `${430 * scale}px`,
+    ].join(', ');
+  }
+  if (layout === 'list') {
+    return [
+      `(max-width: 480px) ${120 * scale}px`,
+      `(max-width: 760px) ${160 * scale}px`,
+      `${260 * scale}px`,
+    ].join(', ');
+  }
+  const mobile =
+    layout === 'related'
+      ? [`(max-width: 760px) ${76 * scale}px`]
       : [
-          ['(max-width: 480px) ', '(100vw - 48px)', 240],
-          ['(max-width: 760px) ', '((100vw - 68px) / 2)', 170],
-          ['(max-width: 1100px) ', '((90.8vw - 48px) / 3)', 200],
-          ['', '((min(90.8vw, 1424px) - 64px) / 3)', 240],
+          `(max-width: 480px) calc((100vw - 48px) * ${scale})`,
+          `(max-width: 760px) calc((100vw - 68px) * ${scale} / 2)`,
         ];
-  return entries.map(([media, expr, cap]) => `${media}${slot(expr, cap, scale)}`).join(', ');
+  return [
+    ...mobile,
+    `(max-width: 1100px) calc((90.8vw - 48px) * ${scale} / 3)`,
+    `calc((min(90.8vw, 1424px) - 64px) * ${scale} / 3)`,
+  ].join(', ');
 }

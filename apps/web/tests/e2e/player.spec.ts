@@ -89,9 +89,7 @@ async function mockPlayer(page: Page) {
   await page.route('**/api/categories', (r) =>
     r.fulfill({
       json: {
-        categories: [
-          { id: 'test-category', name: '测试栏目', description: '', icon: 'radio', color: 'forest' },
-        ],
+        categories: [{ id: 'test-category', name: '测试栏目', icon: 'mic', color: 'teal', seo: {} }],
       },
     }),
   );
@@ -116,7 +114,7 @@ async function mockPlayer(page: Page) {
 }
 
 async function ready(page: Page, seconds = 90) {
-  const audio = page.locator('.his-audio-player audio');
+  const audio = page.locator('.public-site audio');
   await expect.poll(() => audio.evaluate((el: HTMLAudioElement) => el.duration)).toBe(seconds);
   await expect(page.getByRole('slider', { name: '播放进度（秒）' })).toBeEnabled();
   return audio;
@@ -161,4 +159,104 @@ test('custom player supports playback, seek, volume, speed and MediaSession meta
   await player.getByRole('button', { name: /播放速度/ }).click();
   await expect.poll(() => audio.evaluate((el: HTMLAudioElement) => el.playbackRate)).toBe(1.25);
   await expect(player.locator('.his-audio-cover .framed-cover-image')).toHaveAttribute('draggable', 'false');
+});
+
+test.describe('Stillwood mobile', () => {
+  test.use({ viewport: { width: 390, height: 844 } });
+
+  test.beforeEach(async ({ page }) => {
+    await mockPlayer(page);
+    await page.route('https://f.no.mt/images/identity/**', (r) =>
+      r.fulfill({ contentType: 'image/png', body: cover }),
+    );
+    await page.route('/?theme=stillwood', async (route) => {
+      const response = await route.fetch();
+      // Use the mocked catalogue instead of the local database's SSR snapshot.
+      const body = (await response.text()).replace(
+        /<div id="root">.*?<script id="public-data".*?<\/script>/s,
+        '<div id="root"></div>',
+      );
+      await route.fulfill({ response, body });
+    });
+    await page.goto('/?theme=stillwood');
+  });
+
+  test('lights the window only on playback and keeps the same track until another is played', async ({
+    page,
+  }) => {
+    const hero = page.locator('.stillwood-hero');
+    const broadcast = hero.locator('.stillwood-broadcast');
+    const play = broadcast.getByRole('button', { name: /^播放/ });
+    const audio = page.locator('.public-site audio');
+    await expect(play).toBeInViewport({ ratio: 1 });
+    await expect(audio).toHaveCount(1);
+    await expect(audio).not.toHaveAttribute('src');
+
+    let release!: () => void;
+    const pending = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    await page.route('**/media/player-first.wav', async (route) => {
+      await pending;
+      await route.fallback();
+    });
+    await play.click();
+    await expect(audio).toHaveJSProperty('paused', false);
+    await expect(broadcast.getByRole('status')).toHaveText('正在加载音频…');
+    await expect(hero).not.toHaveAttribute('data-playing', 'true');
+    release();
+    await expect(hero).toHaveAttribute('data-playing', 'true');
+    await broadcast.getByRole('button', { name: /^暂停/ }).click();
+    await expect(hero).not.toHaveAttribute('data-playing', 'true');
+    const seek = broadcast.getByRole('slider', { name: '播放进度（秒）' });
+    await seek.press('Home');
+    await seek.press('PageUp');
+    await nearTime(audio, 10);
+    await expect(seek).toHaveAttribute('aria-valuetext', '0:10 / 1:30');
+    await play.click();
+    await broadcast.getByRole('link', { name: '播放器交互测试', exact: true }).click();
+    const player = page.getByRole('region', { name: '音频播放器：播放器交互测试' });
+    await expect(player).toHaveAttribute('data-state', 'playing');
+    await expect.poll(() => audio.evaluate((el: HTMLAudioElement) => el.currentTime)).toBeGreaterThan(8);
+
+    await page.getByRole('navigation', { name: '节目导航' }).getByRole('link', { name: '全部播客' }).click();
+    const mini = page.locator('.mini-player');
+    await expect(mini).toBeInViewport();
+    await mini.getByRole('button', { name: /^暂停/ }).click();
+    await expect(audio).toHaveJSProperty('paused', true);
+    await mini.getByRole('button', { name: /^播放/ }).click();
+    await page.getByRole('link', { name: '另一段测试音频', exact: true }).click();
+    const next = page.getByRole('region', { name: '音频播放器：另一段测试音频' });
+    await expect(next).toBeVisible();
+    const nextSeek = next.getByRole('slider', { name: '播放进度（秒）' });
+    await nextSeek.press('PageUp');
+    await expect(nextSeek).toHaveAttribute('aria-valuenow', '10');
+    await expect(audio).toHaveAttribute('src', /player-first\.wav$/);
+    await expect(audio).toHaveJSProperty('paused', false);
+    await next.getByRole('button', { name: '播放', exact: true }).click();
+    await expect(audio).toHaveAttribute('src', /player-second\.wav$/);
+    await expect(audio).toHaveJSProperty('duration', 45);
+    await expect(audio).toHaveJSProperty('paused', false);
+    await nearTime(audio, 10);
+  });
+
+  test('keeps menu and search result focus in keyboard order on navigation', async ({ page }) => {
+    const menu = page.getByRole('button', { name: '主导航' });
+    await menu.press('Enter');
+    await menu.press('Tab');
+    const home = page.getByRole('link', { name: '首页', exact: true });
+    await expect(home).toBeFocused();
+    await home.press('Escape');
+    await expect(menu).toBeFocused();
+    await page.getByRole('link', { name: '找一期，歇一会儿' }).click();
+    const search = page.getByRole('searchbox', { name: '搜索播客' });
+    await search.pressSequentially('另一段');
+    await expect(page).toHaveURL((url) => url.searchParams.get('q') === '另一段');
+    const result = page.getByRole('link', { name: '另一段测试音频', exact: true });
+    await result.click();
+    await expect(page.getByRole('heading', { level: 1 })).toHaveText('另一段测试音频');
+    await page.goBack();
+    await expect(search).toHaveValue('另一段');
+    await expect(result).toBeFocused();
+  });
 });
