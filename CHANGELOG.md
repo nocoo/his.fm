@@ -2,6 +2,16 @@
 
 All notable changes to his.fm are documented here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions use the owner’s patch-only deployment policy in `AGENTS.md`, with the authoritative version in `package.json`.
 
+## 2.11.40 - 2026-12-16
+
+### Fixed
+
+- Replace regex-based critical CSS minification in `apps/web/scripts/generate-public-critical.mjs` with `lightningcss`, preserving descendant `:is(...)` combinators across all 6 affected public/hero critical rules and preventing first-paint style loss and CLS.
+
+### Changed
+
+- Upgrade `semver` to `7.8.6` and remove the stale `test:gate` script reference from `AGENTS.md`.
+
 ## 2.11.39 - 2026-12-13
 
 ### Fixed
