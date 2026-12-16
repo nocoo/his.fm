@@ -1,6 +1,7 @@
 import { readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { transform } from 'lightningcss';
 
 const root = fileURLToPath(new URL('../', import.meta.url));
 const read = (path) => readFileSync(join(root, path), 'utf8');
@@ -54,11 +55,11 @@ const criticalSelectors = new Set([
 ]);
 
 function minify(css) {
-  return css
-    .replace(/\/\*[\s\S]*?\*\//g, '')
-    .replace(/\s+/g, ' ')
-    .replace(/\s*([{}:;,>+~])\s*/g, '$1')
-    .trim();
+  return transform({
+    filename: 'public-critical.css',
+    code: Buffer.from(css),
+    minify: true,
+  }).code.toString('utf8');
 }
 
 function splitSelectors(selector) {
