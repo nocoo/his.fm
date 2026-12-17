@@ -386,6 +386,25 @@ function EpisodeCard({
   );
 }
 
+function EpisodeRowMeta({ episode, category }: { episode: PublicEpisodeSummary; category?: string }) {
+  const { title, episodeNumber, publishedAt, audioUrl, durationSeconds } = episode;
+  const datedTitle = /\d{4}[-./]\d{2}[-./]\d{2}$/.test(title);
+  return (
+    <div className="episode-row-meta">
+      {category && !title.includes(category) && <span>{category}</span>}
+      <span className="episode-row-number">{formatEpisodeNumber(episodeNumber)}</span>
+      {publishedAt && !datedTitle && <time dateTime={publishedAt}>{dateLabel(publishedAt)}</time>}
+      {(audioUrl || durationSeconds > 0) && (
+        <span>
+          {!audioUrl && '预计 '}
+          {durationLabel(durationSeconds)}
+        </span>
+      )}
+      {!audioUrl && <span>先读摘要</span>}
+    </div>
+  );
+}
+
 function EpisodeRow({
   episode,
   catalogue = false,
@@ -398,28 +417,29 @@ function EpisodeRow({
   const { categories } = useLibrary();
   const { id } = useAppearance();
   const Title = catalogue ? 'h2' : 'h4';
+  const category = catalogue ? categoryLabel(episode.category, categories) : undefined;
+  const thumbnail = episodeThumbnailProps(episode, id);
+  const [failedCover, setFailedCover] = useState<string>();
   return (
     <article className="episode-card episode-row">
       <Link to={episodePublicPath(episode.category, episode.slug)} aria-label={episode.title}>
-        <img
-          ref={revealArtwork}
-          {...episodeThumbnailProps(episode, id)}
-          sizes="(max-width: 760px) 76px, 116px"
-          width={116}
-          height={116}
-          alt=""
-          loading={priority ? 'eager' : 'lazy'}
-        />
-        <div>
+        {thumbnail.src && thumbnail.src !== failedCover && (
+          <img
+            ref={revealArtwork}
+            {...thumbnail}
+            sizes={`(max-width: 488px) 76px, ${catalogue ? 'clamp(116px, 9.2vw, 140px)' : '116px'}`}
+            width={116}
+            height={116}
+            alt=""
+            loading={priority ? 'eager' : 'lazy'}
+            onError={() => setFailedCover(thumbnail.src)}
+          />
+        )}
+        <div className="episode-row-heading">
           <Title>{episode.title}</Title>
-          <p>
-            {catalogue
-              ? episodeDisplayLabel(episode, categories)
-              : formatEpisodeNumber(episode.episodeNumber)}
-            {' · '}
-            <span>{episode.audioUrl ? durationLabel(episode.durationSeconds) : '摘要'}</span>
-          </p>
+          <EpisodeRowMeta episode={episode} category={category} />
         </div>
+        <p className="episode-row-summary">{episode.summary}</p>
         <ArrowUpRight aria-hidden="true" />
       </Link>
     </article>
@@ -432,20 +452,15 @@ function ProgrammePicks({ list, category }: { list: PublicEpisodeSummary[]; cate
   return (
     <div className="programme-picks">
       <Link to={path} className="episode-art" ref={revealArtwork} tabIndex={-1} aria-hidden="true">
-        <EpisodeCover episode={first} categoryName={category.name} layout="picks" />
+        {first.coverUrl && <EpisodeCover episode={first} categoryName={category.name} layout="picks" />}
       </Link>
       <div className="programme-list">
         <article className="episode-card programme-first">
           <Link to={path} aria-label={first.title}>
             <h4>{first.title}</h4>
             <div>
-              <span>
-                {formatEpisodeNumber(first.episodeNumber)} · {dateLabel(first.publishedAt)}
-              </span>
-              <span>
-                {first.audioUrl ? durationLabel(first.durationSeconds) : '先读摘要'}{' '}
-                <ArrowUpRight size={18} aria-hidden="true" />
-              </span>
+              <EpisodeRowMeta episode={first} />
+              <ArrowUpRight size={18} aria-hidden="true" />
             </div>
             <p>{first.summary}</p>
           </Link>

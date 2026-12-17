@@ -248,12 +248,15 @@ test.describe('Stillwood mobile', () => {
     await expect(home).toBeFocused();
     await home.press('Escape');
     await expect(menu).toBeFocused();
+    const pick = page.locator('#episodes').getByRole('link', { name: episodes[0].title, exact: true });
+    await expect(pick).toContainText(episodes[0].summary);
     await page.getByRole('link', { name: '找一期，歇一会儿' }).click();
     const search = page.getByRole('searchbox', { name: '搜索播客' });
     await search.pressSequentially('另一段');
     await expect(page).toHaveURL((url) => url.searchParams.get('q') === '另一段');
     const result = page.getByRole('link', { name: '另一段测试音频', exact: true });
-    await result.click();
+    await expect(result).toContainText('1 分钟');
+    await result.getByText(episodes[1].summary, { exact: true }).click();
     await expect(page.getByRole('heading', { level: 1 })).toHaveText('另一段测试音频');
     await page.goBack();
     await expect(search).toHaveValue('另一段');
