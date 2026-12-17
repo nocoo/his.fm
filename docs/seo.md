@@ -56,7 +56,10 @@ self-canonical URL, the category name as its H1, a public introduction from its
 SEO description, and a direct category RSS link. An unset description uses the
 shared catalogue fallback, never private editorial prompts. Category navigation
 uses real router links, preserves theme previews and participates in browser
-history without introducing new URL paths.
+history without introducing new URL paths. On valid `/episodes` catalogues,
+out-of-bounds or invalid `page` query parameters 301-redirect to canonical page
+1 (`/episodes` or `/episodes?category={id}`), while nonexistent or empty
+categories continue to return HTTP `404`.
 
 The shared catalogue resolver uses the number of published, non-future records
 in the selected category, independently of local text search. Empty catalogues
@@ -145,8 +148,8 @@ defaulting to the episode title with the site suffix and summary-only descriptio
 with site and episode overrides, canonical category/slug URL and stable record-ID
 `share.jpg` URL. Homepage previews call
 `resolveSiteDefaults`. The expandable metadata section shows the exact resolved
-title, description, URL, image, Twitter card type and robots value. The configured
-site name is shown as a settings value, not a claim that `og:site_name` is emitted.
+title, description, URL, image, Twitter card type and robots value. Public HTML
+also emits `og:site_name` and `og:locale` from configured site SEO settings.
 Local previews use the current origin; selecting production data uses `https://his.fm`.
 
 Editor text follows unsaved edits without saving them. Images load only for a

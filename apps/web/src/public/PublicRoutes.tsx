@@ -34,6 +34,8 @@ import {
   APPLE_PODCASTS_URL,
   cataloguePageCount,
   cataloguePageHref,
+  cataloguePageNumbers,
+  cataloguePageRedirectTarget,
   paginateList,
   parseCataloguePage,
 } from '../shared/public-runtime';
@@ -520,16 +522,33 @@ function Catalogue() {
   const [query, setQuery] = useState('');
   const categoryEpisodes = filterEpisodes(episodes, category, '');
   const filtered = filterEpisodes(categoryEpisodes, 'all', query);
-  const paged = query ? filtered : paginateList(filtered, page);
   const totalPages = cataloguePageCount(filtered.length);
+  const currentPage = Math.min(page, totalPages);
+  const paged = query ? filtered : paginateList(filtered, currentPage);
   const activeCategory = category === 'all' ? undefined : categories.find((c) => c.id === category);
+  useEffect(() => {
+    if (!hasData || query) return;
+    const rawPage = searchParams.get('page');
+    if (cataloguePageRedirectTarget(category === 'all' ? null : category, rawPage, categoryEpisodes.length)) {
+      const next = new URLSearchParams(searchParams);
+      next.delete('page');
+      setSearchParams(next, { replace: true });
+    }
+  }, [hasData, query, category, categoryEpisodes.length, searchParams, setSearchParams]);
   useEffect(() => {
     if (!hasData) return;
     applyClientSeo(
-      resolveCatalogueSeo(site, origin, categoryEpisodes.length, activeCategory, activeCategory?.seo, page),
+      resolveCatalogueSeo(
+        site,
+        origin,
+        categoryEpisodes.length,
+        activeCategory,
+        activeCategory?.seo,
+        currentPage,
+      ),
       [podcastSeriesJsonLd(origin, site, categories)],
     );
-  }, [site, origin, activeCategory, categoryEpisodes.length, hasData, page, categories]);
+  }, [site, origin, activeCategory, categoryEpisodes.length, hasData, currentPage, categories]);
   return (
     <section className="catalogue wrap">
       <Reveal className="page-heading">
@@ -621,9 +640,10 @@ function Catalogue() {
         )}
         {!query && totalPages > 1 && (
           <nav className="catalogue-pagination" aria-label="栏目分页">
-            {page > 1 ? (
+            {currentPage > 1 ? (
               <Link
-                to={cataloguePageHref(category === 'all' ? null : category, page - 1)}
+                to={cataloguePageHref(category === 'all' ? null : category, currentPage - 1)}
+                rel="prev"
                 className="text-link"
               >
                 上一页
@@ -631,12 +651,36 @@ function Catalogue() {
             ) : (
               <span />
             )}
-            <span>
-              第 {page} / {totalPages} 页
-            </span>
-            {page < totalPages ? (
+            <ol className="catalogue-page-list">
+              {(() => {
+                let prevPage = 0;
+                return cataloguePageNumbers(currentPage, totalPages).map((entry) => {
+                  if (entry === 'ellipsis') {
+                    return (
+                      <li key={`ellipsis-${prevPage}`} aria-hidden="true">
+                        <span className="catalogue-page-ellipsis">…</span>
+                      </li>
+                    );
+                  }
+                  prevPage = entry;
+                  return (
+                    <li key={entry}>
+                      <Link
+                        to={cataloguePageHref(category === 'all' ? null : category, entry)}
+                        className={entry === currentPage ? 'is-current' : undefined}
+                        aria-current={entry === currentPage ? 'page' : undefined}
+                      >
+                        {entry}
+                      </Link>
+                    </li>
+                  );
+                });
+              })()}
+            </ol>
+            {currentPage < totalPages ? (
               <Link
-                to={cataloguePageHref(category === 'all' ? null : category, page + 1)}
+                to={cataloguePageHref(category === 'all' ? null : category, currentPage + 1)}
+                rel="next"
                 className="text-link"
               >
                 下一页
@@ -1010,20 +1054,27 @@ function About() {
           </p>
           <p>你可以边走边听，听到一半停下来。希望这些声音，会刚好陪你经过某一段路。</p>
           <p>
-            {site.podcastAuthorUrl && (
-              <>
-                <a
-                  className="text-link"
-                  href={site.podcastAuthorUrl}
-                  rel="me noopener noreferrer"
-                  target="_blank"
-                >
-                  {site.podcastAuthor}的主页 <ArrowUpRight size={16} />
-                </a>
-                {' · '}
-              </>
-            )}
-            <a className="text-link" href="https://lizheng.blog" rel="noopener noreferrer" target="_blank">
+            <a className="text-link" href="https://lizheng.me" rel="me noopener noreferrer" target="_blank">
+              关于李征 <ArrowUpRight size={16} />
+            </a>
+            {site.podcastAuthorUrl &&
+              !['https://lizheng.me', 'https://lizheng.blog'].includes(
+                site.podcastAuthorUrl.replace(/\/+$/, ''),
+              ) && (
+                <>
+                  {' · '}
+                  <a
+                    className="text-link"
+                    href={site.podcastAuthorUrl}
+                    rel="me noopener noreferrer"
+                    target="_blank"
+                  >
+                    {site.podcastAuthor}的主页 <ArrowUpRight size={16} />
+                  </a>
+                </>
+              )}
+            {' · '}
+            <a className="text-link" href="https://lizheng.blog" rel="me noopener noreferrer" target="_blank">
               博客 <ArrowUpRight size={16} />
             </a>
           </p>

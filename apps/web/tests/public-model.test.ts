@@ -175,6 +175,17 @@ describe('public model', () => {
       next: null,
     });
     expect(relatedEpisodes(col, col[0]).map((i) => i.id)).toEqual(['ep3', 'ep2', summaries[1].id]);
+    const distributed = [
+      { ...summaries[0], id: 'e5', slug: 's5', episodeNumber: 5, tags: ['AI'] },
+      { ...summaries[0], id: 'e4', slug: 's4', episodeNumber: 4, tags: ['其他'] },
+      { ...summaries[0], id: 'e3', slug: 's3', episodeNumber: 3, tags: ['AI'] },
+      { ...summaries[0], id: 'e2', slug: 's2', episodeNumber: 2, tags: ['其他'] },
+      { ...summaries[0], id: 'e1', slug: 's1', episodeNumber: 1, tags: ['AI'] },
+    ];
+    expect(relatedEpisodes(distributed, distributed[2]).map((i) => i.id)).toEqual(['e5', 'e1', 'e4']);
+    expect(
+      relatedEpisodes(distributed, { ...summaries[0], id: 'missing', episodeNumber: 99 }).map((i) => i.id),
+    ).toEqual(['e5', 'e4', 'e3']);
     expect(compareTimestampDesc(null, null)).toBe(0);
     expect(compareTimestampDesc('2026-09-25T00:00:00Z', null)).toBe(-1);
     expect(compareTimestampDesc(null, '2026-09-25T00:00:00Z')).toBe(1);

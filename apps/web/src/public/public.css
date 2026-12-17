@@ -977,11 +977,40 @@ html:has(.appearance-gate) body {
 }
 .public-site .catalogue-pagination {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
-  gap: 16px;
+  gap: 12px 16px;
   margin-top: 36px;
   font-size: 13px;
+}
+.public-site .catalogue-page-list {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.public-site .catalogue-page-list a,
+.public-site .catalogue-page-ellipsis {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 36px;
+  min-height: 36px;
+  padding-inline: 8px;
+  border-radius: var(--radius);
+  font-variant-numeric: tabular-nums;
+}
+.public-site .catalogue-page-list a.is-current {
+  background: var(--ink);
+  color: var(--paper);
+}
+.public-site .catalogue-page-ellipsis {
+  color: var(--muted);
 }
 .public-site .episode-layout {
   display: grid;
@@ -1863,6 +1892,10 @@ html:has(.appearance-gate) body {
     margin-top: 27px;
   }
   .public-site .episode-search {
+    flex-basis: 100%;
+  }
+  .public-site .catalogue-page-list {
+    order: -1;
     flex-basis: 100%;
   }
   .public-site .detail-page {

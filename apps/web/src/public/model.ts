@@ -9,9 +9,30 @@ import {
 import { categoriesWithIndexableEpisodes } from '../shared/public-runtime';
 
 export function relatedEpisodes(episodes: PublicEpisodeSummary[], current: PublicEpisodeSummary, limit = 3) {
-  const others = episodes.filter((e) => e.id !== current.id);
-  const same = others.filter((e) => e.category === current.category).sort(compareColumnEpisodes);
-  return [...same, ...others.filter((e) => e.category !== current.category)].slice(0, limit);
+  const col = episodes.filter((e) => e.category === current.category).sort(compareColumnEpisodes);
+  const idx = col.findIndex((e) => e.id === current.id);
+  const currentTags = new Set(current.tags.map((t) => t.trim().toLocaleLowerCase()).filter(Boolean));
+  const tagOverlap = (ep: PublicEpisodeSummary) =>
+    ep.tags.reduce((n, t) => n + (currentTags.has(t.trim().toLocaleLowerCase()) ? 1 : 0), 0);
+
+  let same: PublicEpisodeSummary[];
+  if (idx >= 0) {
+    const neighborIds = new Set([col[idx - 1]?.id, col[idx + 1]?.id].filter(Boolean));
+    const nonAdjacent = col
+      .map((ep, i) => ({ ep, dist: Math.abs(i - idx), overlap: tagOverlap(ep) }))
+      .filter(({ ep }) => ep.id !== current.id && !neighborIds.has(ep.id))
+      .sort((a, b) => b.overlap - a.overlap || a.dist - b.dist || compareColumnEpisodes(a.ep, b.ep))
+      .map(({ ep }) => ep);
+    const adjacent = col.filter((ep) => neighborIds.has(ep.id));
+    same = [...nonAdjacent, ...adjacent];
+  } else {
+    same = col.filter((ep) => ep.id !== current.id);
+  }
+
+  return [...same, ...episodes.filter((e) => e.id !== current.id && e.category !== current.category)].slice(
+    0,
+    limit,
+  );
 }
 
 export function adjacentEpisodesInColumn(episodes: PublicEpisodeSummary[], current: PublicEpisodeSummary) {

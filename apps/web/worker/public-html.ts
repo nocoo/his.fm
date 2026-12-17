@@ -9,7 +9,7 @@ import {
 } from '../src/shared/episode';
 import { withShareArtwork } from '../src/shared/episode-art';
 import {
-  CATALOGUE_PAGE_SIZE,
+  cataloguePageRedirectTarget,
   cataloguePaginationLinks,
   categoriesWithIndexableEpisodes,
   filterIndexableEpisodes,
@@ -132,16 +132,23 @@ export async function maybeServePublicHtml(request: Request, env: Env): Promise<
     const category =
       categoryQuery && categoryQuery !== 'all' ? categories.find((c) => c.id === categoryQuery) : undefined;
     if (categoryQuery && categoryQuery !== 'all' && !category) status = 404;
-    const page = parseCataloguePage(url.searchParams.get('page'));
+    const rawPage = url.searchParams.get('page');
     const categoryEpisodes =
       categoryQuery && categoryQuery !== 'all'
         ? summaries.filter((item) => item.category === categoryQuery)
         : summaries;
-    if (
-      (category && !categoryEpisodes.length) ||
-      (page > 1 && categoryEpisodes.length <= (page - 1) * CATALOGUE_PAGE_SIZE)
-    )
-      status = 404;
+    if (category && !categoryEpisodes.length) status = 404;
+    if (status !== 404) {
+      const previewTheme = themeIdSchema.safeParse(url.searchParams.get('theme'));
+      const redirectTarget = cataloguePageRedirectTarget(
+        category?.id ?? null,
+        rawPage,
+        categoryEpisodes.length,
+        previewTheme.success ? previewTheme.data : null,
+      );
+      if (redirectTarget) return redirect(`${origin}${redirectTarget}`);
+    }
+    const page = parseCataloguePage(rawPage);
     seo = resolveCatalogueSeo(site, origin, categoryEpisodes.length, category, category?.seo, page);
     extraHead = cataloguePaginationLinks(origin, category?.id ?? null, page, categoryEpisodes.length).join(
       '\n',

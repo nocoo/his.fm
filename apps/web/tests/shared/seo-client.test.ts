@@ -10,6 +10,8 @@ const seo: ResolvedPageSeo = {
   ogImageUrl: 'https://his.fm/images/episode-01.webp',
   noindex: false,
   ogType: 'website',
+  siteName: 'his.fm',
+  locale: 'zh_CN',
 };
 
 describe('seo client', () => {
@@ -26,6 +28,8 @@ describe('seo client', () => {
     expect(document.querySelector('link[rel="canonical"]')?.getAttribute('href')).toBe(seo.canonical);
     expect(document.querySelector('meta[name="robots"]')?.getAttribute('content')).toBe('noindex, follow');
     expect(document.querySelector('meta[property="og:type"]')?.getAttribute('content')).toBe('article');
+    expect(document.querySelector('meta[property="og:site_name"]')?.getAttribute('content')).toBe('his.fm');
+    expect(document.querySelector('meta[property="og:locale"]')?.getAttribute('content')).toBe('zh_CN');
     expect(document.querySelector('meta[name="twitter:image"]')?.getAttribute('content')).toBe(
       seo.ogImageUrl,
     );

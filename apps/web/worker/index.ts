@@ -83,7 +83,7 @@ async function route(request: Request, env: Env, url: URL, ctx?: ExecutionContex
   }
   if (ctx && env.ENVIRONMENT !== 'local' && cacheablePublicRequest(request)) {
     const cached = await ctx.exports.PublicContent.fetch(
-      new Request(withPublicCacheRevision(url, __BUILD_REVISION__), { method: 'GET' }),
+      new Request(withPublicCacheRevision(url, __BUILD_REVISION__), { method: 'GET', redirect: 'manual' }),
     );
     const response = new Response(cached.body, cached);
     response.headers.set('X-Public-Cache', cached.headers.get('CF-Cache-Status') ?? 'UNKNOWN');

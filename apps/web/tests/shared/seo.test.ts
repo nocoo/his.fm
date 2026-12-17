@@ -115,6 +115,7 @@ describe('SEO schemas, resolution, head injection and JSON-LD', () => {
     expect(resolveCatalogueSeo(site, origin, 1, category).noindex).toBe(false);
     expect(resolveCatalogueSeo(site, origin, 1, { ...category, seo: { noindex: true } }).noindex).toBe(true);
     expect(resolveCatalogueSeo(site, origin, 1, { ...category, seo: {} }).description).toContain('每日手冲');
+    expect(resolveCatalogueSeo(site, origin, 1).description).toContain('按栏目筛选或搜索感兴趣的话题');
     expect(
       resolveSiteDefaults(siteSeoSchema.parse({ defaultOgImageUrl: '' }), 'http://localhost:7056').ogImageUrl,
     ).toBe('http://localhost:7056/brand/share.jpg');
@@ -145,6 +146,8 @@ describe('SEO schemas, resolution, head injection and JSON-LD', () => {
       '<link rel="next" href="https://his.fm/episodes?page=2" />',
     );
     expect(tags).toContain('<title>A &amp; B &lt;t&gt;</title>');
+    expect(tags).toContain('property="og:site_name" content="his.fm"');
+    expect(tags).toContain('property="og:locale" content="zh_CN"');
     expect(tags).toContain('noindex, follow');
     expect(tags).toContain('rel="next"');
     expect(seoHeadTags({ ...seo, canonical: '' }, origin)).not.toContain('rel="canonical"');
@@ -167,6 +170,23 @@ describe('SEO schemas, resolution, head injection and JSON-LD', () => {
     expect(podcastSeriesJsonLd(origin, personSite, [category])).toMatchObject({
       '@type': 'PodcastSeries',
       author: { '@type': 'Person', name: 'Host', url: 'https://author.test' },
+    });
+    const zhengSite = siteSeoSchema.parse({
+      podcastAuthor: '李征',
+      podcastAuthorType: 'Person',
+      podcastAuthorUrl: 'https://lizheng.dev',
+    });
+    expect(podcastAuthorJsonLd(zhengSite)).toEqual({
+      '@id': 'https://lizheng.me/#person',
+      '@type': 'Person',
+      name: '李征',
+      url: 'https://lizheng.dev',
+      sameAs: ['https://lizheng.me', 'https://lizheng.blog'],
+    });
+    expect(podcastAuthorJsonLd({ ...zhengSite, podcastAuthorUrl: 'not-a-url' })).toEqual({
+      '@type': 'Person',
+      name: '李征',
+      url: 'not-a-url',
     });
     expect(podcastSeriesJsonLd(origin, { ...site, defaultOgImageUrl: 'images/h.webp' }).image).toBe(
       `${origin}/images/h.webp`,
