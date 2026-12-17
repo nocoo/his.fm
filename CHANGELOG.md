@@ -2,6 +2,18 @@
 
 All notable changes to his.fm are documented here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions use the owner’s patch-only deployment policy in `AGENTS.md`, with the authoritative version in `package.json`.
 
+## 2.11.41 - 2026-12-17
+
+### Fixed
+
+- Redirect out-of-bounds or invalid `page` query parameters on valid `/episodes` catalogues with HTTP `301` to canonical page 1 (`/episodes` or `/episodes?category=<id>`), normalize invalid `page` client-side in `Catalogue`, and pass `redirect: 'manual'` into `PublicContent.fetch` so cached entrypoints preserve redirect responses.
+- Distribute `relatedEpisodes` internal links across non-adjacent same-category episodes by tag overlap and episode proximity instead of repeating the same newest three episodes across every archive page.
+
+### Changed
+
+- Add SSR numbered `<a href>` pagination links (`cataloguePageNumbers` with `rel="prev"` / `rel="next"`) to `/episodes` and synchronize `public-critical.generated.ts` and `docs/seo.md`.
+- Emit `og:site_name` and `og:locale` (`zh_CN`) in SSR head tags and client SEO synchronization, expand the default `/episodes` `<meta name="description">`, link `https://lizheng.me/#person` with `sameAs` in `PodcastSeries` / `PodcastEpisode` author JSON-LD, and add `https://lizheng.me` (`rel="me"`) alongside `lizheng.blog` on `/about`.
+
 ## 2.11.40 - 2026-12-16
 
 ### Fixed
