@@ -1,5 +1,9 @@
 # Retrospective
 
+## 2026-12-17 - Check immersive homepages above laptop viewport heights
+
+Stillwood capped the forest at 1200px, exposing 24px of the next section in a 1224px-tall window. The return link also scrolled past the header because the forest starts above the main anchor. Size the scene to the dynamic viewport and account for the header at the anchor. Verify the bottom edge and playback controls after resizing and returning from the footer.
+
 ## 2026-12-10 - Never use expression-bodied arrows in React effects
 
 Compacting `Layout`'s scroll reset to `useEffect(() => window.scrollTo({ top: 0, behavior: 'instant' }), [pathname])` passed `tsc --noEmit` because TypeScript's DOM lib types `window.scrollTo` as `void`, yet Chromium returns a `Promise` from `window.scrollTo`. React treated that Promise as the effect cleanup function, throwing `TypeError: destroy is not a function` immediately under dev `StrictMode` (white-screening `/`) and on first client-side route transition in the production build. Always use block bodies `{ ... }` in `useEffect`/`useLayoutEffect` (never implicit returns or `return setState(...)`), and run the real Playwright browser smoke (`CI=true npm run test:e2e`) after refactoring React components before declaring verification complete.

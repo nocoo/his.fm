@@ -90,6 +90,14 @@ test('public SSR pages, navigation, search and health endpoints work against the
   const summary = page.locator('.stillwood-broadcast');
   await expect(summary).toContainText('先读摘要');
   await expect(summary.getByRole('button')).toHaveCount(0);
+  await page.setViewportSize({ width: 1994, height: 1290 });
+  await page.getByRole('link', { name: '回到顶部' }).click();
+  await expect.poll(() => page.evaluate(() => window.scrollY)).toBe(0);
+  await expect(summary).toBeInViewport({ ratio: 1 });
+  const gap = await page
+    .locator('.stillwood-forest')
+    .evaluate((el) => window.innerHeight - el.getBoundingClientRect().bottom);
+  expect(gap).toBe(0);
   await summary.click();
   await expect(page).toHaveURL(/\/episodes\/manager-notes\/how-many-ai-tools-after-work\?theme=stillwood$/);
   await expect(page.locator('.recording-note')).toContainText('声音正在准备中');

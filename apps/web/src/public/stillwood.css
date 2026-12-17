@@ -16,6 +16,9 @@
   border-color: #f5f3e858;
   color: #fff;
 }
+.public-site[data-theme="stillwood"][data-home="true"] main {
+  scroll-margin-block-start: calc(var(--header-height) + var(--preview-height) + env(safe-area-inset-top));
+}
 .public-site[data-theme="stillwood"] .wordmark {
   gap: 24px;
 }
@@ -45,7 +48,7 @@
   display: grid;
   grid-template-columns: minmax(0, 1fr);
   grid-template-rows: 1fr auto;
-  min-height: min(1200px, calc(100svh - var(--preview-height) - env(safe-area-inset-top) - var(--reserved)));
+  min-height: calc(100dvh - var(--preview-height) - env(safe-area-inset-top) - var(--reserved));
   padding: var(--header-height) var(--space) env(safe-area-inset-bottom);
   margin-top: calc(-1 * var(--header-height));
   background-color: var(--ink);
