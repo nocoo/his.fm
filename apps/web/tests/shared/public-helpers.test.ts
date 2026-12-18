@@ -23,6 +23,8 @@ import {
   catalogueCanonical,
   cataloguePageCount,
   cataloguePageHref,
+  cataloguePageNumbers,
+  cataloguePageRedirectTarget,
   cataloguePaginationLinks,
   categoriesWithIndexableEpisodes,
   filterIndexableEpisodes,
@@ -113,6 +115,20 @@ describe('shared public, episode, thumbnail and storage helpers', () => {
       cataloguePageHref('all', 1),
       cataloguePageHref('learning', 2),
     ]).toEqual(['/episodes', '/episodes', '/episodes?category=learning&page=2']);
+    expect(cataloguePageRedirectTarget('learning', null, 10)).toBeNull();
+    expect(cataloguePageRedirectTarget('learning', '2', 40)).toBeNull();
+    expect(cataloguePageRedirectTarget('learning', '2', 15)).toBe('/episodes?category=learning');
+    expect(cataloguePageRedirectTarget('learning', '2', 15, 'stillwood')).toBe(
+      '/episodes?category=learning&theme=stillwood',
+    );
+    expect(cataloguePageRedirectTarget(null, '0', 40)).toBe('/episodes');
+    expect(cataloguePageRedirectTarget(null, 'abc', 40)).toBe('/episodes');
+    expect(cataloguePageRedirectTarget(null, '1', 40, 'grove')).toBe('/episodes?theme=grove');
+    expect(cataloguePageNumbers(1, 1)).toEqual([]);
+    expect(cataloguePageNumbers(2, 5)).toEqual([1, 2, 3, 4, 5]);
+    expect(cataloguePageNumbers(1, 10)).toEqual([1, 2, 'ellipsis', 10]);
+    expect(cataloguePageNumbers(5, 10)).toEqual([1, 'ellipsis', 4, 5, 6, 'ellipsis', 10]);
+    expect(cataloguePageNumbers(9, 10)).toEqual([1, 'ellipsis', 8, 9, 10]);
 
     const cols = [
       { id: 'learning', name: '每日手冲', icon: 'coffee' as const, color: 'amber' as const, seo: {} },

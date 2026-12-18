@@ -299,6 +299,11 @@ describe('SSR, SEO, feeds, cards, sitemap, headers and PublicContent cache', () 
     const homeHtml = await home.text();
     expect(homeHtml).toContain('imageSrcSet=');
     expect(homeHtml).toContain('media="(max-width: 760px)"');
+    expect(homeHtml).toContain('property="og:site_name" content="his.fm"');
+    expect(homeHtml).toContain('property="og:locale" content="zh_CN"');
+    const aboutHtml = await (await call('/about')).text();
+    expect(aboutHtml).toContain('https://lizheng.me');
+    expect(aboutHtml).toContain('https://lizheng.blog');
     expect(await (await call('/', { method: 'HEAD' })).text()).toBe('');
 
     for (const p of [
@@ -417,11 +422,34 @@ describe('SSR, SEO, feeds, cards, sitemap, headers and PublicContent cache', () 
     expect((await call('/episodes?category=legacy-cat-id&page=2')).headers.get('Location')).toBe(
       '/episodes?category=life&page=2',
     );
+    for (const badPage of [
+      '/episodes?category=manager-notes&page=2',
+      '/episodes?page=2&category=manager-notes',
+      '/episodes?category=manager-notes&page=0',
+      '/episodes?category=manager-notes&page=abc',
+    ]) {
+      const redir = await call(badPage);
+      expect(redir.status, badPage).toBe(301);
+      expect(redir.headers.get('Location'), badPage).toBe(`${origin}/episodes?category=manager-notes`);
+    }
+    for (const rootBad of ['/episodes?page=99', '/episodes?page=0', '/episodes?page=1&theme=stillwood']) {
+      const redir = await call(rootBad);
+      expect(redir.status, rootBad).toBe(301);
+      expect(redir.headers.get('Location'), rootBad).toBe(
+        rootBad.includes('theme=stillwood') ? `${origin}/episodes?theme=stillwood` : `${origin}/episodes`,
+      );
+    }
     const bogus = await call('/episodes?category=bogus');
     expect(bogus.status).toBe(404);
     const bHtml = await bogus.text();
     expect(bHtml).not.toContain('rel="canonical"');
     expect(bHtml).toContain('.site-header');
+    for (let i = 1; i <= 21; i += 1) {
+      await create({ category: 'learning', episodeNumber: 100 + i, slug: `paged-${i}` });
+    }
+    const pagedHtml = await (await call('/episodes?category=learning')).text();
+    expect(pagedHtml).toContain('catalogue-page-list');
+    expect(pagedHtml).toContain('/episodes?category=learning&amp;page=2');
   });
 
   it('filters empty and noindex categories from sitemap and routes PublicContent cache cleanly', async () => {

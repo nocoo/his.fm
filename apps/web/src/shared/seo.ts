@@ -86,7 +86,11 @@ export type ResolvedPageSeo = {
   ogImageUrl: string;
   noindex: boolean;
   ogType: 'website' | 'article' | 'music.song';
+  siteName?: string;
+  locale?: string;
 };
+
+const ogLocale = (language: string) => language.trim().replace(/-/g, '_');
 
 const absoluteAsset = (origin: string, url: string) =>
   /^https:\/\//.test(url) ? url : `${origin}${url.startsWith('/') ? url : `/${url}`}`;
@@ -100,6 +104,8 @@ export function resolveSiteDefaults(site: SiteSeo, origin: string): ResolvedPage
     ogImageUrl: absoluteAsset(origin, m.ogImageUrl ?? (site.defaultOgImageUrl || '/brand/share.jpg')),
     noindex: m.noindex ?? false,
     ogType: 'website',
+    siteName: site.siteName,
+    locale: ogLocale(site.language),
   };
 }
 
@@ -137,7 +143,7 @@ export function resolveCatalogueSeo(
       m.description ??
       (category
         ? `在「${category.name}」收听已发布的节目，浏览每期摘要、话题与参考资料。`
-        : '浏览 his.fm 全部已发布节目。'),
+        : '浏览 his.fm 全部已发布播客节目，按栏目筛选或搜索感兴趣的话题，在线收听中文开发者播客，阅读每期内容摘要、讨论要点与参考资料。'),
     canonical: catalogueCanonical(origin, category?.id ?? null, page, pageSize, episodeCount),
     ogImageUrl: override?.ogImageUrl ? absoluteAsset(origin, override.ogImageUrl) : base.ogImageUrl,
     noindex: episodeCount === 0 || (m.noindex ?? false),
@@ -166,6 +172,8 @@ export function resolveEpisodePageSeo(
     ),
     noindex: m.noindex ?? false,
     ogType: 'article',
+    siteName: site.siteName,
+    locale: ogLocale(site.language),
   };
 }
 
@@ -185,11 +193,25 @@ export function podcastEpisodeMentionsJsonLd(mentions: Mention[]) {
   }));
 }
 
+const PERSON_IDENTITY_URLS = ['https://lizheng.me', 'https://lizheng.dev', 'https://lizheng.blog'];
+const PERSON_IDENTITY_HOSTS = new Set(['lizheng.me', 'lizheng.dev', 'lizheng.blog']);
+
 export function podcastAuthorJsonLd(site: SiteSeo) {
+  let isOwnerPerson = false;
+  if (site.podcastAuthorType === 'Person' && site.podcastAuthorUrl) {
+    try {
+      isOwnerPerson = PERSON_IDENTITY_HOSTS.has(new URL(site.podcastAuthorUrl).hostname);
+    } catch {
+      isOwnerPerson = false;
+    }
+  }
+  const normalizedUrl = site.podcastAuthorUrl ? site.podcastAuthorUrl.replace(/\/+$/, '') : '';
   return {
+    ...(isOwnerPerson ? { '@id': 'https://lizheng.me/#person' } : {}),
     '@type': site.podcastAuthorType,
     name: site.podcastAuthor,
     ...(site.podcastAuthorUrl ? { url: site.podcastAuthorUrl } : {}),
+    ...(isOwnerPerson ? { sameAs: PERSON_IDENTITY_URLS.filter((u) => u !== normalizedUrl) } : {}),
   };
 }
 
@@ -274,6 +296,8 @@ export function seoHeadTags(seo: ResolvedPageSeo, origin: string, extraHead = ''
     ...(seo.canonical ? [`<link rel="canonical" href="${escapeHtml(seo.canonical)}" />`] : []),
     `<link rel="alternate" type="application/rss+xml" href="${escapeHtml(`${origin}/feed.xml`)}" />`,
     `<meta property="og:type" content="${escapeHtml(seo.ogType)}" />`,
+    ...(seo.siteName ? [`<meta property="og:site_name" content="${escapeHtml(seo.siteName)}" />`] : []),
+    ...(seo.locale ? [`<meta property="og:locale" content="${escapeHtml(seo.locale)}" />`] : []),
     `<meta property="og:title" content="${escapeHtml(seo.title)}" />`,
     `<meta property="og:description" content="${escapeHtml(seo.description)}" />`,
     ...(seo.canonical ? [`<meta property="og:url" content="${escapeHtml(seo.canonical)}" />`] : []),
@@ -334,6 +358,8 @@ export function applyClientSeo(seo: ResolvedPageSeo, jsonLd?: unknown[]) {
     ['og:url', seo.canonical],
     ['og:type', seo.ogType],
     ['og:image', seo.ogImageUrl],
+    ...(seo.siteName ? [['og:site_name', seo.siteName] as const] : []),
+    ...(seo.locale ? [['og:locale', seo.locale] as const] : []),
   ])
     upsertHeadTag('meta', 'property', k, 'content', v);
   for (const [k, v] of [

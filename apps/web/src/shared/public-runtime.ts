@@ -86,6 +86,48 @@ export function cataloguePageHref(categoryId: string | null, page: number): stri
   return `/episodes${q ? `?${q}` : ''}`;
 }
 
+export function cataloguePageRedirectTarget(
+  categoryId: string | null,
+  rawPage: string | null,
+  totalItems: number,
+  theme?: string | null,
+  pageSize = CATALOGUE_PAGE_SIZE,
+): string | null {
+  if (rawPage === null) return null;
+  const valid = /^[1-9]\d*$/.test(rawPage) && Number.isSafeInteger(Number(rawPage));
+  const pages = cataloguePageCount(totalItems, pageSize);
+  if (valid) {
+    const parsed = Number(rawPage);
+    if (parsed > 1 && parsed <= pages) return null;
+  }
+  const base = cataloguePageHref(categoryId, 1);
+  if (!theme) return base;
+  const url = new URL(base, 'https://his.fm');
+  url.searchParams.set('theme', theme);
+  return `${url.pathname}${url.search}`;
+}
+
+export function cataloguePageNumbers(currentPage: number, totalPages: number): Array<number | 'ellipsis'> {
+  if (totalPages <= 1) return [];
+  if (totalPages <= 7) return Array.from({ length: totalPages }, (_, i) => i + 1);
+  const candidates = new Set<number>([
+    1,
+    totalPages,
+    currentPage - 1,
+    currentPage,
+    currentPage + 1,
+    ...(currentPage <= 3 ? [2] : []),
+    ...(currentPage >= totalPages - 2 ? [totalPages - 1] : []),
+  ]);
+  const sorted = [...candidates].filter((n) => n >= 1 && n <= totalPages).sort((a, b) => a - b);
+  const items: Array<number | 'ellipsis'> = [];
+  for (let i = 0; i < sorted.length; i += 1) {
+    if (i > 0 && sorted[i] - sorted[i - 1] > 1) items.push('ellipsis');
+    items.push(sorted[i]);
+  }
+  return items;
+}
+
 export function catalogueCanonical(
   origin: string,
   categoryId: string | null,
