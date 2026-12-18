@@ -4,8 +4,11 @@ import type { ThemeId } from '../shared/appearance';
 import { type CoverCopy, coverArtwork, coverDesignSize, coverText } from '../shared/cover-composition';
 import { useResolvedThemeId } from '../shared/useResolvedThemeId';
 
-export function coverErrorHidesSrc(failedCoverSrc: string | null, src: string): boolean {
-  return failedCoverSrc === src;
+function checkLoadedImage(image: HTMLImageElement | null) {
+  // A server-rendered image can fail before React attaches its error handler.
+  if (image?.complete && image.currentSrc && !image.naturalWidth) {
+    image.dispatchEvent(new Event('error'));
+  }
 }
 
 export type FramedCoverProps = {
@@ -36,9 +39,11 @@ export function FramedCover({
   const { themeId: resolvedTheme, resolved: themeResolved } = useResolvedThemeId(themeId);
   const frameSrc = themeResolved ? themeCoverFrameSrc(resolvedTheme) : null;
   const [failedFrame, setFailedFrame] = useState<string | null>(null);
+  const [failedSet, setFailedSet] = useState<string>();
   const [failedCoverSrc, setFailedCoverSrc] = useState<string | null>(null);
+  const srcSet = imgProps.srcSet === failedSet ? undefined : imgProps.srcSet;
   const frameFailed = !frameSrc || failedFrame === frameSrc;
-  if (coverErrorHidesSrc(failedCoverSrc, src)) return null;
+  if (failedCoverSrc === src) return null;
 
   const art = coverArtwork(resolvedTheme);
   const pct = (v: number) => `${(v / coverDesignSize) * 100}%`;
@@ -51,6 +56,9 @@ export function FramedCover({
     >
       <img
         {...imgProps}
+        key={srcSet ?? src}
+        ref={checkLoadedImage}
+        srcSet={srcSet}
         className={`framed-cover-image ${imageClassName}`.trim()}
         src={src}
         alt={alt}
@@ -59,7 +67,11 @@ export function FramedCover({
             ? undefined
             : { left: pct(art.x), top: pct(art.y), width: pct(art.width), height: pct(art.height) }
         }
-        onError={() => {
+        onError={({ currentTarget }) => {
+          if (srcSet && currentTarget.currentSrc !== currentTarget.src) {
+            setFailedSet(srcSet);
+            return;
+          }
           setFailedCoverSrc(src);
           onCoverError?.();
         }}
@@ -67,6 +79,8 @@ export function FramedCover({
       {frameSrc && !frameFailed && (
         <>
           <img
+            key={frameSrc}
+            ref={checkLoadedImage}
             className="framed-cover-overlay"
             src={frameSrc}
             alt=""

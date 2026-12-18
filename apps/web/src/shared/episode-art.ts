@@ -1,5 +1,5 @@
 import type { ThemeId } from './appearance';
-import { coverLayouts } from './cover-composition';
+import { coverArtwork, coverDesignSize, coverLayouts } from './cover-composition';
 import type { PublicEpisode } from './episode';
 
 export type ArtRecord = {
@@ -97,20 +97,32 @@ export function episodeThumbnailProps(
   };
 }
 
-export function episodeThumbnailSizes(
-  scale: number,
-  layout: 'grid' | 'list' | 'related' | 'picks' | 'detail' = 'grid',
-): string {
-  if (layout === 'detail' || layout === 'picks') {
-    const mobile = layout === 'detail' ? `${100 * scale}vw` : `calc((100vw - 48px) * ${scale})`;
+export type EpisodeCoverLayout = 'grid' | 'catalogue' | 'related' | 'detail';
+
+export function episodeThumbnailSizes(theme: ThemeId, layout: EpisodeCoverLayout = 'grid'): string {
+  const scale = coverArtwork(theme).width / coverDesignSize;
+  if (layout === 'detail') {
     return [
-      `(max-width: 760px) ${mobile}`,
+      `(max-width: 760px) ${100 * scale}vw`,
       `(max-height: 820px) ${360 * scale}px`,
       `(max-width: 1080px) ${320 * scale}px`,
       `${430 * scale}px`,
     ].join(', ');
   }
-  if (layout === 'list') {
+  if (theme === 'stillwood') {
+    const mobile =
+      layout === 'grid'
+        ? '(max-width: 520px) calc(100vw - 48px), (max-width: 760px) calc((100vw - 72px) / 2)'
+        : '(max-width: 760px) clamp(88px, 24vw, 130px)';
+    return [
+      mobile,
+      '(max-width: 1240px) calc((89.44vw - 48px) / 3)',
+      layout === 'related'
+        ? 'calc((min(89.44vw, 1424px) - 64px) / 3)'
+        : 'calc((min(89.44vw, 1424px) - 84px) / 4)',
+    ].join(', ');
+  }
+  if (theme === 'human-sample' && layout === 'catalogue') {
     return [
       `(max-width: 480px) ${120 * scale}px`,
       `(max-width: 760px) ${160 * scale}px`,

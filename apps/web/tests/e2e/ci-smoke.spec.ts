@@ -104,6 +104,20 @@ test('public SSR pages, navigation, search and health endpoints work against the
   expect(errors).toEqual([]);
 });
 
+test('Stillwood shows readable titles when server-rendered cover assets fail', async ({ page }) => {
+  await page.route('**/images/episode-01.webp', (route) => route.fulfill({ status: 404 }));
+  await page.goto('/episodes?theme=stillwood');
+  const cards = page.locator('.stillwood-episode');
+  await expect(cards.first().locator('.episode-art')).toBeHidden();
+  await expect(cards.first().locator('h2')).toHaveCSS('position', 'static');
+  await expect(cards.last().locator('.framed-cover-copy')).toBeVisible();
+
+  await page.route('**/brand/frames/stillwood.svg', (route) => route.fulfill({ status: 503 }));
+  await page.reload();
+  await expect(cards.last().locator('.episode-art')).toBeHidden();
+  await expect(cards.last().locator('h2')).toHaveCSS('position', 'static');
+});
+
 test('login shell renders and preserves theme preference without page errors', async ({ page }) => {
   const errors: string[] = [];
   page.on('pageerror', (error) => errors.push(error.message));

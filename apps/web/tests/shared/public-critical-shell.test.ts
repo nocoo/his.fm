@@ -7,9 +7,9 @@ const descendantIsSelectors = [
   '.public-site :is(h1,h2,h3,h4,p,figure)',
   '.public-site[data-theme=interval] :is(.hero-visual,.hero-copy)',
   '.public-site[data-theme=window-seat][data-home=true] :is(.brand-caption,.menu-button)',
-  '.public-site :is(.stillwood-copy,.broadcast-more,.episode-row) svg',
+  '.public-site :is(.stillwood-copy,.broadcast-more) svg',
   '.public-site :is(.episode-topics h3,.episode-topics p,.topic-sources)',
-  '.public-site .related-episodes :is(.episode-art .framed-cover-copy,.art-arrow,.episode-card>p,.episode-bottom)',
+  '.public-site .related-episodes :is(.art-arrow,.episode-card>p,.episode-bottom)',
 ];
 
 describe('public critical shell', () => {

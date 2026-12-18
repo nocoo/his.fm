@@ -202,15 +202,17 @@ describe('shared public, episode, thumbnail and storage helpers', () => {
         src: coverUrl,
       });
     }
-    expect(episodeThumbnailSizes(0.875)).toBe(
+    expect(episodeThumbnailSizes('interval')).toBe(
       '(max-width: 480px) calc((100vw - 48px) * 0.875), (max-width: 760px) calc((100vw - 68px) * 0.875 / 2), ' +
         '(max-width: 1100px) calc((90.8vw - 48px) * 0.875 / 3), calc((min(90.8vw, 1424px) - 64px) * 0.875 / 3)',
     );
-    expect(episodeThumbnailSizes(1, 'list')).toBe(
-      '(max-width: 480px) 120px, (max-width: 760px) 160px, 260px',
+    expect(episodeThumbnailSizes('human-sample', 'catalogue')).toBe(
+      '(max-width: 480px) 116.953125px, (max-width: 760px) 155.9375px, 253.3984375px',
     );
-    expect(episodeThumbnailSizes(1, 'related')).toMatch(/^\(max-width: 760px\) 76px, /);
-    expect(episodeThumbnailSizes(1, 'detail')).toBe(
+    expect(episodeThumbnailSizes('grove', 'related')).toMatch(/^\(max-width: 760px\) 76px, /);
+    expect(episodeThumbnailSizes('stillwood', 'catalogue')).toContain('clamp(88px, 24vw, 130px)');
+    expect(episodeThumbnailSizes('stillwood')).toContain('calc((min(89.44vw, 1424px) - 84px) / 4)');
+    expect(episodeThumbnailSizes('stillwood', 'detail')).toBe(
       '(max-width: 760px) 100vw, (max-height: 820px) 360px, (max-width: 1080px) 320px, 430px',
     );
 

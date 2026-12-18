@@ -1,7 +1,6 @@
 import { FramedCover } from '../components/FramedCover';
-import { coverArtwork, coverDesignSize } from '../shared/cover-composition';
 import type { PublicEpisodeSummary } from '../shared/episode';
-import { episodeThumbnailProps, episodeThumbnailSizes } from '../shared/episode-art';
+import { type EpisodeCoverLayout, episodeThumbnailProps, episodeThumbnailSizes } from '../shared/episode-art';
 import { useAppearance } from './Appearance';
 
 export function EpisodeCover({
@@ -12,18 +11,16 @@ export function EpisodeCover({
 }: {
   episode: PublicEpisodeSummary;
   categoryName: string;
-  layout?: 'grid' | 'catalogue' | 'related' | 'picks' | 'detail';
+  layout?: EpisodeCoverLayout;
   priority?: boolean;
 }) {
   const { id } = useAppearance();
-  const scale = coverArtwork(id).width / coverDesignSize;
-  const catalogueLayout = id === 'human-sample' ? 'list' : 'grid';
   return (
     <FramedCover
       className="episode-cover"
       imageClassName="episode-cover-image"
       {...episodeThumbnailProps(episode, id)}
-      sizes={episodeThumbnailSizes(scale, layout === 'catalogue' ? catalogueLayout : layout)}
+      sizes={episodeThumbnailSizes(id, layout)}
       title={episode.title}
       episodeNumber={episode.episodeNumber}
       categoryName={categoryName}

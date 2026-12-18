@@ -4,7 +4,6 @@ import { useLocation } from 'react-router';
 import { AudioPlayerView, audioStatus } from '../components/AudioPlayer';
 import { formatAudioTime } from '../components/AudioPlayer.model';
 import { type AudioControls, useAudio } from '../components/useAudio';
-import { coverArtwork, coverDesignSize } from '../shared/cover-composition';
 import { episodePublicPath, type PublicEpisodeSummary } from '../shared/episode';
 import { episodeThumbnailProps, episodeThumbnailSizes } from '../shared/episode-art';
 import { PublicLink, useAppearance } from './Appearance';
@@ -70,7 +69,7 @@ export function EpisodePlayer({
       playRef={controls.selected ? registerButton : undefined}
       coverUrl={cover.src}
       coverSrcSet={cover.srcSet}
-      coverSizes={episodeThumbnailSizes(coverArtwork(id).width / coverDesignSize, 'detail')}
+      coverSizes={episodeThumbnailSizes(id, 'detail')}
       episodeNumber={episode.episodeNumber}
     />
   );

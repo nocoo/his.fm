@@ -1,5 +1,9 @@
 # Retrospective
 
+## 2026-12-18 - Verify the complete cover at each episode entry point
+
+Stillwood rendered raw thumbnails in its secondary rows and the mobile related list hid the title layer. The oversized first cover also left the adjacent list with an independent bottom edge. Reuse the framed composition and check cover, title, metadata and summary alignment with real episodes, including single-episode programmes and narrow screens.
+
 ## 2026-12-17 - Check immersive homepages above laptop viewport heights
 
 Stillwood capped the forest at 1200px, exposing 24px of the next section in a 1224px-tall window. The return link also scrolled past the header because the forest starts above the main anchor. Size the scene to the dynamic viewport and account for the header at the anchor. Verify the bottom edge and playback controls after resizing and returning from the footer.

@@ -157,7 +157,7 @@ html:has(.appearance-gate) body {
   transform: none;
 }
 .public-site .sr-only,
-.public-site .programme-picks:has(.framed-cover-copy) .programme-first h4 {
+.public-site .stillwood-episode .episode-art:has(.framed-cover-copy) + :is(h2, h3, h4) {
   position: absolute;
   width: 1px;
   height: 1px;
@@ -2036,7 +2036,7 @@ html:has(.mini-player) {
     grid-template-columns: minmax(0, 1fr);
     gap: 0;
   }
-  .public-site .related-episodes .episode-card {
+  .public-site .related-episodes .episode-card:not(.stillwood-episode) {
     display: grid;
     grid-template-columns: 76px minmax(0, 1fr);
     grid-template-rows: auto auto 1fr;
@@ -2044,16 +2044,14 @@ html:has(.mini-player) {
     padding-block: 14px;
     border-top: 1px solid var(--line);
   }
-  .public-site .related-episodes .episode-art {
+  .public-site .related-episodes a.episode-art {
     grid-column: 1;
     grid-row: 1 / 4;
     width: 76px;
     height: 76px;
     margin: 0;
   }
-  .public-site
-    .related-episodes
-    :is(.episode-art .framed-cover-copy, .art-arrow, .episode-card > p, .episode-bottom) {
+  .public-site .related-episodes :is(.art-arrow, .episode-card > p, .episode-bottom) {
     display: none;
   }
   .public-site .related-episodes .episode-meta {

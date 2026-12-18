@@ -38,12 +38,12 @@ import { themeMedia } from '../brand/themes';
 import type { PublicCategory } from '../shared/category';
 import { categoryIconComponents } from '../shared/category-icons';
 import {
+  categoryFeedPath,
   compareColumnEpisodes,
   episodePublicPath,
   formatEpisodeNumber,
   type PublicEpisodeSummary,
 } from '../shared/episode';
-import { episodeThumbnailProps } from '../shared/episode-art';
 import {
   APPLE_PODCASTS_URL,
   cataloguePageCount,
@@ -128,6 +128,7 @@ function useCopyLink(resetKey: string) {
 }
 
 function SectionHeading({ eyebrow, title }: { eyebrow: string; title: string }) {
+  const { id } = useAppearance();
   return (
     <div className="section-heading">
       <div>
@@ -135,7 +136,7 @@ function SectionHeading({ eyebrow, title }: { eyebrow: string; title: string }) 
         <h2>{title}</h2>
       </div>
       <Link to="/episodes" className="text-link">
-        全部播客 <ArrowUpRight size={18} />
+        全部播客{id !== 'stillwood' && <ArrowUpRight size={18} aria-hidden="true" />}
       </Link>
     </div>
   );
@@ -352,17 +353,31 @@ function EpisodeCard({
   layout?: 'catalogue' | 'related';
 }) {
   const { categories } = useLibrary();
+  const { id } = useAppearance();
+  const category = categoryLabel(episode.category, categories);
   const path = episodePublicPath(episode.category, episode.slug);
   const Title = layout === 'catalogue' ? 'h2' : layout === 'related' ? 'h3' : 'h4';
+  const cover = episode.coverUrl && (
+    <EpisodeCover episode={episode} categoryName={category ?? ''} priority={priority} layout={layout} />
+  );
+  if (id === 'stillwood') {
+    return (
+      <article className="episode-card stillwood-episode">
+        <Link to={path} aria-label={episode.title} title={episode.title}>
+          <div className="episode-art" ref={revealArtwork} aria-hidden="true">
+            {cover}
+          </div>
+          <Title>{episode.title}</Title>
+          <StillwoodMeta episode={episode} />
+          <p>{episode.summary}</p>
+        </Link>
+      </article>
+    );
+  }
   return (
     <article className="episode-card">
       <Link to={path} className="episode-art" ref={revealArtwork} tabIndex={-1} aria-hidden="true">
-        <EpisodeCover
-          episode={episode}
-          categoryName={categoryLabel(episode.category, categories) ?? ''}
-          priority={priority}
-          layout={layout}
-        />
+        {cover}
         <span className="art-arrow">
           <ArrowUpRight size={25} />
         </span>
@@ -386,103 +401,37 @@ function EpisodeCard({
   );
 }
 
-function EpisodeRowMeta({ episode, category }: { episode: PublicEpisodeSummary; category?: string }) {
-  const { title, episodeNumber, publishedAt, audioUrl, durationSeconds } = episode;
-  const datedTitle = /\d{4}[-./]\d{2}[-./]\d{2}$/.test(title);
+function StillwoodMeta({ episode }: { episode: PublicEpisodeSummary }) {
+  const { episodeNumber, publishedAt, audioUrl, durationSeconds } = episode;
+  const datedTitle = /\d{4}[-./]\d{2}[-./]\d{2}$/.test(episode.title);
   return (
-    <div className="episode-row-meta">
-      {category && !title.includes(category) && <span>{category}</span>}
-      <span className="episode-row-number">{formatEpisodeNumber(episodeNumber)}</span>
+    <div className="stillwood-meta">
+      <span className="stillwood-number">{formatEpisodeNumber(episodeNumber)}</span>
       {publishedAt && !datedTitle && <time dateTime={publishedAt}>{dateLabel(publishedAt)}</time>}
-      {(audioUrl || durationSeconds > 0) && (
-        <span>
-          {!audioUrl && '预计 '}
-          {durationLabel(durationSeconds)}
-        </span>
-      )}
-      {!audioUrl && <span>先读摘要</span>}
-    </div>
-  );
-}
-
-function EpisodeRow({
-  episode,
-  catalogue = false,
-  priority = false,
-}: {
-  episode: PublicEpisodeSummary;
-  catalogue?: boolean;
-  priority?: boolean;
-}) {
-  const { categories } = useLibrary();
-  const { id } = useAppearance();
-  const Title = catalogue ? 'h2' : 'h4';
-  const category = catalogue ? categoryLabel(episode.category, categories) : undefined;
-  const thumbnail = episodeThumbnailProps(episode, id);
-  const [failedCover, setFailedCover] = useState<string>();
-  return (
-    <article className="episode-card episode-row">
-      <Link to={episodePublicPath(episode.category, episode.slug)} aria-label={episode.title}>
-        {thumbnail.src && thumbnail.src !== failedCover && (
-          <img
-            ref={revealArtwork}
-            {...thumbnail}
-            sizes={`(max-width: 488px) 76px, ${catalogue ? 'clamp(116px, 9.2vw, 140px)' : '116px'}`}
-            width={116}
-            height={116}
-            alt=""
-            loading={priority ? 'eager' : 'lazy'}
-            onError={() => setFailedCover(thumbnail.src)}
-          />
+      <span className="stillwood-duration">
+        {audioUrl && <Headphones size={15} aria-hidden="true" />}
+        {(audioUrl || durationSeconds > 0) && (
+          <span>
+            {!audioUrl && '预计 '}
+            {durationLabel(durationSeconds)}
+          </span>
         )}
-        <div className="episode-row-heading">
-          <Title>{episode.title}</Title>
-          <EpisodeRowMeta episode={episode} category={category} />
-        </div>
-        <p className="episode-row-summary">{episode.summary}</p>
-        <ArrowUpRight aria-hidden="true" />
-      </Link>
-    </article>
-  );
-}
-
-function ProgrammePicks({ list, category }: { list: PublicEpisodeSummary[]; category: PublicCategory }) {
-  const [first, ...more] = list;
-  const path = episodePublicPath(first.category, first.slug);
-  return (
-    <div className="programme-picks">
-      <Link to={path} className="episode-art" ref={revealArtwork} tabIndex={-1} aria-hidden="true">
-        {first.coverUrl && <EpisodeCover episode={first} categoryName={category.name} layout="picks" />}
-      </Link>
-      <div className="programme-list">
-        <article className="episode-card programme-first">
-          <Link to={path} aria-label={first.title}>
-            <h4>{first.title}</h4>
-            <div>
-              <EpisodeRowMeta episode={first} />
-              <ArrowUpRight size={18} aria-hidden="true" />
-            </div>
-            <p>{first.summary}</p>
-          </Link>
-        </article>
-        {more.map((episode) => (
-          <EpisodeRow key={episode.id} episode={episode} />
-        ))}
-      </div>
+        {!audioUrl && <span>先读摘要</span>}
+      </span>
     </div>
   );
 }
 
 function ProgrammeSections() {
   const { episodes, categories } = useLibrary();
-  const { id } = useAppearance();
+  const stillwood = useAppearance().id === 'stillwood';
   return (
     <>
       {categoriesWithEpisodes(categories, episodes).map((category) => {
         const list = episodes.filter((e) => e.category === category.id).sort(compareColumnEpisodes);
         const Icon = categoryIconComponents[category.icon];
         return (
-          <section className="programme-group" key={category.id}>
+          <section className="programme-group" key={category.id} data-single={list.length === 1 || undefined}>
             <div className="programme-heading">
               <h3>
                 <span className="programme-icon" aria-hidden="true">
@@ -491,18 +440,14 @@ function ProgrammeSections() {
                 {category.name}
               </h3>
               <Link to={catalogueHref(new URLSearchParams(), category.id)} className="text-link">
-                全部 {list.length} 期 <ArrowUpRight size={18} aria-hidden="true" />
+                全部 {list.length} 期{!stillwood && <ArrowUpRight size={18} aria-hidden="true" />}
               </Link>
             </div>
-            {id === 'stillwood' ? (
-              <ProgrammePicks list={list.slice(0, 3)} category={category} />
-            ) : (
-              <div className="episode-grid">
-                {list.slice(0, 3).map((episode) => (
-                  <EpisodeCard key={episode.id} episode={episode} />
-                ))}
-              </div>
-            )}
+            <div className="episode-grid">
+              {list.slice(0, stillwood ? 4 : 3).map((episode) => (
+                <EpisodeCard key={episode.id} episode={episode} />
+              ))}
+            </div>
           </section>
         );
       })}
@@ -661,7 +606,7 @@ function Home() {
 
 function Catalogue() {
   const { episodes, categories, hasData } = useLibrary();
-  const compact = useAppearance().id === 'stillwood';
+  const stillwood = useAppearance().id === 'stillwood';
   const site = usePublicSiteSeo();
   const origin = usePublicOrigin();
   const [searchParams, setSearchParams] = useSearchParams();
@@ -686,6 +631,11 @@ function Catalogue() {
       [podcastSeriesJsonLd(origin, site, categories)],
     );
   }, [site, origin, activeCategory, categoryEpisodes.length, hasData, page, categories]);
+  const count = hasData && (
+    <p className="result-count" aria-live="polite">
+      {filtered.length} 期节目
+    </p>
+  );
   const search = (
     <search className="episode-search">
       <Search size={18} aria-hidden="true" />
@@ -701,7 +651,7 @@ function Catalogue() {
           else next.delete('q');
           setSearchParams(next, { replace: true });
         }}
-        placeholder="找个话题…"
+        placeholder={stillwood ? '搜索节目或话题' : '找个话题…'}
         aria-label="搜索播客"
       />
     </search>
@@ -709,22 +659,24 @@ function Catalogue() {
   return (
     <section className="catalogue wrap">
       <div className="page-heading">
-        {!compact && (
+        {!stillwood && (
           <p className="eyebrow">{activeCategory ? 'PROGRAMME / 栏目' : 'THE LISTENING ROOM / 全部播客'}</p>
         )}
-        {activeCategory ? (
+        {activeCategory || stillwood ? (
           <div className="catalogue-title-row">
-            <h1>{activeCategory.name}</h1>
-            <a
-              className="text-link"
-              href={`/feeds/${encodeURIComponent(activeCategory.id)}.xml`}
-              type="application/rss+xml"
-            >
-              <Rss size={17} aria-hidden="true" /> 订阅栏目 RSS
-            </a>
+            <h1>{activeCategory?.name ?? '全部播客'}</h1>
+            {stillwood && count}
+            {activeCategory && (
+              <a
+                className="text-link"
+                aria-label="订阅栏目 RSS"
+                href={categoryFeedPath(activeCategory.id)}
+                type="application/rss+xml"
+              >
+                <Rss size={17} aria-hidden="true" /> <span>订阅栏目 RSS</span>
+              </a>
+            )}
           </div>
-        ) : compact ? (
-          <h1>今天，想听点什么？</h1>
         ) : (
           <h1>
             今天，
@@ -733,9 +685,7 @@ function Catalogue() {
             <BrandSymbol />
           </h1>
         )}
-        {compact ? (
-          search
-        ) : (
+        {!stillwood && (
           <p>
             {activeCategory
               ? resolveCatalogueSeo(site, origin, categoryEpisodes.length, activeCategory).description
@@ -750,7 +700,7 @@ function Catalogue() {
             className={category === 'all' ? 'selected' : ''}
             aria-current={category === 'all' ? 'page' : undefined}
           >
-            全部{!compact && <span>{episodes.length.toString().padStart(2, '0')}</span>}
+            全部{!stillwood && <span>{episodes.length.toString().padStart(2, '0')}</span>}
           </Link>
           {categoriesWithEpisodes(categories, episodes).map((item) => (
             <Link
@@ -763,21 +713,15 @@ function Catalogue() {
             </Link>
           ))}
         </nav>
-        {!compact && search}
+        {search}
       </div>
       <LibraryState>
-        <p className="result-count" aria-live="polite">
-          {filtered.length} 期节目
-        </p>
+        {!stillwood && count}
         {filtered.length ? (
           <div className="episode-grid">
-            {paged.map((ep, i) =>
-              compact ? (
-                <EpisodeRow key={ep.id} episode={ep} catalogue priority={i === 0} />
-              ) : (
-                <EpisodeCard key={ep.id} episode={ep} layout="catalogue" priority={i === 0} />
-              ),
-            )}
+            {paged.map((ep, i) => (
+              <EpisodeCard key={ep.id} episode={ep} layout="catalogue" priority={i === 0} />
+            ))}
           </div>
         ) : (
           <div className="library-message">

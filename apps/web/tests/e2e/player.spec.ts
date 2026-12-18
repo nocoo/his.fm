@@ -161,7 +161,7 @@ test('custom player supports playback, seek, volume, speed and MediaSession meta
   await expect(player.locator('.his-audio-cover .framed-cover-image')).toHaveAttribute('draggable', 'false');
 });
 
-test.describe('Stillwood mobile', () => {
+test.describe('Stillwood', () => {
   test.use({ viewport: { width: 390, height: 844 } });
 
   test.beforeEach(async ({ page }) => {
@@ -179,6 +179,28 @@ test.describe('Stillwood mobile', () => {
       await route.fulfill({ response, body });
     });
     await page.goto('/?theme=stillwood');
+  });
+
+  test('aligns framed covers, summaries and the search field to the same columns', async ({ page }) => {
+    await page.setViewportSize({ width: 1440, height: 900 });
+    const cards = page.locator('#episodes .episode-card');
+    await expect(cards.locator('.framed-cover-overlay')).toHaveCount(2);
+    await expect(cards.locator('.framed-cover-copy')).toHaveCount(2);
+    const bounds = (items: Element[]) => items.map((item) => item.getBoundingClientRect());
+    const [first, second] = await cards.locator('.framed-cover').evaluateAll(bounds);
+    const [intro, nextIntro] = await cards.locator('p').evaluateAll(bounds);
+    expect(first.width).toBeGreaterThan(0);
+    expect(first.width).toBeCloseTo(second.width, 0);
+    expect(first.bottom).toBeCloseTo(second.bottom, 0);
+    expect(intro.top).toBeGreaterThan(first.bottom);
+    expect(intro.top).toBeCloseTo(nextIntro.top, 0);
+
+    await page.getByRole('link', { name: '找一期，歇一会儿' }).click();
+    await expect(page.locator('.catalogue .framed-cover-copy')).toHaveCount(2);
+    const search = await page.getByRole('search').evaluate((el) => el.getBoundingClientRect());
+    const grid = await page.locator('.episode-grid').evaluate((el) => el.getBoundingClientRect());
+    expect(search.width).toBeCloseTo(first.width, 0);
+    expect(search.right).toBeCloseTo(grid.right, 0);
   });
 
   test('lights the window only on playback and keeps the same track until another is played', async ({
@@ -258,6 +280,7 @@ test.describe('Stillwood mobile', () => {
     await expect(result).toContainText('1 分钟');
     await result.getByText(episodes[1].summary, { exact: true }).click();
     await expect(page.getByRole('heading', { level: 1 })).toHaveText('另一段测试音频');
+    await expect(page.locator('.related-episodes .framed-cover-copy')).toBeVisible();
     await page.goBack();
     await expect(search).toHaveValue('另一段');
     await expect(result).toBeFocused();
