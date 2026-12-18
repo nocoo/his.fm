@@ -2,6 +2,12 @@
 
 All notable changes to his.fm are documented here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions use the owner’s patch-only deployment policy in `AGENTS.md`, with the authoritative version in `package.json`.
 
+## 2.11.44 - 2026-12-19
+
+### Security
+
+- Bump `base-ci` pin to `v2026.27` and Node.js to `26.15.1` (CVE-2026-143945).
+
 ## 2.11.43 - 2026-12-19
 
 ### Fixed
