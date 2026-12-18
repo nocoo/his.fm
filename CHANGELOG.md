@@ -2,6 +2,23 @@
 
 All notable changes to his.fm are documented here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions use the owner’s patch-only deployment policy in `AGENTS.md`, with the authoritative version in `package.json`.
 
+## 2.11.42 - 2026-12-18
+
+### Added
+
+- Keep the current episode playing while listeners browse the site. A mini player shows progress and playback controls when the full player scrolls out of view.
+
+### Changed
+
+- Refine homepage artwork and motion across all eight themes. The Stillwood window lights up during playback.
+- Align Stillwood programmes on a responsive grid with equal-sized framed covers, episode numbers, durations and summaries. Move catalogue search alongside the category filters on desktop and above them on mobile.
+- Preserve catalogue searches in the URL and return keyboard focus to the selected episode when navigating back.
+
+### Fixed
+
+- Fill tall screens with the Stillwood forest and return to the top of the scene without exposing a strip of the next section.
+- Restore cover titles in mobile recommendations. Retry failed responsive thumbnails at the default size and show a readable title if a Stillwood cover or frame cannot load.
+
 ## 2.11.41 - 2026-12-17
 
 ### Fixed
