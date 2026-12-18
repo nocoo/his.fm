@@ -2,6 +2,13 @@
 
 All notable changes to his.fm are documented here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions use the owner’s patch-only deployment policy in `AGENTS.md`, with the authoritative version in `package.json`.
 
+## 2.11.43 - 2026-12-19
+
+### Fixed
+
+- Extend the Stillwood forest background behind Safari's floating toolbar. The green backdrop fades over the first 24 pixels of scrolling so the programme list appears immediately.
+- Keep the forest image and player in place as Safari expands or collapses its toolbar, preventing the homepage from jumping during a swipe.
+
 ## 2.11.42 - 2026-12-18
 
 ### Added
