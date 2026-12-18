@@ -44,11 +44,11 @@
   --ring: var(--amber);
   --reserved: 0px;
   position: relative;
-  isolation: isolate;
+  z-index: 1;
   display: grid;
   grid-template-columns: minmax(0, 1fr);
   grid-template-rows: 1fr auto;
-  min-height: calc(100dvh - var(--preview-height) - env(safe-area-inset-top) - var(--reserved));
+  min-height: calc(100svh - var(--preview-height) - env(safe-area-inset-top) - var(--reserved));
   padding: var(--header-height) var(--space) env(safe-area-inset-bottom);
   margin-top: calc(-1 * var(--header-height));
   background-color: var(--ink);
@@ -56,6 +56,28 @@
 }
 .public-site .stillwood-hero[data-with-mini] {
   --reserved: var(--mini-height);
+}
+/* Safari paints the next section behind its floating toolbar, outside the safe area. */
+@supports (-webkit-touch-callout: none) and (animation-timeline: scroll(root)) and (animation-range: 0 24px) {
+  .public-site .stillwood-hero::after {
+    content: "";
+    position: absolute;
+    inset: 100% 0 auto;
+    height: 160px;
+    background: #0d211c;
+    pointer-events: none;
+    opacity: 0;
+    /* Keep longhands so the minifier won't fold scroll(root) into an invalid Safari shorthand. */
+    animation-name: stillwood-toolbar;
+    animation-timing-function: linear;
+    animation-timeline: scroll(root);
+    animation-range: 0 24px;
+  }
+  @keyframes stillwood-toolbar {
+    from {
+      opacity: 1;
+    }
+  }
 }
 .public-site .stillwood-forest {
   position: absolute;

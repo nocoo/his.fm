@@ -1,5 +1,9 @@
 # Retrospective
 
+## 2026-12-19 - Verify the Stillwood hero with Safari's floating toolbar
+
+The previous check stopped at the viewport edge. Mobile Safari painted another 98px of the catalogue behind the toolbar and changed the dynamic viewport height by 40px during a swipe. Use the small viewport for layout and fade the green extension independently. Test swipes in Mobile Safari and check the minified scroll timeline because Safari rejects the combined animation shorthand.
+
 ## 2026-12-18 - Verify the complete cover at each episode entry point
 
 Stillwood rendered raw thumbnails in its secondary rows and the mobile related list hid the title layer. The oversized first cover also left the adjacent list with an independent bottom edge. Reuse the framed composition and check cover, title, metadata and summary alignment with real episodes, including single-episode programmes and narrow screens.

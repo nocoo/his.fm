@@ -23,8 +23,12 @@ describe('public critical shell', () => {
     expect(criticalCss).toContain('html[data-public-theme]');
     expect(criticalCss).toContain('.site-header');
     expect(criticalCss).toContain('.home-hero');
-    expect(criticalCss).toContain('.stillwood-hero');
     expect(criticalCss).toContain('.stillwood-broadcast');
+  });
+
+  it('keeps Stillwood stable and preserves the Safari scroll timeline as a longhand', () => {
+    expect(criticalCss).toMatch(/\.stillwood-hero\{[^}]*min-height:calc\(100svh/);
+    expect(criticalCss).toMatch(/\.stillwood-hero::?after\{[^}]*animation-timeline:scroll\(root\)/);
   });
 
   it('preserves descendant :is() combinators and valid CSS syntax after minification', () => {
