@@ -12,14 +12,14 @@ import {
 } from '../src/shared/public-runtime';
 import { resolveAboutPageSeo, resolveCatalogueSeo, resolveSiteDefaults } from '../src/shared/seo';
 import { listCategories } from './categories';
-import { readPublishedEpisodes } from './episodes';
+import { readPublishedEpisodeSummaries } from './episodes';
 import { getSiteSeo } from './seo-store';
 
 async function loadPublicCatalogue(db: D1Database, origin: string) {
   const [siteRecord, categories, records] = await Promise.all([
     getSiteSeo(db),
     listCategories(db),
-    readPublishedEpisodes(db),
+    readPublishedEpisodeSummaries(db),
   ]);
   const { version: _v, updatedAt: siteUpdatedAt, updatedBy: _b, ...site } = siteRecord;
   const indexable = filterIndexableEpisodes(records, origin, site);

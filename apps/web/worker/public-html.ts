@@ -27,7 +27,12 @@ import {
 } from '../src/shared/seo';
 import { getAppearance } from './appearance';
 import { listCategories } from './categories';
-import { findPublishedEpisodeBySlug, readPublishedEpisodes, resolveCategoryAlias } from './episodes';
+import {
+  findPublishedEpisodeBySlug,
+  readPublishedEpisodeDetail,
+  readPublishedEpisodeSummaries,
+  resolveCategoryAlias,
+} from './episodes';
 import { HttpError, redirect } from './http';
 import { renderHeroPreloads, renderPublicPage } from './public-render';
 import { getSiteSeo } from './seo-store';
@@ -79,7 +84,7 @@ export async function maybeServePublicHtml(request: Request, env: Env): Promise<
 
   let siteRecord: Awaited<ReturnType<typeof getSiteSeo>>;
   let appearance: Awaited<ReturnType<typeof getAppearance>>;
-  let records: Awaited<ReturnType<typeof readPublishedEpisodes>>;
+  let records: Awaited<ReturnType<typeof readPublishedEpisodeSummaries>>;
   let categories: Awaited<ReturnType<typeof listCategories>>;
   let shell: string;
   let resolvedAlias: string | null;
@@ -90,7 +95,7 @@ export async function maybeServePublicHtml(request: Request, env: Env): Promise<
     [siteRecord, appearance, records, categories, shell, resolvedAlias] = await Promise.all([
       getSiteSeo(env.DB),
       getAppearance(env.DB),
-      readPublishedEpisodes(env.DB),
+      readPublishedEpisodeSummaries(env.DB),
       listCategories(env.DB),
       loadShell(request, env),
       aliasTarget ? resolveCategoryAlias(env.DB, aliasTarget) : Promise.resolve(null),
@@ -158,7 +163,10 @@ export async function maybeServePublicHtml(request: Request, env: Env): Promise<
     const resolvedCategory = resolvedAlias ?? categoryId;
     if (resolvedAlias && resolvedAlias !== categoryId)
       return redirect(`${origin}${episodePublicPath(resolvedAlias, slug)}`);
-    const record = indexableRecords.find((item) => item.category === resolvedCategory && item.slug === slug);
+    const summaryRecord = indexableRecords.find(
+      (item) => item.category === resolvedCategory && item.slug === slug,
+    );
+    const record = summaryRecord ? await readPublishedEpisodeDetail(env.DB, summaryRecord.id) : null;
     if (!record) status = 404;
     else {
       episode = await withShareArtwork(

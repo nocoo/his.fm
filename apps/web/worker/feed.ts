@@ -25,7 +25,8 @@ type FeedEpisode = Pick<
   | 'episodeNumber'
 > & { guid: string; categoryName: string };
 
-async function feedEpisodes(db: D1Database): Promise<FeedEpisode[]> {
+async function feedEpisodes(db: D1Database, categoryId?: string): Promise<FeedEpisode[]> {
+  const now = new Date().toISOString();
   const result = await db
     .prepare(
       `SELECT e.id, e.title, e.slug, e.category, e.summary, e.seo AS seoRaw, e.audio_url AS audioUrl,
@@ -36,18 +37,28 @@ async function feedEpisodes(db: D1Database): Promise<FeedEpisode[]> {
       WHERE e.status = 'published' AND e.published_at <= ?
       ORDER BY e.published_at DESC, e.episode_number DESC`,
     )
-    .bind(new Date().toISOString())
+    .bind(now)
     .all<Omit<FeedEpisode, 'mentions'> & { seoRaw: string }>();
   if (!result.success) throw new HttpError(503, '播客订阅暂时无法读取');
-  const ids = result.results.map((row) => row.id);
+  const indexable = result.results.filter((row) =>
+    isEpisodeSeoIndexable(parseSeoOverride(String(row.seoRaw ?? '{}'))),
+  );
   const mentionsByEpisode = new Map<string, Mention[]>();
-  if (ids.length) {
+  const needsMentions = categoryId
+    ? indexable.some((row) => row.category === categoryId)
+    : indexable.length > 0;
+  if (needsMentions) {
+    const categoryClause = categoryId ? ' AND e.category = ?' : '';
+    const params = categoryId ? [now, categoryId] : [now];
     const mentions = await db
       .prepare(
-        `SELECT episode_id, name, description, url FROM episode_mentions
-         WHERE episode_id IN (${ids.map(() => '?').join(', ')}) ORDER BY episode_id, position`,
+        `SELECT m.episode_id, m.name, m.description, m.url
+         FROM episode_mentions m
+         JOIN episodes e ON e.id = m.episode_id
+         WHERE e.status = 'published' AND e.published_at <= ?${categoryClause}
+         ORDER BY m.episode_id, m.position`,
       )
-      .bind(...ids)
+      .bind(...params)
       .all<{ episode_id: string; name: string; description: string; url: string | null }>();
     if (!mentions.success) throw new HttpError(503, '播客订阅暂时无法读取');
     for (const row of mentions.results) {
@@ -56,9 +67,7 @@ async function feedEpisodes(db: D1Database): Promise<FeedEpisode[]> {
       mentionsByEpisode.set(row.episode_id, entries);
     }
   }
-  return result.results
-    .filter((row) => isEpisodeSeoIndexable(parseSeoOverride(String(row.seoRaw ?? '{}'))))
-    .map((row) => ({ ...row, mentions: mentionsByEpisode.get(row.id) ?? [] }));
+  return indexable.map((row) => ({ ...row, mentions: mentionsByEpisode.get(row.id) ?? [] }));
 }
 
 export function podcastGuid(path: string) {
@@ -265,7 +274,7 @@ export async function buildCategoryRssFeed(
   const [site, categories, allEpisodes, identity] = await Promise.all([
     getSiteSeo(db),
     listCategories(db),
-    feedEpisodes(db),
+    feedEpisodes(db, categoryId),
     db
       .prepare('SELECT rss_identity FROM categories WHERE id = ?')
       .bind(categoryId)

@@ -29,10 +29,50 @@ import { getSiteSeo } from './seo-store';
 
 type EpisodeUpdate = z.infer<typeof episodeUpdateSchema>;
 
+const EPISODE_SUMMARY_COLS = `id, version, source_production_id AS sourceProductionId, slug, episode_number AS episodeNumber,
+  title, summary, cover_url AS coverUrl, category, tags, seo, duration_seconds AS durationSeconds,
+  audio_url AS audioUrl, status, featured, published_at AS publishedAt, created_at AS createdAt, updated_at AS updatedAt`;
+
+const EPISODE_PUBLIC_DETAIL_COLS = `id, version, source_production_id AS sourceProductionId, slug, episode_number AS episodeNumber,
+  title, summary, lead, research_note AS researchNote, credits, body, cover_url AS coverUrl,
+  category, tags, seo, duration_seconds AS durationSeconds, audio_url AS audioUrl, status, featured,
+  published_at AS publishedAt, created_at AS createdAt, updated_at AS updatedAt`;
+
 const EPISODE_COLS = `id, version, source_production_id AS sourceProductionId, slug, episode_number AS episodeNumber,
   title, summary, transcript, lead, research_note AS researchNote, credits, body, cover_url AS coverUrl,
   category, tags, seo, duration_seconds AS durationSeconds, audio_url AS audioUrl, status, featured,
   published_at AS publishedAt, created_at AS createdAt, updated_at AS updatedAt`;
+
+const HYDRATE_CHUNK_SIZE = 50;
+
+type EpisodeSummaryRow = Pick<
+  Episode,
+  | 'id'
+  | 'version'
+  | 'sourceProductionId'
+  | 'slug'
+  | 'episodeNumber'
+  | 'title'
+  | 'summary'
+  | 'coverUrl'
+  | 'category'
+  | 'durationSeconds'
+  | 'audioUrl'
+  | 'status'
+  | 'publishedAt'
+  | 'createdAt'
+  | 'updatedAt'
+> & {
+  tags: string;
+  seo: string;
+  featured: number;
+};
+
+export type PublishedEpisodeSummaryRecord = Omit<EpisodeSummaryRow, 'tags' | 'seo' | 'featured'> & {
+  tags: string[];
+  seo: Episode['seo'];
+  featured: boolean;
+};
 
 type EpisodeRow = Omit<Episode, 'topics' | 'mentions' | 'tags' | 'seo' | 'featured'> & {
   tags: string;
@@ -69,33 +109,53 @@ export async function findPublishedEpisodeBySlug(
   return row ? { category: row.category, slug: row.slug } : null;
 }
 
+function parseEpisodeSummaryRow(row: EpisodeSummaryRow): PublishedEpisodeSummaryRecord {
+  return {
+    ...row,
+    tags: JSON.parse(row.tags) as string[],
+    seo: parseSeoOverride(row.seo),
+    featured: Boolean(row.featured),
+  };
+}
+
 async function hydrateEpisodes(db: D1Database, rows: EpisodeRow[]): Promise<Episode[]> {
   if (!rows.length) return [];
   const ids = rows.map((row) => row.id);
-  const placeholders = ids.map(() => '?').join(', ');
-  const [topicResult, mentionResult] = await db.batch<TopicRow | MentionRow>([
-    db
-      .prepare(
-        `SELECT episode_id, title, detail, source_urls FROM episode_topics WHERE episode_id IN (${placeholders}) ORDER BY episode_id, position`,
-      )
-      .bind(...ids),
-    db
-      .prepare(
-        `SELECT episode_id, name, description, url FROM episode_mentions WHERE episode_id IN (${placeholders}) ORDER BY episode_id, position`,
-      )
-      .bind(...ids),
-  ]);
+  const statements: D1PreparedStatement[] = [];
+  for (let i = 0; i < ids.length; i += HYDRATE_CHUNK_SIZE) {
+    const chunk = ids.slice(i, i + HYDRATE_CHUNK_SIZE);
+    const placeholders = chunk.map(() => '?').join(', ');
+    statements.push(
+      db
+        .prepare(
+          `SELECT episode_id, title, detail, source_urls FROM episode_topics WHERE episode_id IN (${placeholders}) ORDER BY episode_id, position`,
+        )
+        .bind(...chunk),
+      db
+        .prepare(
+          `SELECT episode_id, name, description, url FROM episode_mentions WHERE episode_id IN (${placeholders}) ORDER BY episode_id, position`,
+        )
+        .bind(...chunk),
+    );
+  }
+  const results = await db.batch<TopicRow | MentionRow>(statements);
   const topics = new Map<string, EpisodeTopic[]>();
   const mentions = new Map<string, Mention[]>();
-  for (const row of topicResult.results as TopicRow[]) {
-    const list = topics.get(row.episode_id) ?? [];
-    list.push({ title: row.title, detail: row.detail, sourceUrls: JSON.parse(row.source_urls) as string[] });
-    topics.set(row.episode_id, list);
-  }
-  for (const row of mentionResult.results as MentionRow[]) {
-    const list = mentions.get(row.episode_id) ?? [];
-    list.push({ name: row.name, description: row.description, ...(row.url ? { url: row.url } : {}) });
-    mentions.set(row.episode_id, list);
+  for (let i = 0; i < results.length; i += 2) {
+    for (const row of results[i].results as TopicRow[]) {
+      const list = topics.get(row.episode_id) ?? [];
+      list.push({
+        title: row.title,
+        detail: row.detail,
+        sourceUrls: JSON.parse(row.source_urls) as string[],
+      });
+      topics.set(row.episode_id, list);
+    }
+    for (const row of results[i + 1].results as MentionRow[]) {
+      const list = mentions.get(row.episode_id) ?? [];
+      list.push({ name: row.name, description: row.description, ...(row.url ? { url: row.url } : {}) });
+      mentions.set(row.episode_id, list);
+    }
   }
   return rows.map((row) => ({
     ...row,
@@ -107,14 +167,27 @@ async function hydrateEpisodes(db: D1Database, rows: EpisodeRow[]): Promise<Epis
   }));
 }
 
-export async function readPublishedEpisodes(db: D1Database): Promise<Episode[]> {
+export async function readPublishedEpisodeSummaries(
+  db: D1Database,
+): Promise<PublishedEpisodeSummaryRecord[]> {
   const result = await db
     .prepare(
-      `SELECT ${EPISODE_COLS} FROM episodes WHERE status = 'published' AND published_at <= ? ORDER BY published_at DESC, episode_number DESC`,
+      `SELECT ${EPISODE_SUMMARY_COLS} FROM episodes WHERE status = 'published' AND published_at <= ? ORDER BY published_at DESC, episode_number DESC`,
     )
     .bind(new Date().toISOString())
-    .all<EpisodeRow>();
-  return hydrateEpisodes(db, result.results);
+    .all<EpisodeSummaryRow>();
+  return result.results.map(parseEpisodeSummaryRow);
+}
+
+export async function readPublishedEpisodeDetail(db: D1Database, id: string): Promise<Episode | null> {
+  const row = await db
+    .prepare(
+      `SELECT ${EPISODE_PUBLIC_DETAIL_COLS} FROM episodes WHERE id = ? AND status = 'published' AND published_at <= ?`,
+    )
+    .bind(id, new Date().toISOString())
+    .first<Omit<EpisodeRow, 'transcript'>>();
+  if (!row) return null;
+  return (await hydrateEpisodes(db, [{ ...row, transcript: '' }]))[0];
 }
 
 export async function listPublishedEpisodeSummaries(
@@ -122,7 +195,7 @@ export async function listPublishedEpisodeSummaries(
   origin = 'https://his.fm',
 ): Promise<PublicEpisodeSummary[]> {
   const { version: _v, updatedAt: _a, updatedBy: _b, ...seo } = await getSiteSeo(db);
-  return filterIndexableEpisodes(await readPublishedEpisodes(db), origin, seo).map(
+  return filterIndexableEpisodes(await readPublishedEpisodeSummaries(db), origin, seo).map(
     projectPublicEpisodeSummary,
   );
 }
@@ -160,14 +233,14 @@ export async function getEpisode(
   const row = target
     ? await db
         .prepare(
-          `SELECT ${EPISODE_COLS} FROM episodes WHERE category = ? AND slug = ? AND status = 'published' AND published_at <= ?`,
+          `SELECT ${EPISODE_PUBLIC_DETAIL_COLS} FROM episodes WHERE category = ? AND slug = ? AND status = 'published' AND published_at <= ?`,
         )
         .bind(target.category, target.slug, new Date().toISOString())
-        .first<EpisodeRow>()
+        .first<Omit<EpisodeRow, 'transcript'>>()
     : null;
   if (!row) throw new HttpError(404, '这期节目不存在');
   const [[episode], site, categories] = await Promise.all([
-    hydrateEpisodes(db, [row]),
+    hydrateEpisodes(db, [{ ...row, transcript: '' }]),
     getSiteSeo(db),
     db.prepare('SELECT id, name FROM categories').all<{ id: string; name: string }>(),
   ]);

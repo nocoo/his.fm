@@ -127,7 +127,7 @@ export const categoryPublicPath = (categoryId: string) =>
   `/episodes?category=${encodeURIComponent(categoryId)}`;
 export const categoryFeedPath = (categoryId: string) => `/feeds/${categoryId}.xml`;
 
-export function projectPublicEpisodeSummary(ep: Episode): PublicEpisodeSummary {
+export function projectPublicEpisodeSummary(ep: PublicEpisodeSummary): PublicEpisodeSummary {
   const {
     id,
     version,

@@ -28,7 +28,13 @@ export function publicContentRequestUrl(request: Request): URL {
 
 export const isEpisodeSeoIndexable = (seo: SeoOverride | undefined): boolean => !(seo?.noindex ?? false);
 
-export function isPublicEpisodeIndexable(episode: Episode, _origin: string, _site: SiteSeo): boolean {
+export type IndexableEpisodeCandidate = Pick<Episode, 'status' | 'publishedAt' | 'seo'>;
+
+export function isPublicEpisodeIndexable(
+  episode: IndexableEpisodeCandidate,
+  _origin: string,
+  _site: SiteSeo,
+): boolean {
   return (
     episode.status === 'published' &&
     Boolean(episode.publishedAt) &&
@@ -37,7 +43,11 @@ export function isPublicEpisodeIndexable(episode: Episode, _origin: string, _sit
   );
 }
 
-export function filterIndexableEpisodes(episodes: Episode[], origin: string, site: SiteSeo): Episode[] {
+export function filterIndexableEpisodes<T extends IndexableEpisodeCandidate>(
+  episodes: T[],
+  origin: string,
+  site: SiteSeo,
+): T[] {
   return episodes.filter((ep) => isPublicEpisodeIndexable(ep, origin, site));
 }
 
