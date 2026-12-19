@@ -19,13 +19,11 @@
     "worker/**/*.ts",
     "worker/**/*.tsx",
     "tests/**/*.ts",
-    "vitest.config.ts",
     "vite.config.ts",
     "playwright.config.ts",
     "cloudflare.config.ts",
     ".cloudflare/types/**/*.d.ts",
     "*.d.ts",
-    "scripts/**/*.d.mts",
-    "../../scripts/**/*.d.mts"
+    "scripts/**/*.d.mts"
   ]
 }

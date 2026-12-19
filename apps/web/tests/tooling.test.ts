@@ -12,7 +12,7 @@ describe('Cloudflare configuration', () => {
     const root = JSON.parse(readFileSync(new URL('../../../package.json', import.meta.url), 'utf8'));
     const app = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8'));
     expect(root.workspaces).toEqual(['apps/*', 'packages/*']);
-    expect(root.scripts.build).toBe('npm run build --workspace @his-fm/web');
+    expect(root.scripts.build).toBe('bun run --cwd apps/web build');
     expect(root.version).toMatch(/^\d+\.\d+\.\d+$/);
     expect(app.version).toBeUndefined();
     expect(existsSync(new URL('../../../packages/contracts/package.json', import.meta.url))).toBe(true);
@@ -24,26 +24,24 @@ describe('Cloudflare configuration', () => {
   it('checks the installed CLI before delegating deployment to the web workspace', () => {
     const temporary = mkdtempSync(join(tmpdir(), 'hisfm-deploy-test-'));
     try {
-      writeFileSync(join(temporary, 'npm'), '#!/bin/sh\nprintf "%s\\n" "$@"\n', { mode: 0o755 });
+      writeFileSync(join(temporary, 'bun'), '#!/bin/sh\nprintf "%s\\n" "$@"\n', { mode: 0o755 });
       const result = spawnSync(
         process.execPath,
         [new URL('../../../scripts/deploy.mjs', import.meta.url).pathname],
         { encoding: 'utf8', env: { ...process.env, PATH: `${temporary}:${process.env.PATH}` } },
       );
       expect(result.status, result.stderr).toBe(0);
-      expect(result.stdout.trim().split('\n')).toEqual(['run', 'deploy', '--workspace', '@his-fm/web']);
+      expect(result.stdout.trim().split('\n')).toEqual(['run', '--cwd', 'apps/web', 'deploy']);
     } finally {
       rmSync(temporary, { recursive: true, force: true });
     }
   });
 
   it('keeps the dependency tree free of Wrangler', () => {
-    const lock = JSON.parse(readFileSync(new URL('../../../package-lock.json', import.meta.url), 'utf8'));
-    expect(lock.packages['apps/web'].devDependencies.cf).toBe('1.1.0');
-    expect(Object.keys(lock.packages).filter((path) => path.endsWith('/wrangler'))).toEqual([]);
-    expect(
-      Object.keys(lock.packages).filter((path) => /frogie|pi-durable|packages\/agent/.test(path)),
-    ).toEqual([]);
+    const lock = readFileSync(new URL('../../../bun.lock', import.meta.url), 'utf8');
+    expect(lock).toContain('"cf": "1.1.0"');
+    expect(lock).not.toMatch(/"wrangler":|"\/wrangler"/);
+    expect(lock).not.toMatch(/frogie|pi-durable|packages\/agent/);
   });
 
   it('isolates local login, resources and domains from production', () => {

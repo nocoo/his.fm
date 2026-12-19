@@ -5,10 +5,10 @@ Docs: [README](README.md) · [Architecture](docs/architecture.md) · [Appearance
 
 ## Commands & Pitfalls
 
-- Env & dev: env names in `.env.example`, Worker secrets in ignored `apps/web/.dev.vars`; `npm run dev` migrates/seeds local D1 once on `127.0.0.1:7056`.
-- Types & assets: `npm run cf:typegen` regenerates Worker types without loading `.env`; `npm run check:cover-frames` verifies exported theme cover frames.
-- Suites: `npm run test:worker` runs Miniflare (`L2`); `npm run test:e2e` uses local dev or CI smoke (`CI=true`).
-- Build: `npm run build` outputs `apps/web/.cloudflare/output/v1`; CI runs `npm run ci:ensure-native-binaries` before build and test jobs.
+- Env & dev: env names in `.env.example`, Worker secrets in ignored `apps/web/.dev.vars`; `bun run dev` migrates/seeds local D1 once on `127.0.0.1:7056`.
+- Types & assets: `bun run cf:typegen` regenerates Worker types without loading `.env` (requires Node `>=22.18.0`); `bun run check` runs `bun fmt --check`, `bun lint --max-warnings=0`, and `bun check`; `bun run check:cover-frames` verifies exported theme cover frames.
+- Suites: `bun run test` / `bun run test:coverage` run `bun test` (`L1`, excluding `tests/worker/**` & `tests/e2e/**`); `bun run test:worker` runs Vitest + Miniflare on Node (`L2`, kept because Miniflare 5's `undici` dispatcher fails under Bun 1.5 with `responseDispatcher.close is not a function` / `ECONNRESET`); `bun run test:e2e` uses local dev or CI smoke (`CI=true`).
+- Build & media deps: `bun run build` outputs `apps/web/.cloudflare/output/v1` (no `typescript` dep needed); `overrides.sharp` (`0.35.5`, transitive via `miniflare`) is kept because `scripts/generate-share-art.mjs`, `artwork/show-stillwood-20261022/*.mjs`, and cover/media tests use `raw`, `composite`, `mozjpeg`, `chromaSubsampling: '4:4:4'`, `toColourspace('srgb')`, `kernel: 'lanczos3'`, and lossless WebP encoding (Worker runtime uses CF `IMAGES` + `@takumi-rs/wasm`).
 
 ## Invariants
 
@@ -32,8 +32,9 @@ Docs: [README](README.md) · [Architecture](docs/architecture.md) · [Appearance
 
 Follows `system1-quality` ([quality-slots.yml](.github/workflows/quality-slots.yml)); CD (`pipeline.yml`) deploys `web-build` on `main` push and verifies `https://his.fm/api/live`.
 
-- `L2 Runtime`: `enforced` (`npm run test:worker`, >= 80%); `L3 Integration`: `N/A` (no standalone HTTP API E2E suite).
-- `L1` gates 80% (x4) excluding React views/generated types (web Vitest <=4 workers); `pre-commit` runs `scripts/check-staged.mjs`, `pre-push` is `N/A`.
+- `L2 Runtime`: `enforced` (`bun run test:worker`, Vitest + Miniflare on Node >= 80%); `L3 Integration`: `N/A` (no standalone HTTP API E2E suite).
+- `L1` gates aggregate LCOV >= 90% lines/functions via `base-ci` `bun-test` (excluding `worker/**`, `tests/**`, `src/admin/hooks.ts`, React views, generated types); `.githooks/pre-commit` runs staged `bun fmt`/`bun lint`, snapshot `bun check`/`bun test`, and `gitleaks`; `pre-push` is `N/A`.
+- Lint gap: `bun lint` lacks CSS/HTML/Playwright-domain/`noSecrets` rules (`gitleaks` covers `G1`; `bun fmt` ignores `*.css`, `*.html`, docs, and workflows).
 
 ## Resources & Isolation
 

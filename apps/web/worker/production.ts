@@ -256,10 +256,12 @@ export async function publishProduction(
   const seo = next.seo === undefined ? null : JSON.stringify(next.seo);
   const writeId = crypto.randomUUID();
   const snapshot = db
-    .prepare(`INSERT INTO episodes (id, slug, episode_number, title, summary, transcript, lead, research_note, credits, body, cover_url, category, tags, seo, duration_seconds, audio_url, status, featured, published_at, created_at, updated_at, source_production_id, version)
+    .prepare(
+      `INSERT INTO episodes (id, slug, episode_number, title, summary, transcript, lead, research_note, credits, body, cover_url, category, tags, seo, duration_seconds, audio_url, status, featured, published_at, created_at, updated_at, source_production_id, version)
       SELECT ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, COALESCE(?, '{}'), ?, ?, 'published', 0, ?, ?, ?, ?, 1
       WHERE EXISTS (SELECT 1 FROM productions WHERE id = ? AND version = ? AND json_extract(data, '$.events[#-1].id') = ?)
-      ON CONFLICT(source_production_id) DO UPDATE SET slug = excluded.slug, episode_number = excluded.episode_number, title = excluded.title, summary = excluded.summary, transcript = excluded.transcript, lead = excluded.lead, research_note = excluded.research_note, credits = excluded.credits, body = excluded.body, cover_url = excluded.cover_url, category = excluded.category, tags = excluded.tags, seo = COALESCE(?, episodes.seo), duration_seconds = excluded.duration_seconds, audio_url = excluded.audio_url, status = excluded.status, published_at = excluded.published_at, updated_at = excluded.updated_at, version = episodes.version + 1`)
+      ON CONFLICT(source_production_id) DO UPDATE SET slug = excluded.slug, episode_number = excluded.episode_number, title = excluded.title, summary = excluded.summary, transcript = excluded.transcript, lead = excluded.lead, research_note = excluded.research_note, credits = excluded.credits, body = excluded.body, cover_url = excluded.cover_url, category = excluded.category, tags = excluded.tags, seo = COALESCE(?, episodes.seo), duration_seconds = excluded.duration_seconds, audio_url = excluded.audio_url, status = excluded.status, published_at = excluded.published_at, updated_at = excluded.updated_at, version = episodes.version + 1`,
+    )
     .bind(
       next.id,
       next.slug,
@@ -337,10 +339,12 @@ async function withdrawPublication(
   const results = await db.batch([
     updateStatement(db, next, version, crypto.randomUUID()),
     db
-      .prepare(`UPDATE episodes SET status = ?, published_at = ?, updated_at = ?, version = version + 1
+      .prepare(
+        `UPDATE episodes SET status = ?, published_at = ?, updated_at = ?, version = version + 1
         WHERE source_production_id = ? AND EXISTS (
           SELECT 1 FROM productions WHERE id = ? AND version = ? AND json_extract(data, '$.events[#-1].id') = ?
-        )`)
+        )`,
+      )
       .bind(
         publishedAt ? 'published' : 'draft',
         publishedAt,

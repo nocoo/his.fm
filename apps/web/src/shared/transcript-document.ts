@@ -3,8 +3,7 @@ import { Lexer, type Token, type Tokens } from 'marked';
 export type TranscriptSpeaker = '主播' | '预言家';
 
 export type TranscriptTokenGroup =
-  | { kind: 'markdown'; tokens: Token[] }
-  | { kind: 'speaker'; speaker: TranscriptSpeaker; tokens: Token[] };
+  { kind: 'markdown'; tokens: Token[] } | { kind: 'speaker'; speaker: TranscriptSpeaker; tokens: Token[] };
 
 export type TranscriptDocument = {
   tokens: Token[];

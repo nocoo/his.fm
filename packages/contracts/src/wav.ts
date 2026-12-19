@@ -26,7 +26,7 @@ export function parseWav(bytes: Uint8Array, fileSize = bytes.byteLength): WavInf
   const riffEnd = view.getUint32(4, true) + 8;
   if (riffEnd > fileSize || riffEnd < 44) throw new AudioError('WAV 文件不完整');
   let format: Omit<WavInfo, 'dataOffset' | 'dataBytes' | 'durationSeconds'> | undefined;
-  for (let offset = 12; offset + 8 <= Math.min(bytes.length, riffEnd); ) {
+  for (let offset = 12; offset + 8 <= Math.min(bytes.length, riffEnd);) {
     const type = label(offset);
     const length = view.getUint32(offset + 4, true);
     const start = offset + 8;

@@ -101,7 +101,9 @@ export function usePromptSlots(categoryId: string | null, active: boolean) {
         if (cause instanceof ApiError && cause.status === 409) {
           try {
             setConflict(await promptSlotsService.get(categoryId));
-          } catch {}
+          } catch {
+            // Keep the conflict error visible even if the refresh request fails.
+          }
         }
         return false;
       } finally {

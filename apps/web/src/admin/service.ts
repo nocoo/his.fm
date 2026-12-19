@@ -61,7 +61,9 @@ async function requestResponse(
     try {
       const body: { error?: unknown } = await response.json();
       if (typeof body.error === 'string') message = body.error;
-    } catch {}
+    } catch {
+      // Fall back to the default HTTP status message for non-JSON error responses.
+    }
     throw new ApiError(message, response.status);
   }
   return response;

@@ -5,14 +5,14 @@
   "scripts": {
     "dev": "node scripts/dev.mjs",
     "dev:remote": "vite --mode production",
-    "build": "npm run generate:critical && cf build",
+    "build": "bun run generate:critical && cf build",
     "generate:critical": "node scripts/generate-public-critical.mjs",
     "preview": "vite preview --host 127.0.0.1 --port 7056",
-    "typecheck": "npm run cf:typegen && tsc --noEmit",
-    "lint": "biome check . --error-on-warnings",
-    "format": "biome check . --write",
-    "test": "vitest run",
-    "test:coverage": "vitest run --coverage",
+    "typecheck": "bun run cf:typegen && bun check --no-script -p tsconfig.json",
+    "lint": "bun lint --no-script --max-warnings=0",
+    "format": "bun fmt --check --no-script",
+    "test": "bun test --path-ignore-patterns='tests/worker/**' --path-ignore-patterns='tests/e2e/**'",
+    "test:coverage": "bun test --path-ignore-patterns='tests/worker/**' --path-ignore-patterns='tests/e2e/**' --coverage --coverage-reporter=text --coverage-reporter=lcov --coverage-dir=coverage",
     "test:worker": "vitest run --config vitest.worker.config.ts --coverage",
     "test:e2e": "playwright test",
     "cf:typegen": "CLOUDFLARE_LOAD_DEV_VARS_FROM_DOT_ENV=false cf workers types",
@@ -49,7 +49,6 @@
     "happy-dom": "^21.0.4",
     "lightningcss": "^1.33.0",
     "miniflare": "5.20261208.1",
-    "typescript": "7.0.2",
     "vite": "^8.4.2",
     "vitest": "^5.1.2"
   }

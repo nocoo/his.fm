@@ -82,9 +82,9 @@ export async function maybeServePublicHtml(request: Request, env: Env): Promise<
   let records: Awaited<ReturnType<typeof readPublishedEpisodes>>;
   let categories: Awaited<ReturnType<typeof listCategories>>;
   let shell: string;
-  let resolvedAlias: string | null = null;
+  let resolvedAlias: string | null;
   const htmlStartedAt = performance.now();
-  let loadMs = 0;
+  let loadMs: number;
   try {
     const loadStartedAt = performance.now();
     [siteRecord, appearance, records, categories, shell, resolvedAlias] = await Promise.all([

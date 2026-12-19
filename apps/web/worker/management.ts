@@ -28,7 +28,7 @@ export async function routeManagement(
   actor: Actor,
   ctx?: ExecutionContext,
 ): Promise<Response | null> {
-  let response: Response | null = null;
+  let response: Response | null;
   const category = /^\/categories(?:\/([a-z0-9-]+))?$/.exec(path);
   const bumper = /^\/bumpers(?:\/([^/]+))?$/.exec(path);
   const episode = /^\/episodes(?:\/([^/]+))?$/.exec(path);

@@ -120,7 +120,9 @@ export function useCategory(id: string) {
       if (cause instanceof ApiError && cause.status === 409) {
         try {
           setConflict((await categoryService.get(id)).category);
-        } catch {}
+        } catch {
+          // Keep the conflict error visible even if the refresh request fails.
+        }
       }
       return null;
     } finally {

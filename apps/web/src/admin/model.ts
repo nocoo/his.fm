@@ -417,25 +417,21 @@ export function programLibrary(productions: Production[], episodes: Episode[]): 
     }),
     ...episodes
       .filter((e) => !e.sourceProductionId || !ids.has(e.sourceProductionId))
-      .map(
-        (e): LibraryEntry => ({
-          id: `episode:${e.id}`,
-          title: e.title,
-          episodeNumber: e.episodeNumber,
-          category: e.category,
-          summary: e.summary,
-          tags: e.tags,
-          coverUrl: e.coverUrl,
-          audioUrl: e.audioUrl,
-          status: e.status,
-          publishedAt: e.publishedAt,
-          updatedAt: e.updatedAt,
-          href: e.sourceProductionId
-            ? `/admin/productions/${e.sourceProductionId}`
-            : `/admin/episodes/${e.id}`,
-          episode: e,
-        }),
-      ),
+      .map((e): LibraryEntry => ({
+        id: `episode:${e.id}`,
+        title: e.title,
+        episodeNumber: e.episodeNumber,
+        category: e.category,
+        summary: e.summary,
+        tags: e.tags,
+        coverUrl: e.coverUrl,
+        audioUrl: e.audioUrl,
+        status: e.status,
+        publishedAt: e.publishedAt,
+        updatedAt: e.updatedAt,
+        href: e.sourceProductionId ? `/admin/productions/${e.sourceProductionId}` : `/admin/episodes/${e.id}`,
+        episode: e,
+      })),
   ].sort(compareLibraryEntries);
 }
 
@@ -488,10 +484,10 @@ export async function episodeSocialPreview(
   );
   const imageAvailable = Boolean(
     saved?.status === 'published' &&
-      (saved.publishedAt ? Date.parse(saved.publishedAt) : Number.NaN) <= now &&
-      saved.id === episode.id &&
-      saved.coverUrl === episode.coverUrl &&
-      saved.seo.ogImageUrl === episode.seo.ogImageUrl,
+    (saved.publishedAt ? Date.parse(saved.publishedAt) : Number.NaN) <= now &&
+    saved.id === episode.id &&
+    saved.coverUrl === episode.coverUrl &&
+    saved.seo.ogImageUrl === episode.seo.ogImageUrl,
   );
   return { seo, siteName: site.siteName, imageAvailable };
 }

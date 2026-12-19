@@ -9,4 +9,4 @@ const reported = execFileSync(process.execPath, [cli, '--version'], { encoding: 
 if (reported.match(/\d+\.\d+\.\d+(?:[.-][A-Za-z0-9.-]+)?/)?.[0] !== devDependencies.cf) {
   throw new Error('Project-local cf version does not match the web workspace manifest');
 }
-execFileSync('npm', ['run', 'deploy', '--workspace', '@his-fm/web'], { stdio: 'inherit' });
+execFileSync('bun', ['run', '--cwd', 'apps/web', 'deploy'], { stdio: 'inherit' });

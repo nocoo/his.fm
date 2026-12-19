@@ -235,11 +235,8 @@ export async function artRecords(
     const query = db.prepare(
       `SELECT e.id, e.title, e.episode_number AS episodeNumber, e.cover_url AS coverUrl, c.name AS categoryName FROM episodes e JOIN categories c ON c.id = e.category${filter?.id ? ' WHERE e.id = ?' : filter?.category ? ' WHERE e.category = ?' : ''}`,
     );
-    const rows = await (filter?.id
-      ? query.bind(filter.id)
-      : filter?.category
-        ? query.bind(filter.category)
-        : query
+    const rows = await (
+      filter?.id ? query.bind(filter.id) : filter?.category ? query.bind(filter.category) : query
     ).all<Omit<ArtRecord, 'resource'>>();
     if (!rows.success) throw new HttpError(503, '节目图片引用暂时无法读取');
     records.push(...rows.results.map((row) => ({ ...row, resource: 'episodes' as const })));
@@ -248,11 +245,8 @@ export async function artRecords(
     const query = db.prepare(
       `SELECT p.data, c.name AS categoryName FROM productions p JOIN categories c ON c.id = json_extract(p.data, '$.category')${filter?.id ? ' WHERE p.id = ?' : filter?.category ? " WHERE json_extract(p.data, '$.category') = ?" : ''}`,
     );
-    const rows = await (filter?.id
-      ? query.bind(filter.id)
-      : filter?.category
-        ? query.bind(filter.category)
-        : query
+    const rows = await (
+      filter?.id ? query.bind(filter.id) : filter?.category ? query.bind(filter.category) : query
     ).all<{ data: string; categoryName: string }>();
     if (!rows.success) throw new HttpError(503, '制作图片引用暂时无法读取');
     for (const row of rows.results) {

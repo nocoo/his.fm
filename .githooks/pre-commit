@@ -1,0 +1,67 @@
+#!/bin/sh
+set -eu
+
+root=$(git rev-parse --show-toplevel)
+cd "$root"
+
+for tool in bun git gitleaks; do
+  command -v "$tool" >/dev/null 2>&1 || {
+    echo "pre-commit: $tool is required" >&2
+    exit 127
+  }
+done
+
+bun fmt --staged --no-script
+bun lint --staged --no-script --max-warnings=0
+
+snap=$(mktemp -d "${TMPDIR:-/tmp}/hisfm-pre-commit-XXXXXX")
+cleanup() {
+  status=$?
+  rm -rf "$snap"
+  exit "$status"
+}
+trap cleanup EXIT
+trap 'exit 130' INT
+trap 'exit 143' TERM
+trap 'exit 129' HUP
+
+git checkout-index --all --force --prefix="$snap/"
+[ -d "$root/node_modules" ] || {
+  echo "pre-commit: node_modules is required" >&2
+  exit 1
+}
+
+mkdir "$snap/node_modules"
+for entry in "$root/node_modules"/* "$root/node_modules"/.[!.]*; do
+  [ -e "$entry" ] || continue
+  base=$(basename "$entry")
+  [ "$base" = "@his-fm" ] && continue
+  ln -s "$entry" "$snap/node_modules/$base"
+done
+mkdir "$snap/node_modules/@his-fm"
+[ -f "$snap/apps/web/package.json" ] && ln -s "$snap/apps/web" "$snap/node_modules/@his-fm/web"
+[ -f "$snap/packages/contracts/package.json" ] && ln -s "$snap/packages/contracts" "$snap/node_modules/@his-fm/contracts"
+
+for nested in apps/web/node_modules packages/contracts/node_modules; do
+  [ -d "$root/$nested" ] || continue
+  mkdir -p "$snap/$nested"
+  for entry in "$root/$nested"/* "$root/$nested"/.[!.]*; do
+    [ -e "$entry" ] || continue
+    base=$(basename "$entry")
+    [ -e "$snap/$nested/$base" ] && continue
+    ln -s "$entry" "$snap/$nested/$base"
+  done
+done
+
+if [ -d "$root/apps/web/.cloudflare/types" ]; then
+  mkdir -p "$snap/apps/web/.cloudflare"
+  ln -s "$root/apps/web/.cloudflare/types" "$snap/apps/web/.cloudflare/types"
+else
+  bun run --cwd "$snap/apps/web" cf:typegen
+fi
+
+bun check --no-script -p "$snap/apps/web/tsconfig.json"
+bun check --no-script -p "$snap/packages/contracts/tsconfig.json"
+bun run --cwd "$snap" test
+
+gitleaks git --staged --no-banner --redact
