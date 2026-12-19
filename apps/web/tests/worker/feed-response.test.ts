@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'bun:test';
 import { PUBLIC_FEED_CACHE_CONTROL, PUBLIC_RSS_ROBOTS } from '../../src/shared/public-runtime';
 import { getCategory } from '../../worker/categories';
 import { buildCategoryRssFeed, buildRssFeed } from '../../worker/feed';

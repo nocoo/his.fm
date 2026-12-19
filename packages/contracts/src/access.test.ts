@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it } from 'bun:test';
 import { grantsSchema, hasScope, principalSchema, scopePresets, scopes } from './access.ts';
 
 describe('explicit grants', () => {
@@ -16,7 +16,7 @@ describe('explicit grants', () => {
 
   it('expands presets to finite validated grants without implicitly granting future capabilities', () => {
     for (const grants of Object.values(scopePresets)) expect(grantsSchema.parse(grants)).toEqual(grants);
-    expect(scopePresets.owner).toEqual(scopes);
+    expect(scopePresets.owner).toEqual([...scopes]);
     expect(scopePresets.editor).not.toContain('productions:approve');
     expect(principalSchema.safeParse({ kind: 'agent', name: '', scopes: [] }).success).toBe(false);
   });

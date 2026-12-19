@@ -1,5 +1,5 @@
 import type { Miniflare } from 'miniflare';
-import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'bun:test';
 import { version } from '../../../../package.json';
 import type { Episode, EpisodeInput, PublicEpisode, PublicEpisodeSummary } from '../../src/shared/episode';
 import { PUBLIC_HTML_CACHE_CONTROL } from '../../src/shared/public-runtime';

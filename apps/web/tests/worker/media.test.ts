@@ -1,5 +1,5 @@
 import type { Miniflare } from 'miniflare';
-import { afterAll, beforeAll, expect, it, vi } from 'vitest';
+import { afterAll, beforeAll, expect, it, vi } from 'bun:test';
 import worker from '../../worker';
 import { byteRange, streamMedia } from '../../worker/media';
 import { createTestMiniflare } from './worker-fixture';

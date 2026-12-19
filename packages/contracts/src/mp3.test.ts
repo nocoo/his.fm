@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it } from 'bun:test';
 import {
   isMp3Container,
   MP3_STREAM_SCAN_CHUNK_BYTES,

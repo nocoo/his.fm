@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import type { Miniflare } from 'miniflare';
-import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'bun:test';
 import { coverLayouts } from '../../src/shared/cover-composition';
 import { type Episode, projectPublicEpisode } from '../../src/shared/episode';
 import { type ArtRecord, artLocation, artVersion, withShareArtwork } from '../../src/shared/episode-art';

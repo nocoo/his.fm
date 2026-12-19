@@ -13,7 +13,7 @@
     "format": "bun fmt --check --no-script",
     "test": "bun test --path-ignore-patterns='tests/worker/**' --path-ignore-patterns='tests/e2e/**'",
     "test:coverage": "bun test --path-ignore-patterns='tests/worker/**' --path-ignore-patterns='tests/e2e/**' --coverage --coverage-reporter=text --coverage-reporter=lcov --coverage-dir=coverage",
-    "test:worker": "vitest run --config vitest.worker.config.ts --coverage",
+    "test:worker": "bun test --config=bunfig.worker.toml --parallel=4 --timeout=30000 --coverage --coverage-dir=coverage-worker tests/worker/",
     "test:e2e": "playwright test",
     "cf:typegen": "CLOUDFLARE_LOAD_DEV_VARS_FROM_DOT_ENV=false cf workers types",
     "deploy": "cf d1 migrations apply 66f7e201-22a8-450d-838d-ecbc382afbc6 --dir migrations && cf deploy --prebuilt --mode production"
@@ -44,12 +44,10 @@
     "@types/react": "19.3.3",
     "@types/react-dom": "19.3.0",
     "@vitejs/plugin-react": "6.3.1",
-    "@vitest/coverage-v8": "^5.1.2",
     "cf": "1.1.0",
     "happy-dom": "^21.0.4",
     "lightningcss": "^1.33.0",
     "miniflare": "5.20261208.1",
-    "vite": "^8.4.2",
-    "vitest": "^5.1.2"
+    "vite": "^8.4.2"
   }
 }

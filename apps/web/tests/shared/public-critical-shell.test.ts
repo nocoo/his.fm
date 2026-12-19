@@ -1,6 +1,6 @@
 import { spawnSync } from 'node:child_process';
 import { transform } from 'lightningcss';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it } from 'bun:test';
 import criticalCss from '../../src/public/public-critical.generated';
 
 const descendantIsSelectors = [

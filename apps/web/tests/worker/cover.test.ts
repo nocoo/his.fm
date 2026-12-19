@@ -1,6 +1,6 @@
 import type { Scope } from '@his-fm/contracts';
 import type { Miniflare } from 'miniflare';
-import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'bun:test';
 import { themeIds } from '../../src/shared/appearance';
 import type { Episode } from '../../src/shared/episode';
 import worker from '../../worker';

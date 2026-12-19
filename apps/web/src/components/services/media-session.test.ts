@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'bun:test';
 import { clearMediaMetadata, setMediaMetadata } from './media-session';
 
 describe('media session metadata', () => {
@@ -21,7 +21,7 @@ describe('media session metadata', () => {
 
   it('provides one full-resolution JPEG with the episode and programme names', () => {
     const metadata = setMediaMetadata('Episode title', 'Programme', 'https://his.fm/episodes/id/art.jpg');
-    expect(session.metadata).toBe(metadata);
+    expect(session.metadata).toBe(metadata as MediaMetadataInit | null);
     expect(metadata).toEqual({
       title: 'Episode title',
       artist: 'his.fm',
@@ -34,14 +34,14 @@ describe('media session metadata', () => {
     setMediaMetadata('Episode', 'Programme', 'https://his.fm/episodes/id/art.jpg');
     const metadata = setMediaMetadata('Voice preview');
     expect(metadata).toEqual({ title: 'Voice preview', artist: 'his.fm', album: '', artwork: [] });
-    expect(session.metadata).toBe(metadata);
+    expect(session.metadata).toBe(metadata as MediaMetadataInit | null);
   });
 
   it('clears only the metadata owned by the releasing player', () => {
     const first = setMediaMetadata('First');
     const second = setMediaMetadata('Second');
     clearMediaMetadata(first);
-    expect(session.metadata).toBe(second);
+    expect(session.metadata).toBe(second as MediaMetadataInit | null);
     clearMediaMetadata(second);
     expect(session.metadata).toBeNull();
     clearMediaMetadata(null);

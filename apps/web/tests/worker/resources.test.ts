@@ -1,6 +1,6 @@
 import { type Principal, type Scope, wavHeader } from '@his-fm/contracts';
 import type { Miniflare } from 'miniflare';
-import { afterAll, beforeAll, beforeEach, expect, it, vi } from 'vitest';
+import { afterAll, beforeAll, beforeEach, expect, it, vi } from 'bun:test';
 import { tinyMp3Bytes } from '../../../../packages/contracts/src/mp3-fixtures.ts';
 import type { Episode } from '../../src/shared/episode';
 import { editorialPriority } from '../../src/shared/production';

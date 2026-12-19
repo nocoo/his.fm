@@ -254,7 +254,7 @@ export function productionProxy(): Plugin {
         const length = remote.headers.get('content-length');
         if (length) response.setHeader('Content-Length', length);
       }
-      if (remote.body) await pipeline(Readable.fromWeb(remote.body as ReadableStream), response);
+      if (remote.body) await pipeline(Readable.fromWeb(remote.body as unknown as ReadableStream), response);
       else response.end();
     } catch (error) {
       if (response.headersSent) response.destroy();

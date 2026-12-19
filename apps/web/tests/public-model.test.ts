@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'bun:test';
 import {
   adjacentEpisodesInColumn,
   appearanceHref,
@@ -65,7 +65,9 @@ describe('public model', () => {
     vi.stubGlobal('fetch', req);
     const sig = new AbortController().signal;
 
-    const cats = [{ id: 'new-category', name: '新栏目', icon: 'mic', color: 'blue', seo: {} }];
+    const cats = [
+      { id: 'new-category', name: '新栏目', icon: 'mic' as const, color: 'blue' as const, seo: {} },
+    ];
     req.mockResolvedValueOnce(Response.json({ categories: cats }));
     expect(await getCategories(sig)).toEqual(cats);
     expect(req).toHaveBeenLastCalledWith('/api/categories', { signal: sig });

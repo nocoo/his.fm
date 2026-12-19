@@ -2,7 +2,7 @@
 import type { PromptSlotTable } from '@his-fm/contracts';
 import { act, createElement } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'bun:test';
 import { usePromptSlots } from './channel/usePromptSlots';
 import { useAppearancePreviews } from './hooks';
 import { slotInputs } from './model';

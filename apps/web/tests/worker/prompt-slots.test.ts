@@ -6,7 +6,7 @@ import {
   type Scope,
 } from '@his-fm/contracts';
 import type { Miniflare } from 'miniflare';
-import { afterAll, beforeAll, beforeEach, expect, it, vi } from 'vitest';
+import { afterAll, beforeAll, beforeEach, expect, it, vi } from 'bun:test';
 import type { AgentTokenRecord, Production } from '../../src/shared/production';
 import { editorialPriority } from '../../src/shared/production';
 import worker from '../../worker';

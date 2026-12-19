@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { scopes } from '@his-fm/contracts';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it } from 'bun:test';
 import { themeIds } from '../../src/shared/appearance';
 import {
   parseVoicePreviewStorageKey,
@@ -22,6 +22,7 @@ describe('scoped OpenAPI contract', () => {
     const onboarding = readFileSync(new URL('../../../../docs/api-onboarding.md', import.meta.url), 'utf8');
     const diag = onboarding.split('\n').find((l) => l.startsWith('Successful versioned artwork responses'));
     expect(diag).toBeDefined();
+    if (!diag) throw new Error('Missing artwork diagnostic line in docs/api-onboarding.md');
     for (const phrase of [
       'x-hisfm-art: edge-hit | r2-hit | rendered',
       'r2-hit (pregenerated), not rendered (lazy fallback)',
@@ -55,7 +56,7 @@ describe('scoped OpenAPI contract', () => {
         if (!['get', 'head', 'post', 'put', 'patch', 'delete'].includes(m)) continue;
         const o = op as { security?: unknown[]; 'x-required-scopes'?: string[] };
         if (Array.isArray(o.security) && !o.security.length) continue;
-        for (const s of o['x-required-scopes'] ?? []) expect(scopes).toContain(s);
+        for (const s of o['x-required-scopes'] ?? []) expect<readonly string[]>(scopes).toContain(s);
       }
     }
     expect(c.paths['/productions'].post?.['x-required-scopes']).toEqual(['productions:write']);

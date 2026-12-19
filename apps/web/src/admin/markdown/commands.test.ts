@@ -1,5 +1,5 @@
 import { EditorSelection, EditorState } from '@codemirror/state';
-import { expect, it } from 'vitest';
+import { expect, it } from 'bun:test';
 import { prefixLines, wrapSelection } from './commands';
 
 it('formats Chinese selections without rewriting surrounding Markdown and toggles markers off', () => {

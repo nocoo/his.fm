@@ -2,9 +2,10 @@ import { createServer, request as httpRequest, type IncomingHttpHeaders, type Se
 import type { AddressInfo } from 'node:net';
 import { setTimeout as nodeSetTimeout } from 'node:timers';
 import type { Connect, ViteDevServer } from 'vite';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'bun:test';
 
-const { run, remoteFetch } = vi.hoisted(() => ({ run: vi.fn(), remoteFetch: vi.fn<typeof fetch>() }));
+type FetchFn = (input: RequestInfo | URL, init?: RequestInit) => Promise<Response>;
+const { run, remoteFetch } = vi.hoisted(() => ({ run: vi.fn(), remoteFetch: vi.fn<FetchFn>() }));
 vi.mock('node:child_process', async () => {
   const { promisify } = await import('node:util');
   return { execFile: Object.assign(vi.fn(), { [promisify.custom]: run }) };
@@ -388,7 +389,8 @@ describe('local production proxy', () => {
       ).status,
     ).toBe(200);
     expect(timer).toHaveBeenCalledWith(expect.any(Function), 120000);
-    timer.mockImplementation((cb, d, ...a) => nodeSetTimeout(cb, d === 30000 ? 25 : d, ...a));
+    timer.mockImplementation(((cb: Parameters<typeof nodeSetTimeout>[0], d?: number, ...a: unknown[]) =>
+      nodeSetTimeout(cb, d === 30000 ? 25 : d, ...a)) as typeof setTimeout);
     remoteFetch.mockImplementationOnce(
       (_u, i) => new Promise((_r, rej) => i?.signal?.addEventListener('abort', () => rej(new Error('d')))),
     );

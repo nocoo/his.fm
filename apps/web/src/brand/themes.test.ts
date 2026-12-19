@@ -1,4 +1,4 @@
-import { expect, it } from 'vitest';
+import { expect, it } from 'bun:test';
 import { themeIds } from '../shared/appearance';
 import { themeChromeColor, themeCoverFrameSrc, themeFaviconPngSrc, themeFaviconSrc, themes } from './themes';
 

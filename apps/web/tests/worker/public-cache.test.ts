@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'bun:test';
 import { PUBLIC_HTML_CACHE_CONTROL } from '../../src/shared/public-runtime';
 import { HttpError } from '../../worker/http';
 import {

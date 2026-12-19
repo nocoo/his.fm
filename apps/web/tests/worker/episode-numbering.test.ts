@@ -1,5 +1,5 @@
 import type { Miniflare } from 'miniflare';
-import { afterAll, beforeAll, beforeEach, expect, it } from 'vitest';
+import { afterAll, beforeAll, beforeEach, expect, it } from 'bun:test';
 import { assertCategoryIdAvailable } from '../../worker/categories';
 import {
   assertEpisodeNumberAvailable,

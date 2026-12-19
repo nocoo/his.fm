@@ -1,5 +1,5 @@
 import type { Miniflare } from 'miniflare';
-import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'bun:test';
 import { artLocation } from '../../src/shared/episode-art';
 import type { StorageCleanupResult, StoragePage } from '../../src/shared/storage';
 import worker from '../../worker';

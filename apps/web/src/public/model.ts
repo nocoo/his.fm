@@ -35,7 +35,10 @@ export function relatedEpisodes(episodes: PublicEpisodeSummary[], current: Publi
   );
 }
 
-export function adjacentEpisodesInColumn(episodes: PublicEpisodeSummary[], current: PublicEpisodeSummary) {
+export function adjacentEpisodesInColumn(
+  episodes: PublicEpisodeSummary[],
+  current: PublicEpisodeSummary,
+): { previous: PublicEpisodeSummary | null; next: PublicEpisodeSummary | null } {
   const col = episodes.filter((e) => e.category === current.category).sort(compareColumnEpisodes);
   const idx = col.findIndex((e) => e.id === current.id);
   if (idx < 0) return { previous: null, next: null };

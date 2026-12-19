@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { mergePromptSlots, type Scope } from '@his-fm/contracts';
 import type { Miniflare } from 'miniflare';
-import { afterAll, beforeAll, beforeEach, expect, it, vi } from 'vitest';
+import { afterAll, beforeAll, beforeEach, expect, it, vi } from 'bun:test';
 import { categoryInputSchema } from '../../src/shared/category';
 import {
   assertCategoryIdAvailable,

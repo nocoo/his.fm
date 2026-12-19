@@ -1,5 +1,5 @@
 import { type PromptSlotInput, type PromptSlotTable, promptSlotReplaceSchema } from '@his-fm/contracts';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it } from 'bun:test';
 import { episodeFixture, fixture, readyFixture } from '../../tests/worker/production-fixture';
 import { type Episode, projectPublicEpisode } from '../shared/episode';
 import { withShareArtwork } from '../shared/episode-art';

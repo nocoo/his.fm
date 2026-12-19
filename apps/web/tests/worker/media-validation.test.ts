@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { crc32 } from 'node:zlib';
 import sharp from 'sharp';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it } from 'bun:test';
 import { coverDimensions, rasterType } from '../../worker/media-validation';
 import { PNG_1X1 } from './worker-fixture';
 

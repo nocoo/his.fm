@@ -1,7 +1,7 @@
 import { scopePresets } from '@his-fm/contracts';
 import { SignJWT } from 'jose';
 import type { Miniflare } from 'miniflare';
-import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'bun:test';
 import { version } from '../../../../package.json';
 import { themeChromeColor, themeFaviconPngSrc, themeFaviconSrc, themes } from '../../src/brand/themes';
 import { appearanceSchema, themeIds } from '../../src/shared/appearance';

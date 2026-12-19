@@ -2,7 +2,7 @@ import { readFileSync } from 'node:fs';
 import { Renderer } from '@takumi-rs/wasm';
 import type { Miniflare } from 'miniflare';
 import sharp from 'sharp';
-import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'bun:test';
 import manifest from '../../public/brand/fonts/cover/manifest.json';
 import { themeIds } from '../../src/shared/appearance';
 import { composeCoverSvg, coverArtwork, coverText } from '../../src/shared/cover-composition';

@@ -212,7 +212,28 @@ jobs:
           runtime-version: ${{ env.BUN_VERSION }}
           node-version: ${{ env.NODE_VERSION }}
           install-policy: trusted
-      - run: bun run test:worker
+      - uses: nocoo/base-ci/.github/actions/bun-test@38ddab065c72a86abb85ebf9d88404fc95e257aa # v2026.29
+        with:
+          bun-version: ${{ env.BUN_VERSION }}
+          install-deps: "false"
+          working-directory: "apps/web"
+          command: "bun run test:worker"
+          coverage-dir: "coverage-worker"
+          min-lines: "90"
+          min-functions: "90"
+          source-globs: |
+            worker/**/*.ts
+            worker/**/*.tsx
+          exclude-globs: |
+            **/*.test.ts
+            worker/**/*.d.ts
+            worker/episode-numbering.ts
+            worker/public-html.ts
+            worker/feed.ts
+            worker/seo-store.ts
+            worker/discovery.ts
+            worker/agent-contract.ts
+            worker/index.ts
       - id: record-sha
         if: always()
         run: echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"

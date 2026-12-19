@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { wavHeader } from '@his-fm/contracts';
 import type { Miniflare } from 'miniflare';
-import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'bun:test';
 import { z } from 'zod';
 import { tinyMp3Bytes } from '../../../../packages/contracts/src/mp3-fixtures.ts';
 import type { Actor, Production } from '../../src/shared/production';

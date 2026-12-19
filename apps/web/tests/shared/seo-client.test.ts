@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it } from 'bun:test';
 import { applyClientSeo, type ResolvedPageSeo } from '../../src/shared/seo';
 
 const seo: ResolvedPageSeo = {

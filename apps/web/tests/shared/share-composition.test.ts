@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { Renderer } from '@takumi-rs/wasm/node';
 import sharp from 'sharp';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it } from 'bun:test';
 import { composeShareSvg, shareArtworkFocusY } from '../../src/shared/cover-composition';
 
 const wordmark = readFileSync(new URL('../../../../docs/design/assets/05/logo.svg', import.meta.url), 'utf8');
@@ -19,7 +19,9 @@ describe('share artwork composition', () => {
     expect(svg).toContain('x="31.5" y="31.5" width="1137" height="567" fill="none"');
     expect(svg).toContain('stroke="#263C35" stroke-opacity=".6"');
     expect(svg).toContain('<svg x="63" y="63"');
-    expect(svg).toContain(wordmark.match(/<path[^>]+\/>/)?.[0]);
+    const pathMatch = wordmark.match(/<path[^>]+\/>/)?.[0];
+    expect(pathMatch).toBeDefined();
+    expect(svg).toContain(pathMatch ?? '');
     expect(svg).not.toMatch(/<text|<image|<linearGradient|<title/);
     expect(composeShareSvg(wordmark)).toBe(svg);
   });

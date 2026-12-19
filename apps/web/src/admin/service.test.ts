@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'bun:test';
 import { brief, episodeFixture, fixture, readyFixture } from '../../tests/worker/production-fixture';
 import { getEnvironment, selectEnvironment } from './environment';
 import { emptyEpisode } from './model';
@@ -18,7 +18,8 @@ import {
   storageService,
 } from './service';
 
-const fetchMock = vi.fn<typeof fetch>();
+type FetchFn = (input: RequestInfo | URL, init?: RequestInit) => Promise<Response>;
+const fetchMock = vi.fn<FetchFn>();
 vi.stubGlobal('fetch', fetchMock);
 afterEach(() => {
   fetchMock.mockReset();

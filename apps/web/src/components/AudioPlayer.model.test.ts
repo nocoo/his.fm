@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it } from 'bun:test';
 import { audioErrorMessage, formatAudioTime } from './AudioPlayer.model';
 
 describe('audio player presentation', () => {

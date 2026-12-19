@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'bun:test';
 import type { Episode } from '../../src/shared/episode';
 import { artLocation } from '../../src/shared/episode-art';
 import { type SiteSeoRecord, siteSeoSchema } from '../../src/shared/seo';

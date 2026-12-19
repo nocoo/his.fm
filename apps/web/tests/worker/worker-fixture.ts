@@ -3,7 +3,7 @@ import type { Scope } from '@his-fm/contracts';
 import { exportJWK, generateKeyPair, SignJWT } from 'jose';
 import { Miniflare, Response as MiniflareResponse } from 'miniflare';
 import sharp from 'sharp';
-import { vi } from 'vitest';
+import { vi } from 'bun:test';
 import type { Episode, EpisodeInput } from '../../src/shared/episode';
 import worker from '../../worker';
 import { routeAgentTokens } from '../../worker/agent-tokens';

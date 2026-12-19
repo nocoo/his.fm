@@ -1,0 +1,24 @@
+[test]
+preload = ["./tests/worker/bun-preload.ts"]
+coverageSkipTestFiles = true
+coverageReporter = ["text", "lcov"]
+coveragePathIgnorePatterns = [
+  "**/node_modules/**",
+  "**/*.d.ts",
+  "**/*.test.ts",
+  "**/*.md",
+  "**/*.tsv",
+  "**/public-critical.generated.ts",
+  "tests/**",
+  "src/**",
+  "../../packages/contracts/**",
+  "../../docs/**",
+  "../../scripts/**",
+  "worker/episode-numbering.ts",
+  "worker/public-html.ts",
+  "worker/feed.ts",
+  "worker/seo-store.ts",
+  "worker/discovery.ts",
+  "worker/agent-contract.ts",
+  "worker/index.ts",
+]

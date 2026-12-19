@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'bun:test';
 import { themes } from '../../src/brand/themes';
 import { projectPublicEpisode } from '../../src/shared/episode';
 import { getAppearance } from '../../worker/appearance';

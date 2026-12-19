@@ -1,6 +1,6 @@
 import { mp3AudioStartOffset } from '@his-fm/contracts';
 import type { Miniflare } from 'miniflare';
-import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
+import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'bun:test';
 import { tinyMp3Bytes } from '../../../../packages/contracts/src/mp3-fixtures.ts';
 import {
   adoptProductionAudioUpload,
