@@ -136,7 +136,7 @@ describe('cover font loading and Takumi WASM rasterization', () => {
       hasAlpha: false,
     });
     const free = vi.spyOn(Renderer.prototype, 'free');
-    await expect(renderCoverPng('not svg', [])).rejects.toBeDefined();
+    await expect(renderCoverJpeg(svg('sans-serif', ''), [], 0, 0)).rejects.toBeDefined();
     const first = renderCoverPng(svg(loaded.families['noto-sans-sc'], '中文'), loaded.fonts);
     const second = renderCoverJpeg(svg('sans-serif', ''), [], 1200, 630);
     const [r1, r2] = await Promise.allSettled([first, second]);

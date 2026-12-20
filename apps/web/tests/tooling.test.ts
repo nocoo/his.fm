@@ -39,7 +39,7 @@ describe('Cloudflare configuration', () => {
 
   it('keeps the dependency tree free of Wrangler', () => {
     const lock = readFileSync(new URL('../../../bun.lock', import.meta.url), 'utf8');
-    expect(lock).toContain('"cf": "1.1.0"');
+    expect(lock).toContain('"cf": "1.2.0"');
     expect(lock).not.toMatch(/"wrangler":|"\/wrangler"/);
     expect(lock).not.toMatch(/frogie|pi-durable|packages\/agent/);
   });
