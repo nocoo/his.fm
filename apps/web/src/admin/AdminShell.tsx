@@ -9,16 +9,12 @@ import {
   SidebarFooter,
   SidebarGroup,
   SidebarHeader,
-  SidebarIconItem,
   SidebarItem,
   SidebarNav,
   SidebarProvider,
   SidebarToggle,
   SidebarUser,
   ThemeToggle,
-  Tooltip,
-  TooltipContent,
-  TooltipTrigger,
   toast,
 } from '@nocoo/basalt';
 import { AppHeader, AppHeaderMenuButton, GitHubLink } from '@nocoo/basalt/components/app-header';
@@ -102,8 +98,7 @@ function AdminRail({
 }) {
   const { themeId, resolved } = useResolvedThemeId();
   const { pathname } = useLocation();
-  const { collapsed, peek, peeking, width } = useSidebar();
-  const railCollapsed = collapsed && !(peek && peeking);
+  const { railCollapsed, width } = useSidebar();
   const [basaltDark, setBasaltDark] = useState(() => document.documentElement.classList.contains('dark'));
   useEffect(() => {
     const sync = () => setBasaltDark(document.documentElement.classList.contains('dark'));
@@ -155,52 +150,25 @@ function AdminRail({
         />
       </SidebarHeader>
       <SidebarNav aria-label="工作室导航">
-        {railCollapsed ? (
-          <Tooltip>
-            <TooltipTrigger asChild>
-              <SidebarIconItem className={siteEntryClass} aria-label="访问网站" href="/">
-                <Globe size={16} strokeWidth={1.5} aria-hidden="true" />
-              </SidebarIconItem>
-            </TooltipTrigger>
-            <TooltipContent side="right">访问网站</TooltipContent>
-          </Tooltip>
-        ) : (
-          <SidebarItem className={siteEntryClass} href="/">
-            <Globe size={16} strokeWidth={1.5} aria-hidden="true" />
-            <span>访问网站</span>
-          </SidebarItem>
-        )}
-        {railCollapsed
-          ? NAV_GROUPS.flatMap((group) =>
-              group.items.map(({ href, label, icon: Icon, match }) => (
-                <Tooltip key={href}>
-                  <TooltipTrigger asChild>
-                    <SidebarIconItem
-                      active={match ? match(pathname) : pathname === href}
-                      onClick={() => onNavigate(href)}
-                    >
-                      <Icon size={16} strokeWidth={1.5} aria-hidden="true" />
-                      <span className="sr-only">{label}</span>
-                    </SidebarIconItem>
-                  </TooltipTrigger>
-                  <TooltipContent side="right">{label}</TooltipContent>
-                </Tooltip>
-              )),
-            )
-          : NAV_GROUPS.map((group) => (
-              <SidebarGroup label={group.label} key={group.label}>
-                {group.items.map(({ href, label, icon: Icon, match }) => (
-                  <SidebarItem
-                    key={href}
-                    active={match ? match(pathname) : pathname === href}
-                    onClick={() => onNavigate(href)}
-                  >
-                    <Icon size={16} strokeWidth={1.5} />
-                    <span>{label}</span>
-                  </SidebarItem>
-                ))}
-              </SidebarGroup>
+        <SidebarItem
+          className={siteEntryClass}
+          href="/"
+          icon={<Globe size={16} strokeWidth={1.5} aria-hidden="true" />}
+          label="访问网站"
+        />
+        {NAV_GROUPS.map((group) => (
+          <SidebarGroup label={group.label} key={group.label}>
+            {group.items.map(({ href, label, icon: Icon, match }) => (
+              <SidebarItem
+                key={href}
+                icon={<Icon size={16} strokeWidth={1.5} aria-hidden="true" />}
+                label={label}
+                active={match ? match(pathname) : pathname === href}
+                onClick={() => onNavigate(href)}
+              />
             ))}
+          </SidebarGroup>
+        ))}
       </SidebarNav>
       <SidebarFooter>
         <SidebarUser
