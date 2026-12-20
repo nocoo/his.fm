@@ -2,6 +2,17 @@
 
 All notable changes to his.fm are documented here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions use the owner’s patch-only deployment policy in `AGENTS.md`, with the authoritative version in `package.json`.
 
+## 2.11.45 - 2026-12-20
+
+### Changed
+
+- Upgrade `@nocoo/basalt` to `3.7.0` and adopt structured `SidebarItem` controls in `AdminShell`.
+- Migrate toolchain and worker tests to Bun `1.5` and `base-ci`.
+
+### Performance
+
+- Slim episode D1 reads and join mentions.
+
 ## 2.11.44 - 2026-12-19
 
 ### Security
