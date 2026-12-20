@@ -43,7 +43,7 @@ jobs:
       artifact-name: web-build
       artifact-path: apps/web/.cloudflare/output/v1
       deploy-cli: cf
-      cf-version: "1.1.0"
+      cf-version: "1.2.0"
       deploy-script: "node scripts/deploy.mjs"
       environment: production
       concurrency-group: deploy-worker-production

@@ -44,7 +44,7 @@
     "@types/react": "19.3.4",
     "@types/react-dom": "19.3.0",
     "@vitejs/plugin-react": "6.3.1",
-    "cf": "1.1.0",
+    "cf": "1.2.0",
     "happy-dom": "^21.0.4",
     "lightningcss": "^1.33.0",
     "miniflare": "5.20261216.0",
