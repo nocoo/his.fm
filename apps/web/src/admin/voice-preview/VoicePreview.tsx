@@ -1,5 +1,6 @@
-import { Badge, Button, Input, LayerCard, Switch } from '@nocoo/basalt';
+import { Badge, Button, LayerCard, Switch } from '@nocoo/basalt';
 import { Collapsible, CollapsibleContent } from '@nocoo/basalt/components/collapsible';
+import { InputGroup } from '@nocoo/basalt/components/input-group';
 import { PageHeader } from '@nocoo/basalt/components/page-header';
 import {
   Select,
@@ -218,15 +219,17 @@ export function VoicePreviewContent() {
             </SelectContent>
           </Select>
         </div>
-        <div className="voice-search-field">
-          <Search size={15} aria-hidden="true" />
-          <Input
+        <InputGroup className="voice-search-field">
+          <InputGroup.Addon>
+            <Search aria-hidden="true" />
+          </InputGroup.Addon>
+          <InputGroup.Input
             aria-label="搜索音色"
             placeholder="搜索音色、风格…"
             value={filters.query}
             onChange={(e) => setFilters((cur) => ({ ...cur, query: e.target.value }))}
           />
-        </div>
+        </InputGroup>
       </div>
       <div className="voice-catalog-context">
         <p className="voice-sample-results" aria-live="polite">

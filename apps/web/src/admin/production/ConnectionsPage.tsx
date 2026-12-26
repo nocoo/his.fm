@@ -151,7 +151,7 @@ export function ConnectionsPage() {
         actions={
           <>
             <Button
-              variant="outline"
+              variant="ghost"
               size="icon"
               aria-label="刷新令牌列表"
               disabled={loading}

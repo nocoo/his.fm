@@ -34,10 +34,10 @@ const subscribe = (change: () => void) => {
 };
 const highlight = syntaxHighlighting(
   HighlightStyle.define([
-    { tag: tags.heading, color: 'hsl(var(--basalt-primary))', fontWeight: '600' },
+    { tag: tags.heading, color: 'hsl(var(--basalt-link))', fontWeight: '600' },
     { tag: tags.strong, fontWeight: '700' },
     { tag: tags.emphasis, fontStyle: 'italic' },
-    { tag: [tags.url, tags.link], color: 'hsl(var(--basalt-primary))' },
+    { tag: [tags.url, tags.link], color: 'hsl(var(--basalt-link))' },
     { tag: [tags.processingInstruction, tags.meta], color: 'hsl(var(--basalt-muted-foreground))' },
     { tag: tags.monospace, fontFamily: 'ui-monospace, monospace' },
   ]),
@@ -182,6 +182,7 @@ export function MarkdownEditor({
       {name && <input type="hidden" name={name} value={content} disabled={disabled} />}
       <div className="markdown-toolbar">
         <SegmentControl
+          appearance="surface"
           aria-label={`${label}显示方式`}
           value={display}
           onValueChange={setMode}
@@ -198,7 +199,7 @@ export function MarkdownEditor({
               <Button
                 key={toolLabel}
                 type="button"
-                size="icon"
+                size="icon-sm"
                 variant="ghost"
                 aria-label={toolLabel}
                 title={toolLabel}
@@ -220,7 +221,7 @@ export function MarkdownEditor({
               <Button
                 key={cmdLabel}
                 type="button"
-                size="icon"
+                size="icon-sm"
                 variant="ghost"
                 aria-label={cmdLabel}
                 title={cmdLabel}

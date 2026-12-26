@@ -83,7 +83,7 @@ function InfoPopover({
   return (
     <Popover>
       <PopoverTrigger asChild>
-        <Button variant="ghost" size="icon" className="studio-info-trigger" aria-label={label}>
+        <Button variant="ghost" size="icon-sm" className="studio-info-trigger" aria-label={label}>
           <CircleHelp size={14} />
         </Button>
       </PopoverTrigger>

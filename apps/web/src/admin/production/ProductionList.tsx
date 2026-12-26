@@ -233,7 +233,7 @@ export function ProductionList() {
               </ToggleGroupItem>
             </ToggleGroup>
             <Button
-              variant="outline"
+              variant="ghost"
               size="icon"
               aria-label="刷新节目库"
               disabled={loading}

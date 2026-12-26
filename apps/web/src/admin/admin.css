@@ -733,8 +733,6 @@ html.dark .admin-app a.admin-rail-mark {
   padding-top: var(--basalt-space-3);
 }
 .studio-info-trigger {
-  width: 26px;
-  height: 26px;
   color: hsl(var(--basalt-muted-foreground));
 }
 .studio-asset-meta,
@@ -1015,8 +1013,6 @@ html.dark .admin-app a.admin-rail-mark {
   gap: var(--basalt-space-1);
 }
 .markdown-tools button {
-  width: 32px;
-  height: 32px;
   flex: none;
 }
 .markdown-tool-divider {

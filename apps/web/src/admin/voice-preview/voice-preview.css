@@ -68,22 +68,10 @@
   opacity: 0.85;
 }
 .voice-search-field {
-  position: relative;
   width: 190px;
   min-width: 170px;
   flex-shrink: 0;
   margin-left: auto;
-}
-.voice-search-field > svg {
-  position: absolute;
-  top: 50%;
-  left: var(--basalt-space-card-sm);
-  transform: translateY(-50%);
-  color: var(--voice-muted);
-  pointer-events: none;
-}
-.voice-search-field input {
-  padding-left: 34px;
 }
 .voice-gender-dot {
   width: 8px;
