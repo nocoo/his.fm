@@ -4,6 +4,7 @@ import {
   AvatarImage,
   ContentIsland,
   Sidebar,
+  SidebarAction,
   SidebarBrand,
   SidebarDrawer,
   SidebarFooter,
@@ -19,7 +20,6 @@ import {
 } from '@nocoo/basalt';
 import { AppHeader, AppHeaderMenuButton, GitHubLink } from '@nocoo/basalt/components/app-header';
 import { AppMain, AppShell, AppSkipLink } from '@nocoo/basalt/components/app-shell';
-import { useSidebar } from '@nocoo/basalt/components/sidebar';
 import {
   AudioLines,
   AudioWaveform,
@@ -32,7 +32,7 @@ import {
   Search,
   Tags,
 } from '@nocoo/basalt/icons';
-import { type ReactNode, useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
+import { type ReactNode, useEffect, useId, useRef, useState } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router';
 import { BrandSymbol, Wordmark } from '../brand/Brand';
 import { ThemeFavicon } from '../brand/ThemeFavicon';
@@ -98,7 +98,6 @@ function AdminRail({
 }) {
   const { themeId, resolved } = useResolvedThemeId();
   const { pathname } = useLocation();
-  const { railCollapsed, width } = useSidebar();
   const [basaltDark, setBasaltDark] = useState(() => document.documentElement.classList.contains('dark'));
   useEffect(() => {
     const sync = () => setBasaltDark(document.documentElement.classList.contains('dark'));
@@ -108,13 +107,9 @@ function AdminRail({
     return () => observer.disconnect();
   }, []);
   const displayName = sessionDisplayName(session);
-  const siteEntryClass = 'admin-site-entry bg-basalt-primary text-basalt-primary-foreground';
   return (
     <Sidebar resizable={variant === 'desktop'}>
-      <SidebarHeader
-        className="admin-rail-header"
-        data-narrow-brand={!railCollapsed && width < 220 ? '' : undefined}
-      >
+      <SidebarHeader>
         <SidebarBrand
           logo={
             <Link
@@ -150,18 +145,15 @@ function AdminRail({
         />
       </SidebarHeader>
       <SidebarNav aria-label="工作室导航">
-        <SidebarItem
-          className={siteEntryClass}
-          href="/"
-          icon={<Globe size={16} strokeWidth={1.5} aria-hidden="true" />}
-          label="访问网站"
-        />
+        <SidebarAction variant="primary" href="/" icon={<Globe aria-hidden="true" />}>
+          访问网站
+        </SidebarAction>
         {NAV_GROUPS.map((group) => (
           <SidebarGroup label={group.label} key={group.label}>
             {group.items.map(({ href, label, icon: Icon, match }) => (
               <SidebarItem
                 key={href}
-                icon={<Icon size={16} strokeWidth={1.5} aria-hidden="true" />}
+                icon={<Icon aria-hidden="true" />}
                 label={label}
                 active={match ? match(pathname) : pathname === href}
                 onClick={() => onNavigate(href)}
@@ -175,7 +167,7 @@ function AdminRail({
           name={displayName}
           email={session.user.email}
           avatar={
-            <Avatar className="admin-user-avatar">
+            <Avatar>
               {session.user.avatar && <AvatarImage src={session.user.avatar} alt={displayName} />}
               <AvatarFallback>{sessionInitials(displayName)}</AvatarFallback>
             </Avatar>
@@ -199,13 +191,7 @@ export function AdminShell({ session, children }: { session: Session; children: 
   const [loggingOut, setLoggingOut] = useState(false);
   const menuButtonRef = useRef<HTMLButtonElement>(null);
   const drawerId = useId();
-  const currentBreadcrumb = useRef<HTMLSpanElement>(null);
   const breadcrumbs = adminBreadcrumbs(location.pathname, location.search);
-  // biome-ignore lint/correctness/useExhaustiveDependencies: Scroll only the breadcrumb strip after route changes.
-  useLayoutEffect(() => {
-    const trail = currentBreadcrumb.current?.closest('nav');
-    if (trail) trail.scrollLeft = trail.scrollWidth;
-  }, [location.pathname, location.search, compact]);
   useEffect(() => {
     const media = window.matchMedia('(max-width: 1199px)');
     const update = () => {
@@ -259,12 +245,7 @@ export function AdminShell({ session, children }: { session: Session; children: 
       )}
       <AppMain tabIndex={-1}>
         <AppHeader
-          className="admin-header"
-          breadcrumbs={breadcrumbs.map((item, i) => ({
-            ...item,
-            label:
-              i === breadcrumbs.length - 1 ? <span ref={currentBreadcrumb}>{item.label}</span> : item.label,
-          }))}
+          breadcrumbs={breadcrumbs}
           breadcrumbsLabel="面包屑导航"
           leading={
             compact ? (

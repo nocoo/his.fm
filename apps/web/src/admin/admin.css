@@ -19,10 +19,6 @@ html.dark:has(.admin-app) body {
 .admin-app :is(*, *::before, *::after) {
   box-sizing: border-box;
 }
-.admin-app :where(a:not(.basalt-ui)) {
-  color: inherit;
-  text-decoration: none;
-}
 .admin-app :is(h1, h2, p) {
   margin: 0;
 }
@@ -39,7 +35,7 @@ html.dark:has(.admin-app) body {
   flex: 1;
   display: flex;
   flex-direction: column;
-  padding: 0 var(--basalt-layout-sm, 0.75rem) var(--basalt-layout-sm, 0.75rem);
+  padding: 0 var(--basalt-space-layout-sm) var(--basalt-space-layout-sm);
 }
 .admin-content-island {
   position: relative;
@@ -54,46 +50,18 @@ html.dark:has(.admin-app) body {
   z-index: 0;
   border-radius: inherit;
 }
-:where(.admin-header) > div:first-child {
-  flex: 1;
-}
-.admin-header nav[aria-label="面包屑导航"] {
-  white-space: nowrap;
-  overflow-x: auto;
-  scrollbar-width: thin;
-  /* Keep macOS overlay scrollbars clear of breadcrumb hit targets. */
-  padding-block: var(--basalt-space-3);
-  padding-inline-end: var(--basalt-space-1);
-}
-:where(.admin-header nav[aria-label="面包屑导航"]) > span {
-  flex-shrink: 0;
-}
 .admin-page,
 .admin-editor-form {
   display: flex;
   flex-direction: column;
-  gap: var(--basalt-space-4);
+  gap: var(--basalt-space-layout);
 }
-html:has(.admin-app) .admin-app a.admin-rail-mark {
-  display: inline-flex;
-  align-items: center;
-  flex: none;
+.admin-app a.admin-rail-mark {
   color: var(--ink, hsl(var(--basalt-foreground)));
+  text-decoration: none;
 }
 html.dark .admin-app a.admin-rail-mark {
   color: #fff;
-}
-.admin-site-entry.admin-site-entry {
-  background-color: hsl(var(--basalt-primary));
-  color: hsl(var(--basalt-primary-foreground));
-}
-.admin-site-entry.admin-site-entry:is(:hover, :focus-visible) {
-  background-color: hsl(var(--basalt-primary-hover));
-  color: hsl(var(--basalt-primary-foreground));
-}
-.admin-user-avatar {
-  width: 30px;
-  height: 30px;
 }
 .admin-app
   :is(main, .admin-content-island, .studio-section, [role="tabpanel"]):is(
@@ -136,7 +104,9 @@ html.dark .admin-app a.admin-rail-mark {
   gap: 3px;
 }
 .admin-episode-cell a {
+  color: inherit;
   font-weight: 600;
+  text-decoration: none;
 }
 :where(.admin-episode-cell) a:hover {
   color: hsl(var(--basalt-primary));
@@ -307,66 +277,31 @@ html.dark .admin-app a.admin-rail-mark {
   letter-spacing: 0.12em;
   color: hsl(var(--basalt-muted-foreground));
 }
-.admin-rail-mark > .brand-symbol,
-.admin-rail-header [data-slot="sidebar-brand-logo"] {
-  width: 24px;
-  height: 24px;
-}
-.admin-rail-header [data-slot="sidebar-brand-logo"] {
-  margin-inline-start: 0;
-}
 .admin-rail-wordmark {
-  --brand-wordmark-width: 92px;
-  display: inline-flex;
-  flex: none;
-  color: inherit;
-}
-.admin-rail-wordmark .brand-wordmark,
-.admin-badge-strip .brand-wordmark {
+  display: flex;
+  align-items: center;
   width: 92px;
+  max-width: 100%;
+  color: inherit;
+  text-decoration: none;
 }
 .admin-rail-wordmark .brand-wordmark {
-  height: calc(92px * 170 / 600);
+  display: block;
+  width: 100%;
+  height: auto;
+}
+.admin-badge-strip .brand-wordmark {
+  width: 92px;
+  height: auto;
 }
 .admin-badge-mark .brand-symbol {
   width: 46px;
   height: 46px;
 }
-.admin-rail-header [data-slot="sidebar-brand-name"] {
-  display: flex;
-  align-items: center;
-  overflow: visible;
-}
-.admin-rail-header[data-narrow-brand],
-[data-basalt-sidebar][data-collapsed] .admin-rail-header {
-  position: relative;
-}
-.admin-rail-header[data-narrow-brand] {
-  height: 88px;
-  align-items: flex-start;
-}
-.admin-rail-header[data-narrow-brand] [data-slot="sidebar-brand"] {
-  position: static;
-  height: 27px;
-}
-.admin-rail-header[data-narrow-brand] [data-slot="sidebar-brand-copy"],
-[data-basalt-sidebar][data-collapsed] [data-slot="sidebar-brand-copy"],
 .studio-brief-overview[hidden],
 .studio-section[hidden],
 :where(.library-thumbnail) .library-cover-placeholder > span {
   display: none;
-}
-.admin-rail-header[data-narrow-brand] [data-slot="sidebar-brand-action"] {
-  position: absolute;
-  right: 8px;
-  bottom: 8px;
-  margin: 0;
-}
-[data-basalt-sidebar][data-collapsed] .admin-rail-header [data-slot="sidebar-brand-logo"] {
-  position: absolute;
-  top: 16px;
-  left: -2px;
-  margin: 0;
 }
 
 /* Studio primitives, library & production */
@@ -538,14 +473,6 @@ html.dark .admin-app a.admin-rail-mark {
 }
 .studio-stack summary {
   font-weight: 500;
-}
-.studio-environment > legend,
-.markdown-toolbar > fieldset > legend {
-  margin: 0;
-}
-.studio-environment > [data-slot="segment-control-viewport"],
-.markdown-toolbar [data-slot="segment-control-viewport"] {
-  padding-bottom: 0;
 }
 .studio-stage-footer {
   display: flex;
@@ -863,6 +790,8 @@ html.dark .admin-app a.admin-rail-mark {
   flex-direction: column;
   flex: 1;
   min-width: 0;
+  color: inherit;
+  text-decoration: none;
 }
 .library-card-main:focus-visible {
   outline: 2px solid hsl(var(--basalt-primary));
@@ -947,9 +876,6 @@ html.dark .admin-app a.admin-rail-mark {
   display: grid;
   grid-template-columns: minmax(0, 1fr) minmax(180px, 0.6fr);
   gap: var(--basalt-space-4);
-}
-.channel-sheet {
-  overflow: visible;
 }
 .channel-header-actions {
   display: flex;
@@ -1735,13 +1661,6 @@ html.dark .identity-specimen {
   object-position: 78% center;
 }
 
-.admin-app .studio-source-editor > header > div:first-child {
-  flex-wrap: nowrap;
-}
-.studio-source-editor > header > div:first-child > div:last-child:not(:first-child) {
-  order: -1;
-}
-
 /* Media & container queries */
 @container (max-width: 720px) {
   .markdown-tools {
@@ -1762,7 +1681,6 @@ html.dark .identity-specimen {
   }
 }
 @media (prefers-contrast: more) {
-  .admin-header nav[aria-label="面包屑导航"],
   .markdown-tools {
     scrollbar-width: auto;
   }

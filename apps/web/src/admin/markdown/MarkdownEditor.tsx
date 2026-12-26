@@ -182,7 +182,7 @@ export function MarkdownEditor({
       {name && <input type="hidden" name={name} value={content} disabled={disabled} />}
       <div className="markdown-toolbar">
         <SegmentControl
-          legend={<span className="sr-only">{label}显示方式</span>}
+          aria-label={`${label}显示方式`}
           value={display}
           onValueChange={setMode}
           options={[

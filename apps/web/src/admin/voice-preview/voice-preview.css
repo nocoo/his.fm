@@ -1,8 +1,5 @@
 .voice-preview-page,
 .voice-preview-options {
-  --basalt-primary: 140 18% 37%;
-  --basalt-primary-foreground: 0 0% 100%;
-  --basalt-ring: var(--basalt-primary);
   --voice-text: hsl(var(--basalt-foreground));
   --voice-muted: hsl(var(--basalt-muted-foreground));
   --voice-on-color: #fff;
@@ -18,8 +15,6 @@
   --voice-tag-neutral: color-mix(in srgb, var(--voice-neutral) 40%, #000);
 }
 [data-mode="dark"] :is(.voice-preview-page, .voice-preview-options) {
-  --basalt-primary: 140 20% 65%;
-  --basalt-primary-foreground: 0 0% 10%;
   --voice-card-tint: 8%;
 }
 .voice-preview-catalog {
@@ -143,7 +138,6 @@
   flex-direction: column;
   min-width: 0;
   min-height: 160px;
-  overflow: hidden;
   background: color-mix(in srgb, var(--voice-tint) var(--voice-card-tint), hsl(var(--basalt-secondary)));
 }
 .voice-sample-heading,

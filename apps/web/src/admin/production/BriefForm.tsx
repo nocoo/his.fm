@@ -106,7 +106,10 @@ export function BriefForm({
                 htmlFor="production-intent"
                 hint={
                   <>
-                    先遵循 <Link to="/admin/channel">全局提示词</Link>
+                    先遵循{' '}
+                    <Link className="studio-link" to="/admin/channel">
+                      全局提示词
+                    </Link>
                     ，再明确本期中心思想。素材用来支撑这个问题，而不是替你决定讲什么。
                   </>
                 }

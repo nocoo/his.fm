@@ -72,7 +72,7 @@ export function SourceEditor({
   const [error, setError] = useState('');
   const [removing, setRemoving] = useState(false);
   return (
-    <div className="admin-page studio-source-editor">
+    <div className="admin-page">
       <PageHeader
         title={
           <BackTitle

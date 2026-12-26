@@ -25,8 +25,7 @@ export function EnvironmentSwitch() {
   return (
     <>
       <SegmentControl
-        className="studio-environment"
-        legend={<span className="sr-only">工作室数据环境</span>}
+        aria-label="工作室数据环境"
         value={environment}
         disabled={pending}
         options={[

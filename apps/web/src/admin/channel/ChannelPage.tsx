@@ -281,7 +281,7 @@ function SlotTable({
                     />
                   </LayerCard>
                 )}
-                <LayerCard padding="none" className="channel-sheet">
+                <LayerCard padding="none">
                   <MarkdownEditor
                     key={`${vm.resetKey}-${selected.id}`}
                     id={`slot-body-${scopeId}-${selected.id}`}

@@ -1,7 +1,7 @@
 import { Button, LinkProvider, ThemeProvider, Toaster, TooltipProvider } from '@nocoo/basalt';
 import { LoadingScreen } from '@nocoo/basalt/components/loading-screen';
 import { AccentProvider } from '@nocoo/basalt/providers/accent';
-import type { AnchorHTMLAttributes, ReactNode } from 'react';
+import type { AnchorHTMLAttributes, ReactNode, Ref } from 'react';
 import { lazy, Suspense, useEffect, useLayoutEffect, useState } from 'react';
 import { Link, Navigate, Route, Routes } from 'react-router';
 import { BrandSymbol } from '../brand/Brand';
@@ -29,11 +29,15 @@ const StudioLoading = ({ label, className }: { label: string; className?: string
   <LoadingScreen className={className} label={label} mark={<BrandSymbol className="admin-loading-mark" />} />
 );
 
-function RouterLink({ href, ...props }: AnchorHTMLAttributes<HTMLAnchorElement> & { href: string }) {
+function RouterLink({
+  href,
+  ref,
+  ...props
+}: AnchorHTMLAttributes<HTMLAnchorElement> & { href: string; ref?: Ref<HTMLAnchorElement> }) {
   return /^(?:https?:|\/\/|mailto:|tel:)/.test(href) ? (
-    <a {...props} href={href} target="_blank" rel="noopener noreferrer" />
+    <a ref={ref} {...props} href={href} target="_blank" rel="noopener noreferrer" />
   ) : (
-    <Link {...props} to={href} />
+    <Link ref={ref} {...props} to={href} />
   );
 }
 
@@ -109,7 +113,9 @@ function SessionGate() {
         <h1>工作室暂时无法连接</h1>
         <p role="alert">{error}</p>
         <Button onClick={() => setAttempt(attempt + 1)}>重新连接</Button>
-        <Link to="/">返回 his.fm</Link>
+        <Link className="studio-link" to="/">
+          返回 his.fm
+        </Link>
       </main>
     );
   if (!session) return <StudioLoading label="正在打开工作室" />;
