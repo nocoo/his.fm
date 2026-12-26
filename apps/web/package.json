@@ -29,7 +29,7 @@
     "@lezer/highlight": "1.2.5",
     "@nocoo/basalt": "^3.10.0",
     "@takumi-rs/wasm": "2.23.2",
-    "@uiw/react-codemirror": "4.25.14",
+    "@uiw/react-codemirror": "4.25.15",
     "jose": "^6.3.1",
     "marked": "^18.4.2",
     "react": "19.3.1",
