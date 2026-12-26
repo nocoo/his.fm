@@ -1,7 +1,6 @@
 import {
   Button,
   Dialog,
-  DialogClose,
   DialogContent,
   DialogDescription,
   DialogHeader,
@@ -9,7 +8,7 @@ import {
   DialogTrigger,
   ScrollArea,
 } from '@nocoo/basalt';
-import { ImageOff, X } from '@nocoo/basalt/icons';
+import { ImageOff } from '@nocoo/basalt/icons';
 import { useRef, useState } from 'react';
 import { FramedCover } from '../../components/FramedCover';
 import type { ThemeId } from '../../shared/appearance';
@@ -112,16 +111,9 @@ function CoverPreview({
               <FramedCover {...cover} />
             </Button>
           </DialogTrigger>
-          <DialogContent className="appearance-cover-dialog">
+          <DialogContent size="xl" closeLabel="关闭封面预览" className="appearance-cover-dialog">
             <DialogHeader>
-              <div className="appearance-cover-dialog-heading">
-                <DialogTitle>{name} · 封面预览</DialogTitle>
-                <DialogClose asChild>
-                  <Button variant="ghost" size="icon" aria-label="关闭封面预览">
-                    <X size={16} strokeWidth={1.5} aria-hidden="true" />
-                  </Button>
-                </DialogClose>
-              </div>
+              <DialogTitle>{name} · 封面预览</DialogTitle>
               <DialogDescription>{source.title} · 节目库实时叠加预览</DialogDescription>
             </DialogHeader>
             <FramedCover {...cover} />

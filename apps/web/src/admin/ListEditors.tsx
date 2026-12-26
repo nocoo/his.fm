@@ -70,7 +70,7 @@ export function MentionsEditor({
       <LayerCard.Header>
         <strong>本期提到</strong>
       </LayerCard.Header>
-      <LayerCard.Body className="studio-stack studio-padding">
+      <LayerCard.Body className="studio-stack">
         <p className="admin-muted studio-prose">
           按播出顺序列出本期提到的人、作品或资料。每项需填写名称和一句话说明；链接可选。
         </p>
@@ -140,7 +140,7 @@ export function TopicsEditor({
       <LayerCard.Header>
         <strong>本期听点</strong>
       </LayerCard.Header>
-      <LayerCard.Body className="studio-stack studio-padding">
+      <LayerCard.Body className="studio-stack">
         <p className="admin-muted studio-prose">
           按节目顺序列出本期讲到的主题。标题用于目录与卡片预告，说明写展开后的内容；来源链接可留空。
         </p>

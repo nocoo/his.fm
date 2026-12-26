@@ -60,7 +60,7 @@ export function PublicationPanel({
       <LayerCard.Header>
         <strong>发布到你的平台</strong>
       </LayerCard.Header>
-      <LayerCard.Body className="studio-stack studio-padding">
+      <LayerCard.Body className="studio-stack">
         <p className="admin-muted">
           仅发布到 his.fm 时，选择「his.fm
           本站」并确认发布时间即可。若也在微信或小宇宙上线，复制内容完成手动发布后，回来记录真实链接和时间。确认发布会同步更新公开节目页。
@@ -207,7 +207,7 @@ export function PublicationPanel({
           <div className="studio-stack">
             <strong>发布记录</strong>
             {production.publications.map((pub) => (
-              <LayerCard.Well key={`${pub.platform}-${pub.version}`} className="studio-padding">
+              <LayerCard.Well key={`${pub.platform}-${pub.version}`}>
                 <a
                   className="studio-link"
                   href={pub.platform === 'site' ? `/episodes/${production.slug}` : pub.url}

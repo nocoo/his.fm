@@ -4,6 +4,7 @@ import {
   Dialog,
   DialogContent,
   DialogDescription,
+  DialogHeader,
   DialogTitle,
   Input,
   LayerCard,
@@ -41,9 +42,11 @@ function Preview({ object, close }: { object: StorageObject; close: () => void }
   const raster = isRaster(object);
   return (
     <Dialog open onOpenChange={(open) => !open && close()}>
-      <DialogContent size="lg" className="storage-preview">
-        <DialogTitle>资源预览</DialogTitle>
-        <DialogDescription className="studio-wrap">{object.key}</DialogDescription>
+      <DialogContent size="lg" closeLabel="关闭资源预览" className="storage-preview">
+        <DialogHeader>
+          <DialogTitle>资源预览</DialogTitle>
+          <DialogDescription className="studio-wrap">{object.key}</DialogDescription>
+        </DialogHeader>
         {raster && <img src={url} alt={object.key} onError={() => setFailed(true)} />}
         {object.kind === 'audio' && <AudioPlayer src={url} title={object.key} compact />}
         {object.kind === 'video' && (
@@ -147,7 +150,7 @@ export default function StoragePage() {
           </Button>
         }
       />
-      <StatGrid columns={3} className="storage-stats">
+      <StatGrid columns={3}>
         <StatCard
           title={vm.complete ? '总占用' : '已扫描占用'}
           value={formatBytes(summary.bytes)}
@@ -195,7 +198,7 @@ export default function StoragePage() {
         </LayerCard>
       )}
       <LayerCard padding="none">
-        <div className="storage-toolbar studio-stack studio-padding">
+        <LayerCard.Body className="storage-toolbar studio-stack">
           <div className="storage-filters">
             <Input
               aria-label="搜索资源"
@@ -250,7 +253,7 @@ export default function StoragePage() {
               清理 {selected.length} 个 · {formatBytes(selectedBytes)}
             </Button>
           </div>
-        </div>
+        </LayerCard.Body>
         <ul className="storage-list" aria-label="R2 资源列表" aria-busy={vm.loading}>
           {visible.slice((currentPage - 1) * 30, currentPage * 30).map((object) => {
             const Icon = icons[object.kind];
@@ -300,14 +303,15 @@ export default function StoragePage() {
             description={vm.loading ? '扫描结果会逐页出现。' : '可尝试调整筛选条件或重新扫描。'}
           />
         )}
-        <TablePager
-          className="studio-padding"
-          page={currentPage}
-          pageSize={30}
-          totalCount={visible.length}
-          onPageChange={setPage}
-          formatRange={() => `筛选后 ${visible.length} 个 · 第 ${currentPage} / ${pages} 页`}
-        />
+        <div className="storage-pager">
+          <TablePager
+            page={currentPage}
+            pageSize={30}
+            totalCount={visible.length}
+            onPageChange={setPage}
+            formatRange={() => `筛选后 ${visible.length} 个 · 第 ${currentPage} / ${pages} 页`}
+          />
+        </div>
       </LayerCard>
       {preview && <Preview key={preview.key} object={preview} close={() => setPreview(null)} />}
       {confirm && (

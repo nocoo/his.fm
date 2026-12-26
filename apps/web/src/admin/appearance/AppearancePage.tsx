@@ -138,7 +138,7 @@ export default function AppearancePage() {
                       <BrandLockup />
                       <span className="mini-heading">{theme.designSlogan}</span>
                     </div>
-                    <LayerCard.Body className="appearance-choice">
+                    <div className="appearance-choice">
                       <Radio
                         id={`appearance-${id}`}
                         value={id}
@@ -156,7 +156,7 @@ export default function AppearancePage() {
                       <span className="appearance-english">
                         {theme.english} · {theme.designStyle}
                       </span>
-                    </LayerCard.Body>
+                    </div>
                   </label>
                   <LayerCard.Body className="appearance-design-details">
                     <ul className="appearance-palette" aria-label={`${theme.name}配色`}>

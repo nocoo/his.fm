@@ -89,7 +89,7 @@ export function BriefForm({
             <LayerCard.Header>
               <strong>这一期想说什么</strong>
             </LayerCard.Header>
-            <LayerCard.Body className="studio-stack studio-padding">
+            <LayerCard.Body className="studio-stack">
               <Field label="节目标题" htmlFor="production-title" required>
                 <Input
                   id="production-title"
@@ -203,7 +203,7 @@ export function BriefForm({
             <LayerCard.Header>
               <strong>搜索与分享</strong>
             </LayerCard.Header>
-            <LayerCard.Body className="studio-stack studio-padding">
+            <LayerCard.Body className="studio-stack">
               <p className="admin-muted">
                 保存为制作资料，完成成品确认并显式发布后才更新公开页。分享图建议使用 1200 × 630 图片。
               </p>
@@ -216,7 +216,7 @@ export function BriefForm({
             </LayerCard.Body>
           </LayerCard>
           <LayerCard padding="none">
-            <LayerCard.Header className="studio-row">
+            <LayerCard.Header>
               <strong>原始素材 · {sources.length} / 30</strong>
               <Button
                 type="button"
@@ -233,7 +233,7 @@ export function BriefForm({
                 <Plus size={14} /> 添加素材
               </Button>
             </LayerCard.Header>
-            <LayerCard.Body className="studio-stack studio-padding">
+            <LayerCard.Body className="studio-stack">
               {!sources.length && (
                 <p className="admin-muted">添加文章链接、GitHub 仓库或文本。标记完成前至少需要一份素材。</p>
               )}
