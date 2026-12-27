@@ -34,6 +34,7 @@ import {
   publicationPlatforms,
   publicationSchema,
 } from '../src/shared/production';
+import { cachePurgeRequestSchema } from '../src/shared/public-runtime';
 import { seoOverrideSchema, siteSeoSchema, siteSeoUpdateSchema } from '../src/shared/seo';
 import { storageCleanupSchema, storageKinds } from '../src/shared/storage';
 import {
@@ -43,7 +44,6 @@ import {
 } from '../src/shared/voice-samples';
 import { tokenSchema } from './agent-tokens';
 import { bumperInputSchema, bumperUpdateSchema } from './bumpers';
-import { cachePurgeRequestSchema } from './public-cache';
 
 const s = z.string();
 const n = z.number();

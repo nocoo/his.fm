@@ -19,6 +19,7 @@ import {
   episodeThumbnailWidths,
 } from '../../src/shared/episode-art';
 import {
+  cachePurgeRequestSchema,
   CATALOGUE_PAGE_SIZE,
   catalogueCanonical,
   cataloguePageCount,
@@ -107,6 +108,9 @@ describe('shared public, episode, thumbnail and storage helpers', () => {
       `${origin}/media/episode-thumbnails/one/1/stillwood/480.webp`,
     );
     expect(publicContentRequestUrl(new Request(`${origin}/?_hisfm_r=r1&_hisfm_t=1`)).href).toBe(`${origin}/`);
+    expect(cachePurgeRequestSchema.parse({})).toEqual({ scope: 'pending' });
+    expect(cachePurgeRequestSchema.safeParse({ scope: 'pending', episodeIds: ['ep-1'] }).success).toBe(false);
+    expect(cachePurgeRequestSchema.safeParse({ scope: 'public', episodeIds: ['ep-1'] }).success).toBe(true);
 
     expect([null, '0', 'abc', '2'].map(parseCataloguePage)).toEqual([1, 1, 1, 2]);
     const items = Array.from({ length: 25 }, (_, i) => i + 1);

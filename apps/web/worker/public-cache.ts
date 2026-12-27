@@ -1,8 +1,8 @@
 import { createHash } from 'node:crypto';
-import { z } from 'zod';
 import { themeIdSchema } from '../src/shared/appearance';
 import type { Actor } from '../src/shared/production';
 import {
+  cachePurgeRequestSchema,
   PUBLIC_CACHE_REVISION_PARAM,
   PUBLIC_HTML_CACHE_CONTROL,
   PUBLIC_HTML_DELIVERY_CACHE_CONTROL,
@@ -25,17 +25,7 @@ export const PUBLIC_CACHE_TAG_FEED = 'public-feed';
 export const PUBLIC_CACHE_TAG_THUMB = 'public-thumb';
 export const PUBLIC_CACHE_PURGE_BATCH_SIZE = 20;
 
-const cachePurgeBodySchema = z
-  .strictObject({
-    scope: z.enum(['pending', 'public']).default('pending'),
-    episodeIds: z.array(z.string().trim().min(1).max(120)).max(20).optional(),
-  })
-  .refine((value) => value.scope === 'public' || !value.episodeIds?.length, {
-    message: '仅在 scope 为 public 时允许指定 episodeIds',
-    path: ['episodeIds'],
-  });
-
-export const cachePurgeRequestSchema = cachePurgeBodySchema;
+export { cachePurgeRequestSchema };
 
 export function episodeThumbnailTag(episodeId: string): string {
   if (/^[A-Za-z0-9_-]{1,64}$/.test(episodeId)) return `ep-a-${episodeId}`;
@@ -265,9 +255,9 @@ export async function routeCachePurge(
           headers: { 'Content-Type': 'application/json' },
           body: rawBody,
         }),
-        cachePurgeBodySchema,
+        cachePurgeRequestSchema,
       )
-    : cachePurgeBodySchema.parse({});
+    : cachePurgeRequestSchema.parse({});
   const tags =
     input.scope === 'public'
       ? [

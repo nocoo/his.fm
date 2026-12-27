@@ -1,3 +1,4 @@
+import { z } from 'zod';
 import type { PublicCategory } from './category';
 import type { Episode } from './episode';
 import type { SeoOverride, SiteSeo } from './seo';
@@ -16,6 +17,16 @@ export const PUBLIC_CACHE_REVISION_PARAM = '_hisfm_r';
 /** Independent render-version query param so immutable thumbnails survive Worker deployments. */
 export const PUBLIC_THUMBNAIL_RENDER_PARAM = '_hisfm_t';
 export const PUBLIC_THUMBNAIL_RENDER_REVISION = '1';
+
+export const cachePurgeRequestSchema = z
+  .strictObject({
+    scope: z.enum(['pending', 'public']).default('pending'),
+    episodeIds: z.array(z.string().trim().min(1).max(120)).max(20).optional(),
+  })
+  .refine((value) => value.scope === 'public' || !value.episodeIds?.length, {
+    message: '仅在 scope 为 public 时允许指定 episodeIds',
+    path: ['episodeIds'],
+  });
 
 export function withPublicCacheRevision(url: URL, revision: string): URL {
   const next = new URL(url);
