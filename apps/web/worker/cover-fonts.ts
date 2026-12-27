@@ -2,7 +2,7 @@ import manifest from '../public/brand/fonts/cover/manifest.json';
 import type { coverText } from '../src/shared/cover-composition';
 import { HttpError, readBytes } from './http';
 
-const maxFontBytes = 2 * 1024 * 1024;
+export const maxFontBytes = 4 * 1024 * 1024;
 
 type FontFace = { weight: number; file: string; bytes: number };
 type FontShard = { family: string; ranges: number[][]; faces: FontFace[] };

@@ -14,7 +14,7 @@ import {
   productionAudioMp3MaxBytes,
   productionPatchSchema,
 } from '../src/shared/production';
-import { PUBLIC_FEED_CACHE_CONTROL } from '../src/shared/public-runtime';
+import { PUBLIC_LLMS_CACHE_CONTROL } from '../src/shared/public-runtime';
 import { agentOpenApi } from './agent-contract';
 import { authenticateAgent } from './agent-tokens';
 import { buildLlmsTxt } from './discovery';
@@ -132,7 +132,7 @@ export async function routeDiscovery(request: Request, env?: Env): Promise<Respo
       headers: {
         ...headers,
         'Content-Type': 'text/markdown; charset=utf-8',
-        'Cache-Control': isLlms ? PUBLIC_FEED_CACHE_CONTROL : 'no-store',
+        'Cache-Control': isLlms ? PUBLIC_LLMS_CACHE_CONTROL : 'no-store',
         'X-Content-Type-Options': 'nosniff',
         ...(isLlms
           ? { ETag: `"${createHash('sha256').update(__BUILD_REVISION__).update(text).digest('hex')}"` }

@@ -34,6 +34,10 @@ describe('scoped OpenAPI contract', () => {
     for (const f of ['README.md', 'docs/agent-api.md'])
       expect(readFileSync(new URL(`../../../../${f}`, import.meta.url), 'utf8')).toContain(diag);
     expect(c.paths['/productions/{id}/assets/cover'].put?.summary).toContain(diag);
+    expect(c.paths['/productions/{id}/publications'].post?.summary).toContain(diag);
+    expect(c.paths['/cache/purge'].post?.['x-required-scopes']).toEqual(['publications:write']);
+    expect(reqSchema(c, '/cache/purge', 'post')?.properties).toHaveProperty('scope');
+    expect(reqSchema(c, '/cache/purge', 'post')?.properties).toHaveProperty('episodeIds');
 
     for (const r of ['productions', 'episodes'] as const) {
       const ep = c.paths[`/${r}/{id}/cover.png`];

@@ -2,6 +2,20 @@
 
 All notable changes to his.fm are documented here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions use the owner’s patch-only deployment policy in `AGENTS.md`, with the authoritative version in `package.json`.
 
+## 2.11.46 - 2026-12-27
+
+### Performance
+
+- Persist immutable R2 audio metadata (`audio_size_bytes`, `audio_mime_type`, `audio_meta_url`) in D1 (`0031_episode_audio_metadata.sql`) and eliminate per-episode R2 `HEAD` loops in `/feed.xml`, `/feeds/:category.xml`, and `/api/card`, with safe URL-matched fallback for mutable or unmigrated keys and write-ID fenced optimistic-lock child updates.
+- Extend internal `PublicContent` cache TTL for canonical HTML and RSS to 24 hours (`s-maxage=86400`) while preserving outer `private, no-cache` on nonce-bearing HTML and `max-age=300, s-maxage=300, stale-while-revalidate=600` on RSS; enable cross-version thumbnail caching (`_hisfm_t`) and narrow responsive thumbnail widths to `[240, 480, 960]` (`480.webp` default).
+- Narrow public cache invalidation to public-affecting mutations via deterministic `Cache-Tag` scoped purges (`public-html`, `public-feed`, and per-episode thumbnail tags), backed by bounded retries, a generation-fenced D1 `public_cache_pending_purges` queue, daily Cron replay, and `POST /{admin,agent}/cache/purge` recovery (`publications:write`).
+- Defer cover artwork pregeneration out of draft mutations to published artwork-affecting mutations only, and set production Worker observability log sampling to `headSamplingRate: 0.1`.
+
+### Fixed
+
+- Stop stripping `Cache-Control` to `no-store` on `304 Not Modified` responses inside `PublicContent` and the outer Worker gateway, and strip conditional headers plus internal `_hisfm_r`/`_hisfm_t` params cleanly before canonical routing.
+- Serialize admin PNG exports and public JPEG cover renders behind a shared isolate lock and raise the cover font shard budget from 2 MiB to 4 MiB, resolving HTTP `422` artwork failures for long Noto Serif SC episode titles.
+
 ## 2.11.45 - 2026-12-20
 
 ### Changed

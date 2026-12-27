@@ -81,7 +81,7 @@ Stillwood and Alpine Bloom's exported frames replace only the upper-left study w
 
 The export decoder accepts static PNG/JPEG/WebP originals up to **4 MiB**, **4,000,000 pixels**, and **8192 pixels per side**. These export limits are deliberately stricter than the existing 8 MiB production upload limit. Animated PNG/WebP, malformed headers, missing originals and unavailable font/frame assets fail explicitly. Actual pixel decoding can additionally reject corrupt image data. One composition per isolate bounds simultaneous WASM memory; contention returns 503 with `Retry-After: 1`, not a hidden queue.
 
-Takumi WASM renders the composition with static cover-only font shards from `/brand/fonts/cover/`. The loader selects only the required glyphs and exact weights, limits selected font bytes to 2 MiB, and reads them through ASSETS. These files are separate from browser variable fonts and are not embedded wholesale in the Worker. The renderer is freed after every request. Local memory measurements support the bounded export envelope but do not certify every input, total isolate memory or Workers Free CPU suitability.
+Takumi WASM renders the composition with static cover-only font shards from `/brand/fonts/cover/`. The loader selects only the required glyphs and exact weights, limits selected font bytes to 4 MiB, and reads them through ASSETS. These files are separate from browser variable fonts and are not embedded wholesale in the Worker. One shared isolate render lock serializes admin PNG exports and public JPEG renders before loading source images or font shards, returning 503 with `Retry-After: 1` on contention; the renderer is freed after every request. Local memory measurements support the bounded export envelope but do not certify every input, total isolate memory or Workers Free CPU suitability.
 
 The owner still reviews the generated original and the downloaded composition. The upload endpoint validates actual PNG/JPEG/WebP bytes and size; it does not claim to detect a frame visually.
 
@@ -105,10 +105,13 @@ URLs resolve to current versioned URLs: `art.jpg?v=<hash>` (optionally with
 `&size=N`) and `share.jpg?v=<hash>`.
 
 Uploading a clean cover through either the studio or
-`PUT /api/agent/productions/{id}/assets/cover?version=N` pregenerates the
-production's square podcast art and landscape share image as immutable generated
-R2 objects before publication. Publication and republication warm the linked
-episode's current artwork keys. Cover changes select new generated versions;
+`PUT /api/agent/productions/{id}/assets/cover?version=N` stores the immutable
+original without pregenerating draft artwork. Publication, republication,
+published standalone episode saves, category renames and website-theme changes
+warm the linked published episode's square podcast art and landscape share image
+as immutable generated R2 objects (batch renames and theme switches run
+best-effort in the background; any un-warmed episode renders lazily on first
+request). Cover changes select new generated versions;
 title, episode number, category and website-theme changes select new square-art
 versions when they affect the composition. Square art follows the selected
 website theme; landscape sharing remains theme-independent. Only generated
@@ -144,7 +147,7 @@ conditional 304s honor the same validators. HEAD reads cached GET metadata
 without a body; cold HEAD/304 may remain R2 metadata-only and do not populate
 the edge. Successful versioned responses and 304s include `x-hisfm-art`:
 `edge-hit`, `r2-hit` or `rendered`. Default 1400-square art and share images
-should be `r2-hit` after successful upload/publication warming, or `edge-hit`
+should be `r2-hit` after successful publication warming, or `edge-hit`
 if already cached; other sizes may render. Repeat GETs at the same edge can
 hit after asynchronous fill, but cache residency is not globally guaranteed.
 Plain and stale-version URLs retain no-store 302 redirects to preserve immediate

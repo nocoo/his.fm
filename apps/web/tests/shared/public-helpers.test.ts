@@ -30,6 +30,7 @@ import {
   filterIndexableEpisodes,
   isPublicEpisodeIndexable,
   PUBLIC_CACHE_REVISION_PARAM,
+  PUBLIC_THUMBNAIL_RENDER_PARAM,
   paginateList,
   parseCataloguePage,
   programmeColumnDescription,
@@ -37,6 +38,7 @@ import {
   publicContentRequestUrl,
   stripPublicCacheRevision,
   withPublicCacheRevision,
+  withThumbnailRenderRevision,
 } from '../../src/shared/public-runtime';
 import { iso8601Duration, siteSeoSchema } from '../../src/shared/seo';
 import { collectReferenceKeys, formatBytes, storageKind } from '../../src/shared/storage';
@@ -96,7 +98,15 @@ describe('shared public, episode, thumbnail and storage helpers', () => {
     const scoped = withPublicCacheRevision(url, 'rev1');
     expect(scoped.searchParams.get(PUBLIC_CACHE_REVISION_PARAM)).toBe('rev1');
     expect(stripPublicCacheRevision(scoped).href).toBe(url.href);
-    expect(publicContentRequestUrl(new Request(`${origin}/?_hisfm_r=r1`)).href).toBe(`${origin}/`);
+    const thumbScoped = withThumbnailRenderRevision(
+      new URL(`${origin}/media/episode-thumbnails/one/1/stillwood/480.webp`),
+      '1',
+    );
+    expect(thumbScoped.searchParams.get(PUBLIC_THUMBNAIL_RENDER_PARAM)).toBe('1');
+    expect(stripPublicCacheRevision(thumbScoped).href).toBe(
+      `${origin}/media/episode-thumbnails/one/1/stillwood/480.webp`,
+    );
+    expect(publicContentRequestUrl(new Request(`${origin}/?_hisfm_r=r1&_hisfm_t=1`)).href).toBe(`${origin}/`);
 
     expect([null, '0', 'abc', '2'].map(parseCataloguePage)).toEqual([1, 1, 1, 2]);
     const items = Array.from({ length: 25 }, (_, i) => i + 1);
@@ -207,8 +217,13 @@ describe('shared public, episode, thumbnail and storage helpers', () => {
       { id: 'ep/1', version: 7, coverUrl: 'https://f.no.mt/c.png' },
       'stillwood',
     );
-    expect(thumbs.src).toBe('/media/episode-thumbnails/ep%2F1/7/stillwood/320.webp');
-    expect(thumbs.srcSet?.split(', ')).toHaveLength(episodeThumbnailWidths.length);
+    expect(episodeThumbnailWidths).toEqual([240, 480, 960]);
+    expect(thumbs.src).toBe('/media/episode-thumbnails/ep%2F1/7/stillwood/480.webp');
+    expect(thumbs.srcSet).toBe(
+      '/media/episode-thumbnails/ep%2F1/7/stillwood/240.webp 240w, ' +
+        '/media/episode-thumbnails/ep%2F1/7/stillwood/480.webp 480w, ' +
+        '/media/episode-thumbnails/ep%2F1/7/stillwood/960.webp 960w',
+    );
     for (const coverUrl of [
       '/images/c.webp',
       'https://elsewhere.test/c.png',

@@ -1,6 +1,12 @@
 import { version } from '../../../package.json';
 import { themeFaviconSrc } from '../src/brand/themes';
-import { PUBLIC_HTML_CACHE_CONTROL, withPublicCacheRevision } from '../src/shared/public-runtime';
+import {
+  PUBLIC_FEED_DELIVERY_CACHE_CONTROL,
+  PUBLIC_HTML_DELIVERY_CACHE_CONTROL,
+  PUBLIC_THUMBNAIL_RENDER_REVISION,
+  withPublicCacheRevision,
+  withThumbnailRenderRevision,
+} from '../src/shared/public-runtime';
 import { discoveryLinks, routeAgent, routeDiscovery } from './agent-api';
 import { getAppearance } from './appearance';
 import { accessLogin, authenticate, enrichSession, isLocal, localLogin, logout } from './auth';
@@ -16,10 +22,12 @@ import { routeManagement } from './management';
 import { streamMedia } from './media';
 import {
   cacheablePublicRequest,
+  episodeThumbnailTag,
   freshPublicHtml,
-  invalidatesPublicContent,
   maybeRedirectCatalogueCategoryRequest,
   maybeRedirectCategoryFeedRequest,
+  publicCacheInvalidationPlan,
+  purgePublicCache,
   thumbnailRoute,
 } from './public-cache';
 import { maybeServePublicHtml } from './public-html';
@@ -82,12 +90,20 @@ async function route(request: Request, env: Env, url: URL, ctx?: ExecutionContex
     if (redirected) return redirected;
   }
   if (ctx && env.ENVIRONMENT !== 'local' && cacheablePublicRequest(request)) {
+    const cacheTargetUrl = thumbnailRoute.test(path)
+      ? withThumbnailRenderRevision(url, PUBLIC_THUMBNAIL_RENDER_REVISION)
+      : withPublicCacheRevision(url, __BUILD_REVISION__);
     const cached = await ctx.exports.PublicContent.fetch(
-      new Request(withPublicCacheRevision(url, __BUILD_REVISION__), { method: 'GET', redirect: 'manual' }),
+      new Request(cacheTargetUrl, { method: 'GET', redirect: 'manual' }),
     );
     const response = new Response(cached.body, cached);
+    response.headers.delete('Cache-Tag');
     response.headers.set('X-Public-Cache', cached.headers.get('CF-Cache-Status') ?? 'UNKNOWN');
-    if (feedRoute.test(path)) return conditionalFeedResponse(request, response);
+    if (feedRoute.test(path)) {
+      if (response.status === 200 || response.status === 304)
+        response.headers.set('Cache-Control', PUBLIC_FEED_DELIVERY_CACHE_CONTROL);
+      return conditionalFeedResponse(request, response);
+    }
     if (request.method === 'HEAD') {
       void response.body?.cancel();
       return new Response(null, response);
@@ -118,7 +134,12 @@ async function route(request: Request, env: Env, url: URL, ctx?: ExecutionContex
       }),
     );
   }
-  if (feedRoute.test(path)) return feedResponse(request, env);
+  if (feedRoute.test(path)) {
+    const res = await feedResponse(request, env);
+    if (res.status === 200 || res.status === 304)
+      res.headers.set('Cache-Control', PUBLIC_FEED_DELIVERY_CACHE_CONTROL);
+    return res;
+  }
   if (path === '/api/episodes') {
     if (request.method !== 'GET') throw new HttpError(405, '不支持这个请求方式');
     return json({ episodes: await listPublishedEpisodeSummaries(env.DB) });
@@ -237,13 +258,27 @@ export default {
   async fetch(request: Request, env: Env, ctx?: ExecutionContext): Promise<Response> {
     const url = new URL(request.url);
     let response = await respond(request, env, url, ctx);
-    if (ctx && env.ENVIRONMENT !== 'local' && invalidatesPublicContent(request, response)) {
-      try {
-        await ctx.exports.PublicContent.invalidate();
-      } catch (error) {
-        console.error(JSON.stringify({ event: 'public_cache_purge_failed', message: String(error) }));
-        response = new Response(response.body, response);
-        response.headers.set('X-Public-Cache', 'invalidation-failed');
+    if (ctx && env.ENVIRONMENT !== 'local') {
+      const plan = publicCacheInvalidationPlan(request, response);
+      if (plan) {
+        try {
+          const tags = [...plan.tags];
+          if (plan.productionId) {
+            const linked = await env.DB.prepare('SELECT id FROM episodes WHERE source_production_id = ?')
+              .bind(plan.productionId)
+              .first<{ id: string }>();
+            if (linked?.id) tags.push(episodeThumbnailTag(linked.id));
+          }
+          const purgeResult = await purgePublicCache(env, ctx, tags);
+          if (!purgeResult.ok) {
+            response = new Response(response.body, response);
+            response.headers.set('X-Public-Cache', 'invalidation-failed');
+          }
+        } catch (error) {
+          console.error(JSON.stringify({ event: 'public_cache_purge_failed', message: String(error) }));
+          response = new Response(response.body, response);
+          response.headers.set('X-Public-Cache', 'invalidation-failed');
+        }
       }
     }
     const html = response.headers.get('Content-Type')?.startsWith('text/html');
@@ -254,8 +289,8 @@ export default {
       response.status === 200 &&
       !url.pathname.startsWith('/admin') &&
       !url.pathname.startsWith('/login');
-    if (publicPage) headers.set('Cache-Control', PUBLIC_HTML_CACHE_CONTROL);
-    else if (html || (response.status >= 300 && response.status < 400))
+    if (publicPage) headers.set('Cache-Control', PUBLIC_HTML_DELIVERY_CACHE_CONTROL);
+    else if (html || (response.status >= 300 && response.status < 400 && response.status !== 304))
       headers.set('Cache-Control', 'no-store');
     if (url.protocol === 'https:') headers.set('Strict-Transport-Security', 'max-age=31536000');
     headers.set('X-Content-Type-Options', 'nosniff');
@@ -267,8 +302,17 @@ export default {
       headers.set('Content-Security-Policy', "base-uri 'none'; object-src 'none'; frame-ancestors 'none'");
     return new Response(response.body, { status: response.status, statusText: response.statusText, headers });
   },
-  async scheduled(_controller: ScheduledController, env: Env): Promise<void> {
+  async scheduled(_controller: ScheduledController, env: Env, ctx?: ExecutionContext): Promise<void> {
     if (env.ENVIRONMENT === 'local') return;
+    if (ctx) {
+      try {
+        await purgePublicCache(env, ctx, [], { backlogLimit: 100 });
+      } catch (error) {
+        console.error(
+          JSON.stringify({ event: 'scheduled_cache_purge_replay_failed', message: String(error) }),
+        );
+      }
+    }
     await runStorageGc(env);
   },
 } satisfies ExportedHandler<Env>;

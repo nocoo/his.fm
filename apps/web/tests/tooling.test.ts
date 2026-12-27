@@ -52,8 +52,14 @@ describe('Cloudflare configuration', () => {
     expect(production.env.ENVIRONMENT).toEqual({ type: 'text', value: 'production' });
     expect(local.domains).toEqual([]);
     expect(production.domains).toEqual(['his.fm', 'www.his.fm']);
-    expect(local.cache).toEqual({ enabled: false });
-    expect(production.cache).toEqual({ enabled: false });
+    expect(local.cache).toEqual({ enabled: false, crossVersionCache: false });
+    expect(production.cache).toEqual({ enabled: false, crossVersionCache: true });
+    expect(local.observability).toEqual({ enabled: false });
+    expect(production.observability).toEqual({
+      enabled: true,
+      headSamplingRate: 0.1,
+      logs: { enabled: true, headSamplingRate: 0.1, invocationLogs: true, persist: true },
+    });
     expect(local.exports).toEqual({
       PublicContent: { type: 'worker', cache: { enabled: false } },
     });

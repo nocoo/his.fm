@@ -43,6 +43,7 @@ import {
 } from '../src/shared/voice-samples';
 import { tokenSchema } from './agent-tokens';
 import { bumperInputSchema, bumperUpdateSchema } from './bumpers';
+import { cachePurgeRequestSchema } from './public-cache';
 
 const s = z.string();
 const n = z.number();
@@ -193,7 +194,7 @@ type Op = {
   'x-required-scopes'?: Scope[];
   'x-required-scopes-by-action'?: Record<string, Scope[]>;
   parameters?: Param[];
-  requestBody?: { required: true; content: Record<string, { schema: JsonSchema }> };
+  requestBody?: { required: boolean; content: Record<string, { schema: JsonSchema }> };
   responses: Record<string, ResponseDef>;
 };
 type Method = 'get' | 'head' | 'post' | 'put' | 'patch' | 'delete';
@@ -288,7 +289,7 @@ DELETE /categories/{id} deleteCategory categories:delete 204 | Delete an unrefer
 GET /productions/{id}/capabilities getProductionCapabilities productions:read | Discover valid actions and blocking reasons
 GET /productions/{id}/prompts getProductionPrompts productions:read,prompts:read | Read external research, script, cover and description prompts
 POST /productions/{id}/actions performProductionAction - | Submit/approve/revise/reopen by version; inline changes require productions:write.
-PUT /productions/{id}/assets/cover uploadProductionCover productions:write,storage:write | Upload clean unframed square raster original <=8 MiB; pregenerates theme art and 1200x630 share image.
+PUT /productions/{id}/assets/cover uploadProductionCover productions:write,storage:write | Upload clean unframed square raster original <=8 MiB; artwork derivatives pregenerate on publication.
 DELETE /productions/{id}/assets/cover detachProductionCover productions:write,storage:write | Detach cover by version; preserves R2 bytes and snapshots
 PUT /productions/{id}/assets/audio uploadProductionAudio productions:write,storage:write | Upload 24 kHz mono PCM16 WAV or MP3 <=7200s after script approval
 DELETE /productions/{id}/assets/audio detachProductionAudio productions:write,storage:write | Detach audio by version; reviewed assets require productions:reopen
@@ -324,6 +325,7 @@ GET /storage/object downloadStorageObject storage:read | Download private object
 HEAD /storage/object inspectStorageObject storage:read | Read exact object headers without bytes
 DELETE /storage/object deleteStorageObject storage:delete | Delete unused unprotected object older than 24h by version
 POST /storage/cleanup cleanupStorage storage:delete | Revalidate and clean up at most 50 scanned items
+POST /cache/purge purgePublicCache publications:write | Replay pending public cache purges or explicitly purge public HTML, RSS and optional episode thumbnails
 `;
 
 function buildStaticSpec() {
@@ -572,6 +574,10 @@ function buildStaticSpec() {
       params: [param('version', 'query', { type: 'string', minLength: 1, maxLength: 256 }, true)],
     },
     cleanupStorage: { res: cleanupRes, body: storageCleanupSchema },
+    purgePublicCache: {
+      body: { required: false, content: jc(toJson(cachePurgeRequestSchema, 'input')) },
+      res: toJson(z.object({ ok: b, purgedCount: n.int().min(0), remainingCount: n.int().min(0) })),
+    },
   };
 
   const paths: Record<string, PathItem> = {};
@@ -583,7 +589,9 @@ function buildStaticSpec() {
     const status = statusStr ? Number(statusStr) : 200;
     const ex = extras[operationId] ?? {};
     const summary =
-      operationId === 'uploadProductionCover' ? `${rawSummary} ${artworkDiagnostic}` : rawSummary;
+      operationId === 'uploadProductionCover' || operationId === 'recordPublication'
+        ? `${rawSummary} ${artworkDiagnostic}`
+        : rawSummary;
     if (!paths[path]) {
       const pathParams: Param[] = [
         ...(path.includes('{id}') ? [idParam] : []),

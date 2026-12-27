@@ -55,7 +55,7 @@ Editorial priority (matching runtime merge order): **Channel prompts → Categor
 
 - **Versioned Prompt Slots**: Channel and category levels each maintain an independent slot table (`append` and `override` merge modes, sorted by `order` then `id`). Writes require the collection `version` and return `409` on stale writes; default role IDs are `positioning`, `editor`, `collector`, `voice`, `cover`, `producer`, `brand`, and `skills` (skill names only, one per line). Limits: 64 slots per table, 120 chars per title, 120,000 chars per slot body, and 400,000 chars per table.
 - **Agent & Scoped APIs**: Routes under `/api/agent` enforce finite-grant scopes (`prompts:read`, `prompts:write`, `productions:write`, `storage:write` with no wildcards). Structured episodes use `episode_topics` / `episode_mentions`; audio uploads require an approved script and accept 24 kHz mono PCM16 WAV or MP3 (`<= 7,200s`).
-- **Pregenerated Cover & Share Artwork**: Uploading a clean 1400 × 1400 original (no text, logos, borders, or overlays; keep subjects near `x = 50%, y = 40%`, safe-area band `y = 13.75–66.25%`) via `PUT /api/agent/productions/{id}/assets/cover?version=N` pregenerates versioned square podcast art (1400–3000) and 1200 × 630 landscape share images in R2, reporting `x-hisfm-art: edge-hit | r2-hit | rendered`.
+- **Pregenerated Cover & Share Artwork**: Upload a clean 1400 × 1400 original (no text, logos, borders, or overlays; keep subjects near `x = 50%, y = 40%`, safe-area band `y = 13.75–66.25%`) via `PUT /api/agent/productions/{id}/assets/cover?version=N`; recording or updating a publication warms versioned square podcast art (1400–3000) and 1200 × 630 landscape share images in R2, reporting `x-hisfm-art: edge-hit | r2-hit | rendered`.
 - **Public SSR & Admin Studio**: Public routes render server-side with the Open Interval theme and no SPA fallback; `/admin` is protected by Cloudflare Access and same-origin `Origin` checks. Sample episode transcripts and research notes are archived under [`episodes/001-how-to-live-better/`](../episodes/001-how-to-live-better/transcript.md).
 
 ## Usage
@@ -70,7 +70,8 @@ External AI clients integrate over `/api/agent` to read prompt slots and upload 
 | `GET/PUT/POST /api/agent/categories/{id}/prompt-slots` | Read or replace a category prompt-slot table |
 | `PATCH/DELETE /api/agent/.../prompt-slots/{slotId}` | Incrementally update or delete one slot (requires current table `version`) |
 | `GET /api/agent/.../prompt-slots?slot=editor,collector` | Fetch merged Markdown `body` and version metadata ordered by `order` |
-| `PUT /api/agent/productions/{id}/assets/cover?version=N` | Upload clean cover art and pregenerate derived R2 artwork |
+| `PUT /api/agent/productions/{id}/assets/cover?version=N` | Upload clean cover art (derived R2 artwork warms on publication) |
+| `POST /api/agent/cache/purge` | Replay pending public cache purges or purge public HTML/RSS (`publications:write`) |
 
 Example prompt-slot payload (placeholder text, not production prompts):
 
@@ -98,7 +99,7 @@ See [prompts.md](prompts.md), [api-onboarding.md](api-onboarding.md), and [agent
 
 Cover and share artwork cache diagnostics contract (synced with OpenAPI):
 
-Successful versioned artwork responses and 304s include x-hisfm-art: edge-hit | r2-hit | rendered. After successful cover upload/publication warming, the first default 1400-square art or share GET should report r2-hit (pregenerated), not rendered (lazy fallback); an already warm edge may report edge-hit. Repeat GETs to the same full versioned URL at the same edge should become edge-hit after asynchronous cache fill, not globally guaranteed. Other sizes may render. HEAD reads cached GET metadata without a body and cannot warm the edge; cold HEAD/304 may use only R2 metadata without populating it. Conditional 304s honor the same ETag and Last-Modified validators.
+Successful versioned artwork responses and 304s include x-hisfm-art: edge-hit | r2-hit | rendered. After successful publication warming, the first default 1400-square art or share GET should report r2-hit (pregenerated), not rendered (lazy fallback); an already warm edge may report edge-hit. Repeat GETs to the same full versioned URL at the same edge should become edge-hit after asynchronous cache fill, not globally guaranteed. Other sizes may render. HEAD reads cached GET metadata without a body and cannot warm the edge; cold HEAD/304 may use only R2 metadata without populating it. Conditional 304s honor the same ETag and Last-Modified validators.
 
 ## Development
 

@@ -27,7 +27,11 @@ import {
   mintAgentToken,
 } from './worker-fixture';
 
-vi.mock('../../worker/cover-raster', () => ({ renderCoverJpeg: vi.fn(), renderCoverPng: vi.fn() }));
+vi.mock('../../worker/cover-raster', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../../worker/cover-raster')>()),
+  renderCoverJpeg: vi.fn(),
+  renderCoverPng: vi.fn(),
+}));
 vi.setConfig({ testTimeout: 30_000, hookTimeout: 30_000 });
 
 const origin = 'https://his.fm';
@@ -405,7 +409,7 @@ describe('episode art descriptors, cache prefixes and routing', () => {
 });
 
 describe('artwork pregeneration triggers and error handling', () => {
-  it('pregenerates affected records on production/episode/category/appearance mutations and isolates errors', async () => {
+  it('pregenerates only on published artwork-affecting mutations and isolates errors', async () => {
     mockRenderJpeg(64);
     await insertProd(readyFixture({ stage: 'production' }));
     const localEnv = { ...env, ENVIRONMENT: 'local' };
@@ -414,11 +418,13 @@ describe('artwork pregeneration triggers and error handling', () => {
       'productions:write',
       'storage:write',
       'appearance:write',
+      'episodes:write',
+      'episodes:publish',
     ]);
     const coverBytes = readFileSync(new URL('../../public/images/episode-01.webp', import.meta.url));
     const spy = vi.spyOn(pregeneration, 'pregenerateEpisodeArt');
 
-    // Agent cover upload + waitUntil on appearance update
+    // Draft production cover upload must NOT trigger pregeneration
     const up = await worker.fetch(
       new Request(`${devOrigin}/api/agent/productions/production-test/assets/cover?version=1`, {
         method: 'PUT',
@@ -428,15 +434,71 @@ describe('artwork pregeneration triggers and error handling', () => {
       localEnv,
     );
     expect(up.status).toBe(200);
-    expect(spy).toHaveBeenCalledWith(localEnv, devOrigin, '/productions/production-test/assets/cover');
+    expect(spy).not.toHaveBeenCalled();
 
-    // Category rename (nextId) passes new category ID; waitUntil schedules async
+    // Standalone published episode write triggers pregeneration even without episodes:read
+    const waitUntilEp = vi.fn();
+    const createdPub = await routeManagement(
+      new Request(`${devOrigin}/episodes`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          ...defaultEpisodeInput,
+          slug: 'write-only-pub',
+          episodeNumber: 55,
+          coverUrl: `https://f.no.mt/${coverKey}`,
+          status: 'published',
+          publishedAt: '2020-01-01T00:00:00.000Z',
+        }),
+      }),
+      localEnv,
+      '/episodes',
+      { kind: 'agent', name: 'Writer', scopes: ['episodes:write', 'episodes:publish'] },
+      { waitUntil: waitUntilEp } as unknown as ExecutionContext,
+    );
+    expect(createdPub?.status).toBe(201);
+    const createdId = ((await createdPub?.json()) as { episode: { id: string } }).episode.id;
+    expect(waitUntilEp).toHaveBeenCalledOnce();
+    await waitUntilEp.mock.calls[0][0];
+    expect(spy).toHaveBeenCalledWith(localEnv, devOrigin, `/episodes/${createdId}`);
+
+    // Featured toggle PATCH does NOT trigger pregeneration
+    spy.mockClear();
+    const featured = await routeManagement(
+      new Request(`${devOrigin}/episodes/${createdId}`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ version: 1, featured: true }),
+      }),
+      localEnv,
+      `/episodes/${createdId}`,
+      human,
+    );
+    expect(featured?.status).toBe(200);
+    expect(spy).not.toHaveBeenCalled();
+
+    // Category SEO-only update (unchanged name) does NOT trigger pregeneration
+    spy.mockClear();
+    const seoOnlyCat = await routeManagement(
+      new Request(`${devOrigin}/categories/life`, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ version: 1, seo: { description: '只改 SEO' } }),
+      }),
+      localEnv,
+      '/categories/life',
+      human,
+    );
+    expect(seoOnlyCat?.status).toBe(200);
+    expect(spy).not.toHaveBeenCalled();
+
+    // Category rename (name changed + nextId) triggers pregeneration with new canonical ID
     const waitUntil = vi.fn();
     const renamed = await routeManagement(
       new Request(`${devOrigin}/categories/life`, {
         method: 'PUT',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ version: 1, nextId: 'slow-life', name: '慢生活' }),
+        body: JSON.stringify({ version: 2, nextId: 'slow-life', name: '慢生活' }),
       }),
       localEnv,
       '/categories/life',
@@ -446,11 +508,49 @@ describe('artwork pregeneration triggers and error handling', () => {
     expect(renamed?.status).toBe(200);
     expect(waitUntil).toHaveBeenCalledOnce();
     await waitUntil.mock.calls[0][0];
+    expect(spy).toHaveBeenCalledWith(localEnv, devOrigin, '/categories/slow-life');
 
-    // Direct pregenerateEpisodeArt paths (appearance, episode, publication linked episode, unrelated, errors)
+    // Appearance update with SAME theme does NOT trigger; DIFFERENT theme DOES trigger
+    spy.mockClear();
+    const sameTheme = await routeManagement(
+      new Request(`${devOrigin}/appearance`, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ version: 1, theme: 'stillwood' }),
+      }),
+      localEnv,
+      '/appearance',
+      human,
+    );
+    expect(sameTheme?.status).toBe(200);
+    expect(spy).not.toHaveBeenCalled();
+    const diffTheme = await routeManagement(
+      new Request(`${devOrigin}/appearance`, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ version: 2, theme: 'interval' }),
+      }),
+      localEnv,
+      '/appearance',
+      human,
+    );
+    expect(diffTheme?.status).toBe(200);
+    expect(spy).toHaveBeenCalledWith(localEnv, devOrigin, '/appearance');
+
+    // Direct pregenerateEpisodeArt targets + publishedOnly filtering + error isolation
+    await env.DB.prepare(
+      `INSERT INTO episodes (id, slug, episode_number, title, summary, transcript, cover_url, category, status, published_at, created_at, updated_at)
+       VALUES ('future-ep', 'future-ep', 99, '未来期', '', '', ?, 'slow-life', 'published', '2999-01-01T00:00:00.000Z', 'now', 'now')`,
+    )
+      .bind(`https://f.no.mt/${coverKey}`)
+      .run();
+    const publishedOnly = await artRecords(env.DB, { resource: 'episodes', publishedOnly: true });
+    expect(publishedOnly.map((r) => r.id)).not.toContain('future-ep');
+
     const log = vi.spyOn(console, 'error').mockImplementation(() => {});
     await pregeneration.pregenerateEpisodeArt(env, origin, '/appearance');
     await pregeneration.pregenerateEpisodeArt(env, origin, '/episodes/one');
+    await pregeneration.pregenerateEpisodeArt(env, origin, '/productions/production-test/publications');
     await pregeneration.pregenerateEpisodeArt(env, origin, '/channel');
     vi.mocked(renderCoverJpeg).mockRejectedValueOnce(new Error('fail once'));
     await pregeneration.pregenerateEpisodeArt(env, origin, '/episodes/one');

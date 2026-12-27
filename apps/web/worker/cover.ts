@@ -16,8 +16,6 @@ const coverQuery = z.strictObject({
   version: z.coerce.number().int().positive().optional(),
 });
 const maxCoverBytes = 4 * 1024 * 1024;
-// ponytail: one render per isolate bounds WASM memory; use a queue if contention grows.
-let composing = false;
 
 export async function readAssetSvg(env: Pick<Env, 'ASSETS'>, origin: string, path: string) {
   const response = await env.ASSETS.fetch(new Request(new URL(path, origin)));
@@ -111,62 +109,62 @@ export async function routeCover(
   if (!source) throw new HttpError(409, '请先上传并保存干净封面原图');
   const category = await getCategory(env.DB, record.category);
   const copy = { title: record.title, episodeNumber: record.episodeNumber, categoryName: category.name };
-  if (composing)
-    return json(
+  const { CoverRenderBusyError, renderCoverPng, withCoverRenderLock } = await import('./cover-raster');
+  const busyResponse = (message: string) =>
+    json(
       {
-        error: '封面正在生成，请稍后重试',
+        error: message,
         code: 'unavailable',
         documentation: `${url.origin}/api/agent/instructions`,
       },
       503,
       { 'Retry-After': '1' },
     );
-  composing = true;
   try {
-    const response = await readCoverSourceStream(
-      env,
-      url.origin,
-      source,
-      maxCoverBytes,
-      '合成封面的原图不能超过 4 MiB，请先缩小干净原图',
-    );
-    const bytes = await readBytes(response, maxCoverBytes);
-    coverDimensions(bytes);
-    const { mime } = rasterType(bytes);
-    const [frame, { fonts, families }] = await Promise.all([
-      readAssetSvg(env, url.origin, themeCoverFrameSrc(query.data.theme)),
-      loadCoverFonts(env, url.origin, coverText(query.data.theme, copy)),
-    ]);
-    const svg = composeCoverSvg(
-      query.data.theme,
-      copy,
-      `data:${mime};base64,${Buffer.from(bytes).toString('base64')}`,
-      frame,
-      families,
-    );
-    let png: Uint8Array;
-    try {
-      const { renderCoverPng } = await import('./cover-raster');
-      png = await renderCoverPng(svg, fonts);
-    } catch (error) {
-      if (error instanceof HttpError) {
-        if (error.status === 503) return json({ error: error.message }, 503, { 'Retry-After': '1' });
-        throw error;
+    return await withCoverRenderLock(async () => {
+      const response = await readCoverSourceStream(
+        env,
+        url.origin,
+        source,
+        maxCoverBytes,
+        '合成封面的原图不能超过 4 MiB，请先缩小干净原图',
+      );
+      const bytes = await readBytes(response, maxCoverBytes);
+      coverDimensions(bytes);
+      const { mime } = rasterType(bytes);
+      const [frame, { fonts, families }] = await Promise.all([
+        readAssetSvg(env, url.origin, themeCoverFrameSrc(query.data.theme)),
+        loadCoverFonts(env, url.origin, coverText(query.data.theme, copy)),
+      ]);
+      const svg = composeCoverSvg(
+        query.data.theme,
+        copy,
+        `data:${mime};base64,${Buffer.from(bytes).toString('base64')}`,
+        frame,
+        families,
+      );
+      let png: Uint8Array;
+      try {
+        png = await renderCoverPng(svg, fonts);
+      } catch (error) {
+        if (error instanceof HttpError && error.status === 503) return busyResponse(error.message);
+        if (error instanceof HttpError) throw error;
+        throw new HttpError(422, '封面图片无法解码或排版，请检查原图后重试');
       }
-      throw new HttpError(422, '封面图片无法解码或排版，请检查原图后重试');
-    }
-    return new Response(new Uint8Array(png), {
-      headers: {
-        'Content-Type': 'image/png',
-        'Content-Length': String(png.byteLength),
-        'Content-Disposition': `attachment; filename="his-fm-ep-${String(record.episodeNumber).padStart(3, '0')}-${query.data.theme}.png"`,
-        'Cache-Control': 'private, no-store',
-        'X-Content-Type-Options': 'nosniff',
-        'X-Cover-Theme': query.data.theme,
-        'X-Resource-Version': String(record.version),
-      },
+      return new Response(new Uint8Array(png), {
+        headers: {
+          'Content-Type': 'image/png',
+          'Content-Length': String(png.byteLength),
+          'Content-Disposition': `attachment; filename="his-fm-ep-${String(record.episodeNumber).padStart(3, '0')}-${query.data.theme}.png"`,
+          'Cache-Control': 'private, no-store',
+          'X-Content-Type-Options': 'nosniff',
+          'X-Cover-Theme': query.data.theme,
+          'X-Resource-Version': String(record.version),
+        },
+      });
     });
-  } finally {
-    composing = false;
+  } catch (error) {
+    if (error instanceof CoverRenderBusyError) return busyResponse(error.message);
+    throw error;
   }
 }

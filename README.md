@@ -55,7 +55,7 @@ flowchart LR
 
 - **可版本化提示词槽**：频道与栏目各自维护独立槽位表（支持 `append` 追加与 `override` 覆盖，按 `order` 与 `id` 排序合并）。写入必须携带集合级 `version`，过期返回 `409`；初始角色 ID 为 `positioning`、`editor`、`collector`、`voice`、`cover`、`producer`、`brand`、`skills`（每行仅填技能名称）。每表上限 64 槽、标题 120 字、单槽正文 120,000 字、全表合计 400,000 字。
 - **Agent 与受限作用域 API**：路径基于 `/api/agent`，支持显式粒度权限（`prompts:read`、`prompts:write`、`productions:write`、`storage:write`，无通配符权限）。结构化单集使用 `episode_topics` / `episode_mentions`；音频仅在文稿批准后接受 24 kHz 单声道 PCM16 WAV 或 MP3（不超过 7,200 秒）。
-- **封面与分享图预生成**：通过 `PUT /api/agent/productions/{id}/assets/cover?version=N` 上传无文字/logo/边框的 1400 × 1400 原图（主体建议位于 `x = 50%, y = 40%`，安全区 `y = 13.75–66.25%`），发布前即在 R2 预生成方形播客封面（1400–3000）与 1200 × 630 横版分享图，并在响应头返回 `x-hisfm-art: edge-hit | r2-hit | rendered`。
+- **封面与分享图预生成**：通过 `PUT /api/agent/productions/{id}/assets/cover?version=N` 上传无文字/logo/边框的 1400 × 1400 原图（主体建议位于 `x = 50%, y = 40%`，安全区 `y = 13.75–66.25%`）；在记录或更新发布时于 R2 预生成方形播客封面（1400–3000）与 1200 × 630 横版分享图，并在响应头返回 `x-hisfm-art: edge-hit | r2-hit | rendered`。
 - **公开站点与管理后台**：公开页面采用服务端渲染与 Open Interval 视觉，无 SPA fallback；`/admin` 由 Cloudflare Access 与同源 `Origin` 校验保护。部分示例单集文稿与核查笔记归档于 [`episodes/001-how-to-live-better/`](episodes/001-how-to-live-better/transcript.md)。
 
 ## 使用
@@ -70,7 +70,8 @@ flowchart LR
 | `GET/PUT/POST /api/agent/categories/{id}/prompt-slots` | 读写栏目整张槽位表 |
 | `PATCH/DELETE /api/agent/.../prompt-slots/{slotId}` | 单槽增量修改（仍须带当前表 `version`） |
 | `GET /api/agent/.../prompt-slots?slot=editor,collector` | 获取按 `order` 合并后的 Markdown `body` 与版本信息 |
-| `PUT /api/agent/productions/{id}/assets/cover?version=N` | 上传干净封面原图并预生成 R2 派生图片 |
+| `PUT /api/agent/productions/{id}/assets/cover?version=N` | 上传干净封面原图（派生图于发布时预生成） |
+| `POST /api/agent/cache/purge` | 重放待清理公开缓存标签或显式刷新公开 HTML/RSS（`publications:write`） |
 
 提示词槽响应示例（占位正文，非生产提示词）：
 
@@ -98,7 +99,7 @@ flowchart LR
 
 封面与分享图缓存诊断契约（与 OpenAPI 同步）：
 
-Successful versioned artwork responses and 304s include x-hisfm-art: edge-hit | r2-hit | rendered. After successful cover upload/publication warming, the first default 1400-square art or share GET should report r2-hit (pregenerated), not rendered (lazy fallback); an already warm edge may report edge-hit. Repeat GETs to the same full versioned URL at the same edge should become edge-hit after asynchronous cache fill, not globally guaranteed. Other sizes may render. HEAD reads cached GET metadata without a body and cannot warm the edge; cold HEAD/304 may use only R2 metadata without populating it. Conditional 304s honor the same ETag and Last-Modified validators.
+Successful versioned artwork responses and 304s include x-hisfm-art: edge-hit | r2-hit | rendered. After successful publication warming, the first default 1400-square art or share GET should report r2-hit (pregenerated), not rendered (lazy fallback); an already warm edge may report edge-hit. Repeat GETs to the same full versioned URL at the same edge should become edge-hit after asynchronous cache fill, not globally guaranteed. Other sizes may render. HEAD reads cached GET metadata without a body and cannot warm the edge; cold HEAD/304 may use only R2 metadata without populating it. Conditional 304s honor the same ETag and Last-Modified validators.
 
 ## 开发
 

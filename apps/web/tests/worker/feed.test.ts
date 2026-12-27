@@ -356,4 +356,52 @@ describe('podcast feeds', () => {
     okQuery = false;
     await expect(buildRssFeed(db, origin, mediaBase, media().bucket)).rejects.toMatchObject({ status: 503 });
   });
+
+  it('uses zero-R2 fast path for persisted immutable audio metadata and falls back on mismatch or mutable keys', async () => {
+    const throwingHead = vi.fn(() => {
+      throw new Error('R2 head should not be called');
+    });
+    const throwingBucket = { head: throwingHead } as unknown as R2Bucket;
+
+    // Persisted MP3 metadata on immutable production key -> zero R2 HEAD calls
+    catalogue(ep({ audioUrl: `${mediaBase}/productions/p1/audio-1-abc.mp3` }));
+    rows[0].audioSizeBytes = 987654;
+    rows[0].audioMimeType = 'audio/mpeg';
+    rows[0].audioMetaUrl = `${mediaBase}/productions/p1/audio-1-abc.mp3`;
+    const fastXml = await buildRssFeed(db, origin, mediaBase, throwingBucket);
+    expect(throwingHead).not.toHaveBeenCalled();
+    expect(fastXml).toContain(
+      `<enclosure url="${mediaBase}/productions/p1/audio-1-abc.mp3" length="987654" type="audio/mpeg" />`,
+    );
+
+    // Persisted WAV metadata on immutable key -> excluded with zero R2 HEAD calls
+    catalogue(ep({ audioUrl: `${mediaBase}/productions/p1/audio-1-abc.wav` }));
+    rows[0].audioSizeBytes = 123456;
+    rows[0].audioMimeType = 'audio/wav';
+    rows[0].audioMetaUrl = `${mediaBase}/productions/p1/audio-1-abc.wav`;
+    expect(await buildRssFeed(db, origin, mediaBase, throwingBucket)).not.toContain('<item>');
+    expect(throwingHead).not.toHaveBeenCalled();
+
+    // URL mismatch falls back to R2.head()
+    catalogue(ep({ audioUrl: `${mediaBase}/productions/p1/audio-2-new.mp3` }));
+    rows[0].audioSizeBytes = 987654;
+    rows[0].audioMimeType = 'audio/mpeg';
+    rows[0].audioMetaUrl = `${mediaBase}/productions/p1/audio-1-old.mp3`;
+    const fallback = media(44444, 'audio/mpeg');
+    const fbXml = await buildRssFeed(db, origin, mediaBase, fallback.bucket);
+    expect(fallback.head).toHaveBeenCalledExactlyOnceWith('productions/p1/audio-2-new.mp3');
+    expect(fbXml).toContain('length="44444"');
+
+    // Mutable staging / voice-preview keys bypass persisted fast path and verify live
+    for (const key of ['uploads/tmp-1.mp3', 'reference/voices/sample.mp3']) {
+      catalogue(ep({ audioUrl: `${mediaBase}/${key}` }));
+      rows[0].audioSizeBytes = 99999;
+      rows[0].audioMimeType = 'audio/mpeg';
+      rows[0].audioMetaUrl = `${mediaBase}/${key}`;
+      const live = media(55555, 'audio/mpeg');
+      const liveXml = await buildRssFeed(db, origin, mediaBase, live.bucket);
+      expect(live.head).toHaveBeenCalledExactlyOnceWith(key);
+      expect(liveXml).toContain('length="55555"');
+    }
+  });
 });

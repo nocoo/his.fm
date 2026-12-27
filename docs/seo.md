@@ -23,17 +23,27 @@ even a caught `Function()` capability probe creates a CSP violation. Public
 stylesheets remain in the static entry so no-JavaScript pages retain their layout.
 
 The uncached gateway normalizes canonical URLs and strips request credentials
-before invoking the named `PublicContent` entrypoint. Native Workers Cache stores
-only successful public HTML templates and canonical RSS feeds (60 seconds), and versioned artwork
-derivatives (one hour). Each HTML delivery gets a fresh CSP nonce after the cache
-read and uses browser `no-store`; admin/API/authentication responses never enter
-this cache. Unknown queries bypass it. Successful episode, production, category,
-SEO and appearance mutations synchronously purge the owning entrypoint's cache.
-A purge failure is logged and exposed as `X-Public-Cache: invalidation-failed`;
-it does not falsely report that an already committed content write failed.
+and conditional headers before invoking the named `PublicContent` entrypoint.
+Native Workers Cache stores only successful public HTML templates and canonical
+RSS feeds (24 hours internal `s-maxage=86400`), and versioned artwork
+derivatives (one year `immutable`, surviving deployments via top-level
+`crossVersionCache` with an independent `_hisfm_t` render revision while HTML
+and RSS stay build-isolated via `_hisfm_r`). Each HTML delivery gets a fresh
+CSP nonce after the cache read and uses downstream `private, no-cache`; outer
+RSS uses `public, max-age=300, s-maxage=300, stale-while-revalidate=600`, and
+`304` responses preserve their `Cache-Control` and `ETag` validators.
+Admin/API/authentication responses never enter this cache; unknown queries
+bypass it. Public-affecting mutations (published episodes, publications,
+categories, SEO and appearance — never draft production edits or prompt slots)
+issue tag-scoped purges (`public-html`, `public-feed`, and per-episode thumbnail
+tags on edit/withdrawal/deletion) with bounded retry and a generation-fenced D1
+pending-purge queue replayed on later writes, daily Cron and
+`POST /{admin,agent}/cache/purge`. A purge failure is logged and exposed as
+`X-Public-Cache: invalidation-failed`; it does not falsely report that an
+already committed content write failed.
 
-Published R2 cover images use finite responsive WebP candidates at 160, 240, 320,
-480, 640 and 960 pixels. The theme and saved episode version are part of the URL.
+Published R2 cover images use finite responsive WebP candidates at 240, 480 and
+960 pixels (default fallback `480.webp`). The theme and saved episode version are part of the URL.
 Native Images crops to the same centered, bleed-adjusted artwork window as the
 frontend, so rectangular originals are not undersampled by `object-fit: cover`.
 It streams the original without modifying R2 or adding text/frames. Sources above
@@ -115,8 +125,9 @@ stay independent of both this fallback and the website theme; see `docs/appearan
 The public episode JPEG endpoints serve published, non-future episodes only.
 Stable record-ID URLs resolve to versioned URLs (`art.jpg?v=<hash>`, optionally
 with `&size=N`, and `share.jpg?v=<hash>`) backed by immutable generated R2 objects.
-Studio and Agent API cover uploads pregenerate production artwork before publication; publication
-and republication warm the linked episode's current keys. Square-art versions
+Publication, republication, published standalone episode saves, category renames
+and website-theme changes warm the linked published episode's current keys
+(draft uploads do not pregenerate artwork, and batch warming runs best-effort). Square-art versions
 follow relevant metadata and website-theme changes; landscape sharing remains
 theme-independent. Cache misses render and store generated outputs. Storage
 cleanup protects current generated versions and may reclaim superseded versions
@@ -230,12 +241,17 @@ entries within 10,000 characters, linking to full public notes. Transcripts stay
 private: the owner explicitly declined `podcast:transcript`, a recommended but
 optional element. No new transcript endpoint is exposed.
 
-RSS reads a narrow published-only D1 projection without transcripts or show notes.
-Canonical feeds share the existing PublicContent mutation purge and short TTL.
-The gateway strips credentials and conditional headers before the cache lookup;
-it applies content-derived ETags, conditional 304 responses and bodyless HEAD
-afterward. Query variants bypass the native cache. Local tests do not establish
-native edge HIT/purge behavior; verify that separately after deployment.
+RSS reads a narrow published-only D1 projection without transcripts or show notes,
+using persisted D1 audio byte lengths and MIME types (`audio_size_bytes`,
+`audio_mime_type`, `audio_meta_url`) for immutable R2 keys and falling back to
+R2 `HEAD` only when metadata is absent, URL-mismatched or mutable.
+Canonical feeds share the `PublicContent` 24-hour internal cache and tag-scoped
+mutation purge, while serving outer `max-age=300, s-maxage=300, stale-while-revalidate=600`
+headers. The gateway strips credentials and conditional headers before the cache
+lookup; it applies content-derived ETags, conditional 304 responses (preserving
+`Cache-Control`) and bodyless HEAD afterward. Query variants bypass the native
+cache. Local tests do not establish native edge HIT/purge behavior; verify that
+separately after deployment.
 
 References:
 

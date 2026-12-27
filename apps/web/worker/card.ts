@@ -4,8 +4,8 @@ import { episodeCanonicalUrl, formatEpisodeLabel, type PublicEpisode } from '../
 import { episodeThumbnailKey, episodeThumbnailWidths } from '../src/shared/episode-art';
 import { getAppearance } from './appearance';
 import { getCategory } from './categories';
-import { getEpisode, resolveCategoryAlias } from './episodes';
-import { absoluteMedia, enclosureForEpisode } from './feed';
+import { getPublishedEpisodeWithAudioMeta, resolveCategoryAlias } from './episodes';
+import { absoluteMedia, enclosureForEpisode, type PersistedAudioMeta } from './feed';
 import { HttpError } from './http';
 
 const corsHeaders = {
@@ -78,11 +78,12 @@ export async function buildEpisodeCard(
   const mediaBase = env.MEDIA_BASE_URL ?? 'https://f.no.mt';
   const resolvedCategory = await resolveCategoryAlias(env.DB, category);
   let episode: PublicEpisode;
+  let audioMeta: PersistedAudioMeta;
   try {
-    episode = (await getEpisode(env.DB, slug, true, undefined, {
+    ({ episode, audioMeta } = await getPublishedEpisodeWithAudioMeta(env.DB, slug, {
       category: resolvedCategory,
       origin,
-    })) as PublicEpisode;
+    }));
   } catch (error) {
     if (error instanceof HttpError && error.status === 404) return null;
     throw error;
@@ -90,7 +91,13 @@ export async function buildEpisodeCard(
   const [{ theme }, categoryRecord, enclosure] = await Promise.all([
     getAppearance(env.DB),
     getCategory(env.DB, resolvedCategory),
-    enclosureForEpisode(env.MEDIA, origin, mediaBase, episode, new Map()),
+    enclosureForEpisode(
+      env.MEDIA,
+      origin,
+      mediaBase,
+      { audioUrl: episode.audioUrl, ...audioMeta },
+      new Map(),
+    ),
   ]);
   const [paper, ink, accent] = themes[theme].palette;
   const dimensions = squareCoverDimensions(episode.coverUrl, origin, mediaBase);

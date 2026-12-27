@@ -4,12 +4,15 @@ import { projectPublicEpisode } from '../../src/shared/episode';
 import { getAppearance } from '../../worker/appearance';
 import { buildEpisodeCard, parseEpisodePageUrl, routeEpisodeCard } from '../../worker/card';
 import { getCategory } from '../../worker/categories';
-import { getEpisode, resolveCategoryAlias } from '../../worker/episodes';
+import { getPublishedEpisodeWithAudioMeta, resolveCategoryAlias } from '../../worker/episodes';
 import { enclosureForEpisode } from '../../worker/feed';
 import { HttpError } from '../../worker/http';
 import { episodeFixture } from './production-fixture';
 
-vi.mock('../../worker/episodes', () => ({ getEpisode: vi.fn(), resolveCategoryAlias: vi.fn() }));
+vi.mock('../../worker/episodes', () => ({
+  getPublishedEpisodeWithAudioMeta: vi.fn(),
+  resolveCategoryAlias: vi.fn(),
+}));
 vi.mock('../../worker/appearance', () => ({ getAppearance: vi.fn() }));
 vi.mock('../../worker/categories', () => ({ getCategory: vi.fn() }));
 vi.mock('../../worker/feed', async (orig) => ({
@@ -36,8 +39,8 @@ beforeEach(() => {
     updatedAt: '',
     updatedBy: '',
   });
-  vi.mocked(getEpisode).mockImplementation(async () =>
-    projectPublicEpisode(
+  vi.mocked(getPublishedEpisodeWithAudioMeta).mockImplementation(async () => ({
+    episode: projectPublicEpisode(
       episodeFixture({
         id: 'episode-1',
         version: 3,
@@ -53,7 +56,12 @@ beforeEach(() => {
       }),
       origin,
     ),
-  );
+    audioMeta: {
+      audioSizeBytes: 2048,
+      audioMimeType: 'audio/mpeg',
+      audioMetaUrl: '/media/audio.mp3',
+    },
+  }));
   vi.mocked(enclosureForEpisode).mockResolvedValue({
     url: `${mediaBase}/audio.mp3`,
     length: 2048,
@@ -90,9 +98,8 @@ describe('episode embed card', () => {
   });
 
   it('builds protocol v1 cards and handles GET/HEAD/OPTIONS/400/404', async () => {
-    expect(
-      await buildEpisodeCard(env({} as R2Bucket), origin, 'manager-notes', 'leave-a-note'),
-    ).toMatchObject({
+    const built = await buildEpisodeCard(env({} as R2Bucket), origin, 'manager-notes', 'leave-a-note');
+    expect(built).toMatchObject({
       v: 1,
       status: 'published',
       episode_label: '主理人手札 EP.03',
@@ -101,10 +108,24 @@ describe('episode embed card', () => {
       cover: {
         url: `${mediaBase}/covers/note.webp`,
         frame_svg: 'https://his.fm/brand/frames/interval.svg',
-        sizes: expect.arrayContaining([{ url: expect.stringContaining('/480.webp'), width: 480 }]),
       },
       theme: { name: themes.interval.name, accent: themes.interval.palette[2] },
     });
+    expect(((built?.cover as { sizes?: { width: number }[] }).sizes ?? []).map((s) => s.width)).toEqual([
+      240, 480, 960,
+    ]);
+    expect(enclosureForEpisode).toHaveBeenCalledWith(
+      expect.anything(),
+      origin,
+      mediaBase,
+      expect.objectContaining({
+        audioUrl: '/media/audio.mp3',
+        audioSizeBytes: 2048,
+        audioMimeType: 'audio/mpeg',
+        audioMetaUrl: '/media/audio.mp3',
+      }),
+      expect.any(Map),
+    );
     vi.mocked(enclosureForEpisode).mockResolvedValueOnce(null);
     expect(
       await buildEpisodeCard(env({} as R2Bucket), origin, 'manager-notes', 'leave-a-note'),
@@ -122,7 +143,7 @@ describe('episode embed card', () => {
     ).toBe(204);
     expect((await routeEpisodeCard(new Request('https://his.fm/api/card'), env())).status).toBe(400);
 
-    vi.mocked(getEpisode).mockRejectedValue(new HttpError(404, '这期节目不存在'));
+    vi.mocked(getPublishedEpisodeWithAudioMeta).mockRejectedValue(new HttpError(404, '这期节目不存在'));
     expect(await buildEpisodeCard(env({} as R2Bucket), origin, 'manager-notes', 'missing')).toBeNull();
     const missing = await routeEpisodeCard(
       new Request('https://his.fm/api/card?url=https://his.fm/episodes/manager-notes/missing'),

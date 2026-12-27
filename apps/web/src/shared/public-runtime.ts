@@ -2,13 +2,20 @@ import type { PublicCategory } from './category';
 import type { Episode } from './episode';
 import type { SeoOverride, SiteSeo } from './seo';
 
-export const PUBLIC_HTML_CACHE_CONTROL = 'public, max-age=0, s-maxage=300, stale-while-revalidate=86400';
-export const PUBLIC_FEED_CACHE_CONTROL = 'public, max-age=300, stale-while-revalidate=86400';
+export const PUBLIC_HTML_CACHE_CONTROL = 'public, max-age=0, s-maxage=86400, stale-while-revalidate=86400';
+export const PUBLIC_HTML_DELIVERY_CACHE_CONTROL = 'private, no-cache';
+export const PUBLIC_FEED_CACHE_CONTROL = 'public, max-age=300, s-maxage=86400, stale-while-revalidate=86400';
+export const PUBLIC_FEED_DELIVERY_CACHE_CONTROL =
+  'public, max-age=300, s-maxage=300, stale-while-revalidate=600';
+export const PUBLIC_LLMS_CACHE_CONTROL = 'public, max-age=300, stale-while-revalidate=3600';
 export const PUBLIC_RSS_ROBOTS = 'noindex';
 export const APPLE_PODCASTS_URL = 'https://podcasts.apple.com/us/podcast/his-fm/id6826007787';
 
-/** Internal query param that scopes Workers Cache entries to a deployment revision. */
+/** Internal query param that scopes HTML/RSS Workers Cache entries to a deployment revision. */
 export const PUBLIC_CACHE_REVISION_PARAM = '_hisfm_r';
+/** Independent render-version query param so immutable thumbnails survive Worker deployments. */
+export const PUBLIC_THUMBNAIL_RENDER_PARAM = '_hisfm_t';
+export const PUBLIC_THUMBNAIL_RENDER_REVISION = '1';
 
 export function withPublicCacheRevision(url: URL, revision: string): URL {
   const next = new URL(url);
@@ -16,9 +23,16 @@ export function withPublicCacheRevision(url: URL, revision: string): URL {
   return next;
 }
 
+export function withThumbnailRenderRevision(url: URL, revision = PUBLIC_THUMBNAIL_RENDER_REVISION): URL {
+  const next = new URL(url);
+  next.searchParams.set(PUBLIC_THUMBNAIL_RENDER_PARAM, revision);
+  return next;
+}
+
 export function stripPublicCacheRevision(url: URL): URL {
   const next = new URL(url);
   next.searchParams.delete(PUBLIC_CACHE_REVISION_PARAM);
+  next.searchParams.delete(PUBLIC_THUMBNAIL_RENDER_PARAM);
   return next;
 }
 

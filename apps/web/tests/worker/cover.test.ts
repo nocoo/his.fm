@@ -6,7 +6,7 @@ import type { Episode } from '../../src/shared/episode';
 import worker from '../../worker';
 import { coverSource, routeCover } from '../../worker/cover';
 import { loadCoverFonts } from '../../worker/cover-fonts';
-import { renderCoverPng } from '../../worker/cover-raster';
+import { renderCoverPng, withCoverRenderLock } from '../../worker/cover-raster';
 import { getEpisode, mutateEpisode } from '../../worker/episodes';
 import { HttpError } from '../../worker/http';
 import { routeManagement } from '../../worker/management';
@@ -24,7 +24,10 @@ import {
 } from './worker-fixture';
 
 vi.mock('../../worker/cover-fonts', () => ({ loadCoverFonts: vi.fn() }));
-vi.mock('../../worker/cover-raster', () => ({ renderCoverPng: vi.fn() }));
+vi.mock('../../worker/cover-raster', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../../worker/cover-raster')>()),
+  renderCoverPng: vi.fn(),
+}));
 vi.setConfig({ testTimeout: 30_000, hookTimeout: 30_000 });
 
 const production = readyFixture({ title: '下班后，还要追多少个 AI？' });
@@ -226,6 +229,8 @@ describe('cover source resolution and PNG export', () => {
     const busy = await routeCover(coverReq(), env, human, 'episodes', episode.id);
     expect(busy.status).toBe(503);
     expect(busy.headers.get('Retry-After')).toBe('1');
+    // Shared isolate lock also blocks concurrent public JPEG renderers while admin PNG export holds it
+    await expect(withCoverRenderLock(async () => 'blocked')).rejects.toMatchObject({ status: 503 });
     finish(PNG_1X1);
     expect((await first).status).toBe(200);
     expect(await getEpisode(env.DB, episode.id, false, human)).toEqual(episode);

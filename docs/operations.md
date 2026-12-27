@@ -62,13 +62,23 @@ canonical admin hostname; alternate hosts redirect before authentication.
 
 Only the named `PublicContent` entrypoint enables native Workers Cache. The
 default gateway remains uncached and supplies a fresh CSP nonce for each HTML
-delivery. Successful public HTML templates live for 60 seconds and versioned,
-theme-specific WebP thumbnails for one hour. Private/API/authentication responses
-never enter this cache. Successful content/SEO/appearance mutations purge this
-entrypoint synchronously. `X-Public-Cache: invalidation-failed` and the structured
+delivery. Internal public HTML templates and canonical RSS feeds live for 24
+hours (`s-maxage=86400`), while outer HTML serves `private, no-cache` and outer
+RSS serves `public, max-age=300, s-maxage=300, stale-while-revalidate=600`.
+Top-level `crossVersionCache: true` keeps immutable versioned WebP thumbnails
+(`240`/`480`/`960`, tagged with independent render revision `_hisfm_t`) warm
+across Worker deployments, while HTML and RSS stay isolated per deployment via
+`_hisfm_r`. Private/API/authentication responses never enter this cache.
+Public-affecting mutations trigger tag-scoped purges (`public-html`,
+`public-feed`, and per-episode thumbnail tags on edit/withdrawal/deletion) with
+bounded retry and a generation-fenced D1 `public_cache_pending_purges` queue
+replayed on later writes, daily Cron and `POST /{admin,agent}/cache/purge`.
+`X-Public-Cache: invalidation-failed` and the structured
 `public_cache_purge_failed` log mean the content write succeeded but the cache
-purge did not; read the current version before any further edit, rather than
-blindly replaying a successful write. Do not enable cross-version cache sharing.
+purge did not; read the current version before any further edit, or call
+`POST /{admin,agent}/cache/purge` (`{"scope": "public"}`) to recover without
+replaying the content write. Production observability logs use
+`headSamplingRate: 0.1` (10% sampling) to bound log ingestion volume.
 
 Verify real edge `X-Public-Cache`/`CF-Cache-Status` and repeated-request timings.
 `UNKNOWN` means no native cache status was supplied, not a proven miss or hit.
@@ -124,7 +134,7 @@ Owner APIs inherit Cloudflare Access authentication. External clients use the sa
 
 Cleanup and automatic GC re-read D1 references and R2 object metadata before deletion. They protect all production assets and owned media URLs in production text/sources, draft/published episode fields and mentions, site/episode/category SEO, global prompt, current bumper settings, current content-addressed `rendered/` prefixes, and retained historical media provenance. Static runtime protection is narrowed to exact manifest keys: theme/brand assets in `apps/web/src/brand/assets.json` (plus `images/episode-01.webp`) and voice samples in `apps/web/src/shared/data/voice-preview-manifest.json` — unreferenced archival PNGs under `images/brand/` or orphan WAVs under `reference/voices/` are no longer blanket-protected. Failed or unsuccessful reference-query batches fail closed and block deletion.
 
-**Soft-retention and automatic GC**: Production deploys a daily Worker Cron trigger (`0 3 * * *` UTC in `apps/web/cloudflare.config.ts`) running `runStorageGc`. Unreferenced `uploads/` staging keys stay protected for 24 hours after upload and are then auto-purged on the next Cron run. All other newly unreferenced objects (detached/superseded production assets, deleted bumpers, stale `rendered/` images, or unreferenced legacy files) are recorded in D1 `storage_gc_queue` on first unreferenced detection and kept for a **7-day grace window** so accidental deletions or cached CDN links can drain safely; if re-referenced within 7 days, they are dequeued automatically, otherwise Cron verifies references and object versions again and deletes up to 50 expired objects per run. Do not replace this with blind prefix-level R2 lifecycle expiration rules, which cannot verify D1 references.
+**Soft-retention and automatic GC**: Production deploys a daily Worker Cron trigger (`0 3 * * *` UTC in `apps/web/cloudflare.config.ts`) that replays any queued `public_cache_pending_purges` tags in bounded batches before running `runStorageGc`. Unreferenced `uploads/` staging keys stay protected for 24 hours after upload and are then auto-purged on the next Cron run. All other newly unreferenced objects (detached/superseded production assets, deleted bumpers, stale `rendered/` images, or unreferenced legacy files) are recorded in D1 `storage_gc_queue` on first unreferenced detection and kept for a **7-day grace window** so accidental deletions or cached CDN links can drain safely; if re-referenced within 7 days, they are dequeued automatically, otherwise Cron verifies references and object versions again and deletes up to 50 expired objects per run. Do not replace this with blind prefix-level R2 lifecycle expiration rules, which cannot verify D1 references.
 
 “Unused” means no detected in-app reference, not proof of no external use. Review externally shared links before confirming manual deletion. R2 has no conditional-delete primitive or transaction with D1: version checks catch changes since scanning but cannot serialize arbitrary concurrent external bucket writes or new references. Avoid simultaneous reference edits or external overwrites during cleanup. Uploads use unique immutable media keys. Deleting from R2 reclaims origin storage but does not purge already cached CDN copies. This module does not compress or replace existing media.
 

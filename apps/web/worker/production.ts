@@ -25,6 +25,7 @@ import {
   resolveProductionPatchEpisodeNumber,
 } from './episode-numbering';
 import { childStatements } from './episodes';
+import { normalizePersistedAudioMetadata } from './feed';
 import { HttpError, isUniqueConflict, json, readBytes, readJson, requireScope, versionQuery } from './http';
 import { rasterType } from './media-validation';
 import {
@@ -255,12 +256,18 @@ export async function publishProduction(
   const publishedAt = resolveEpisodePublishedAt(next.publications) ?? input.publishedAt;
   const seo = next.seo === undefined ? null : JSON.stringify(next.seo);
   const writeId = crypto.randomUUID();
+  const audioMeta = normalizePersistedAudioMetadata(
+    next.assets.audio?.url ?? null,
+    next.assets.audio?.size,
+    next.assets.audio?.mimeType,
+    next.assets.audio?.key ?? null,
+  );
   const snapshot = db
     .prepare(
-      `INSERT INTO episodes (id, slug, episode_number, title, summary, transcript, lead, research_note, credits, body, cover_url, category, tags, seo, duration_seconds, audio_url, status, featured, published_at, created_at, updated_at, source_production_id, version)
-      SELECT ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, COALESCE(?, '{}'), ?, ?, 'published', 0, ?, ?, ?, ?, 1
+      `INSERT INTO episodes (id, slug, episode_number, title, summary, transcript, lead, research_note, credits, body, cover_url, category, tags, seo, duration_seconds, audio_url, audio_size_bytes, audio_mime_type, audio_meta_url, status, featured, published_at, created_at, updated_at, source_production_id, write_id, version)
+      SELECT ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, COALESCE(?, '{}'), ?, ?, ?, ?, ?, 'published', 0, ?, ?, ?, ?, ?, 1
       WHERE EXISTS (SELECT 1 FROM productions WHERE id = ? AND version = ? AND json_extract(data, '$.events[#-1].id') = ?)
-      ON CONFLICT(source_production_id) DO UPDATE SET slug = excluded.slug, episode_number = excluded.episode_number, title = excluded.title, summary = excluded.summary, transcript = excluded.transcript, lead = excluded.lead, research_note = excluded.research_note, credits = excluded.credits, body = excluded.body, cover_url = excluded.cover_url, category = excluded.category, tags = excluded.tags, seo = COALESCE(?, episodes.seo), duration_seconds = excluded.duration_seconds, audio_url = excluded.audio_url, status = excluded.status, published_at = excluded.published_at, updated_at = excluded.updated_at, version = episodes.version + 1`,
+      ON CONFLICT(source_production_id) DO UPDATE SET slug = excluded.slug, episode_number = excluded.episode_number, title = excluded.title, summary = excluded.summary, transcript = excluded.transcript, lead = excluded.lead, research_note = excluded.research_note, credits = excluded.credits, body = excluded.body, cover_url = excluded.cover_url, category = excluded.category, tags = excluded.tags, seo = COALESCE(?, episodes.seo), duration_seconds = excluded.duration_seconds, audio_url = excluded.audio_url, audio_size_bytes = excluded.audio_size_bytes, audio_mime_type = excluded.audio_mime_type, audio_meta_url = excluded.audio_meta_url, status = excluded.status, published_at = excluded.published_at, updated_at = excluded.updated_at, write_id = excluded.write_id, version = episodes.version + 1`,
     )
     .bind(
       next.id,
@@ -279,10 +286,14 @@ export async function publishProduction(
       seo,
       next.assets.audio?.durationSeconds,
       next.assets.audio?.url,
+      audioMeta.audioSizeBytes,
+      audioMeta.audioMimeType,
+      audioMeta.audioMetaUrl,
       publishedAt,
       next.createdAt,
       next.updatedAt,
       next.id,
+      writeId,
       next.id,
       next.version,
       next.events.at(-1)?.id,
@@ -297,7 +308,7 @@ export async function publishProduction(
         db,
         next.id,
         { topics: next.topics ?? [], mentions: next.mentions ?? [] },
-        { productionId: next.id },
+        { productionId: next.id, writeId },
       ),
       ...publishSnapshotClaimSyncStatements(
         db,

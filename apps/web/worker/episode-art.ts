@@ -183,40 +183,42 @@ async function renderEpisodeArt(
   const height = theme ? size : 630;
   const renderWidth = Math.min(width, 1600);
   const renderHeight = Math.min(height, 1600);
-  const [frame, { fonts, families }, sourceRes] = await Promise.all([
-    readAssetSvg(env, origin, theme ? themeCoverFrameSrc(theme) : '/brand/stillwood-wordmark.svg'),
-    theme
-      ? loadCoverFonts(env, origin, coverText(theme, episode))
-      : Promise.resolve({ fonts: [], families: {} }),
-    readCoverSourceStream(env, origin, episode.coverUrl, maxSourceBytes, '封面原图不能超过 20 MB'),
-  ]);
-  let jpeg: Uint8Array;
-  try {
-    const artwork = theme ? coverArtwork(theme) : null;
-    const source = await env.IMAGES.input(sourceRes.body as ReadableStream<Uint8Array>)
-      .transform({
-        width: artwork ? Math.ceil((renderWidth * artwork.width) / coverDesignSize) : 1600,
-        height: artwork ? Math.ceil((renderHeight * artwork.height) / coverDesignSize) : 1600,
-        fit: artwork ? 'cover' : 'contain',
-      })
-      .output({ format: 'image/webp', quality: 95, anim: false });
-    const bytes = await readBytes(source.response(), maxSourceBytes);
-    const dataUrl = `data:image/webp;base64,${Buffer.from(bytes).toString('base64')}`;
-    const svg = theme
-      ? composeCoverSvg(theme, episode, dataUrl, frame, families)
-      : composeShareSvg(frame, { dataUrl, ...coverDimensions(bytes) });
-    const { renderCoverJpeg } = await import('./cover-raster');
-    jpeg = await renderCoverJpeg(svg, fonts, renderWidth, renderHeight);
-    if (width > renderWidth) {
-      const output = await env.IMAGES.input(new Blob([new Uint8Array(jpeg)]).stream())
-        .transform({ width, height, fit: 'squeeze' })
-        .output({ format: 'image/jpeg', quality: 90, anim: false });
-      jpeg = await readBytes(output.response(), maxSourceBytes);
+  const { renderCoverJpeg, withCoverRenderLock } = await import('./cover-raster');
+  const jpeg = await withCoverRenderLock(async () => {
+    const [frame, { fonts, families }, sourceRes] = await Promise.all([
+      readAssetSvg(env, origin, theme ? themeCoverFrameSrc(theme) : '/brand/stillwood-wordmark.svg'),
+      theme
+        ? loadCoverFonts(env, origin, coverText(theme, episode))
+        : Promise.resolve({ fonts: [], families: {} }),
+      readCoverSourceStream(env, origin, episode.coverUrl, maxSourceBytes, '封面原图不能超过 20 MB'),
+    ]);
+    try {
+      const artwork = theme ? coverArtwork(theme) : null;
+      const source = await env.IMAGES.input(sourceRes.body as ReadableStream<Uint8Array>)
+        .transform({
+          width: artwork ? Math.ceil((renderWidth * artwork.width) / coverDesignSize) : 1600,
+          height: artwork ? Math.ceil((renderHeight * artwork.height) / coverDesignSize) : 1600,
+          fit: artwork ? 'cover' : 'contain',
+        })
+        .output({ format: 'image/webp', quality: 95, anim: false });
+      const bytes = await readBytes(source.response(), maxSourceBytes);
+      const dataUrl = `data:image/webp;base64,${Buffer.from(bytes).toString('base64')}`;
+      const svg = theme
+        ? composeCoverSvg(theme, episode, dataUrl, frame, families)
+        : composeShareSvg(frame, { dataUrl, ...coverDimensions(bytes) });
+      let rendered = await renderCoverJpeg(svg, fonts, renderWidth, renderHeight);
+      if (width > renderWidth) {
+        const output = await env.IMAGES.input(new Blob([new Uint8Array(rendered)]).stream())
+          .transform({ width, height, fit: 'squeeze' })
+          .output({ format: 'image/jpeg', quality: 90, anim: false });
+        rendered = await readBytes(output.response(), maxSourceBytes);
+      }
+      return rendered;
+    } catch (error) {
+      if (error instanceof HttpError) throw error;
+      throw new HttpError(422, '封面图片无法解码或排版，请检查原图后重试');
     }
-  } catch (error) {
-    if (error instanceof HttpError) throw error;
-    throw new HttpError(422, '封面图片无法解码或排版，请检查原图后重试');
-  }
+  });
   const stored = await env.MEDIA.put(key, jpeg, {
     httpMetadata: { contentType: 'image/jpeg', cacheControl: 'public, max-age=31536000, immutable' },
     onlyIf: { etagDoesNotMatch: '*' },
@@ -228,16 +230,28 @@ async function renderEpisodeArt(
 
 export async function artRecords(
   db: D1Database,
-  filter?: { resource: 'episodes' | 'productions'; id?: string; category?: string },
+  filter?: { resource: 'episodes' | 'productions'; id?: string; category?: string; publishedOnly?: boolean },
 ) {
   const records: ArtRecord[] = [];
   if (!filter || filter.resource === 'episodes') {
+    const conditions: string[] = [];
+    const params: unknown[] = [];
+    if (filter?.id) {
+      conditions.push('e.id = ?');
+      params.push(filter.id);
+    } else if (filter?.category) {
+      conditions.push('e.category = ?');
+      params.push(filter.category);
+    }
+    if (filter?.publishedOnly) {
+      conditions.push("e.status = 'published' AND e.published_at <= ?");
+      params.push(new Date().toISOString());
+    }
+    const where = conditions.length ? ` WHERE ${conditions.join(' AND ')}` : '';
     const query = db.prepare(
-      `SELECT e.id, e.title, e.episode_number AS episodeNumber, e.cover_url AS coverUrl, c.name AS categoryName FROM episodes e JOIN categories c ON c.id = e.category${filter?.id ? ' WHERE e.id = ?' : filter?.category ? ' WHERE e.category = ?' : ''}`,
+      `SELECT e.id, e.title, e.episode_number AS episodeNumber, e.cover_url AS coverUrl, c.name AS categoryName FROM episodes e JOIN categories c ON c.id = e.category${where}`,
     );
-    const rows = await (
-      filter?.id ? query.bind(filter.id) : filter?.category ? query.bind(filter.category) : query
-    ).all<Omit<ArtRecord, 'resource'>>();
+    const rows = await (params.length ? query.bind(...params) : query).all<Omit<ArtRecord, 'resource'>>();
     if (!rows.success) throw new HttpError(503, '节目图片引用暂时无法读取');
     records.push(...rows.results.map((row) => ({ ...row, resource: 'episodes' as const })));
   }

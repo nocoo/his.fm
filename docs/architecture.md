@@ -23,13 +23,20 @@ Public section reveals use IntersectionObserver and CSS transitions, not an anim
 | `/media/*` | R2 streaming with HEAD, validators and single byte ranges |
 | `/media/episode-thumbnails/:id/:version/:theme/:width.webp` | Fixed artwork-only WebP derivatives of current published R2 covers |
 
-The default gateway is uncached. Canonical public page and thumbnail requests
-enter the named `PublicContent` entrypoint's native Workers Cache without user
-credentials. HTML templates live for 60 seconds; each delivery receives a fresh
-CSP nonce and downstream `no-store`. Relevant successful mutations purge the
-owning entrypoint. Static public CSS remains available before the deferred,
-jitless-configured browser bootstrap. See [SEO](seo.md) for cache and image
-boundaries, and [operations](operations.md) for edge verification.
+The default gateway is uncached. Canonical public page, RSS feed and thumbnail
+requests enter the named `PublicContent` entrypoint's native Workers Cache
+without user credentials or conditional headers. Internal HTML and RSS entries
+live for 24 hours (`s-maxage=86400`); each HTML delivery receives a fresh CSP
+nonce and downstream `private, no-cache`, while outer RSS uses 5-minute shared
+caching (`max-age=300, s-maxage=300, stale-while-revalidate=600`). Top-level
+`crossVersionCache` lets versioned immutable thumbnails (`_hisfm_t`) survive
+Worker deployments while HTML/RSS remain isolated by build revision (`_hisfm_r`).
+Public-affecting mutations trigger tag-scoped purges (`public-html`,
+`public-feed`, and per-episode thumbnail tags when an episode is edited,
+withdrawn or deleted), backed by bounded retries, a D1 pending-purge queue and
+`POST /{admin,agent}/cache/purge` recovery. Static public CSS remains available
+before the deferred, jitless-configured browser bootstrap. See [SEO](seo.md) for
+cache and image boundaries, and [operations](operations.md) for edge verification.
 
 Cloudflare Access JWTs are verified for signature, issuer, audience and expiry. An email header is never authentication. Human mutations require exact same-origin `Origin`. Bearer REST needs neither a browser session nor station enrollment. Public discovery does not establish authentication.
 

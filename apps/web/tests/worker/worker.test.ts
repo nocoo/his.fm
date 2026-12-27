@@ -2,8 +2,13 @@ import type { Miniflare } from 'miniflare';
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'bun:test';
 import { version } from '../../../../package.json';
 import type { Episode, EpisodeInput, PublicEpisode, PublicEpisodeSummary } from '../../src/shared/episode';
-import { PUBLIC_HTML_CACHE_CONTROL } from '../../src/shared/public-runtime';
+import {
+  PUBLIC_FEED_DELIVERY_CACHE_CONTROL,
+  PUBLIC_HTML_DELIVERY_CACHE_CONTROL,
+  PUBLIC_THUMBNAIL_RENDER_REVISION,
+} from '../../src/shared/public-runtime';
 import worker from '../../worker';
+import { publicContentResponse } from '../../worker/public-cache';
 import { brief } from './production-fixture';
 import {
   buildWorkerRequest,
@@ -492,7 +497,8 @@ describe('SSR, SEO, feeds, cards, sitemap, headers and PublicContent cache', () 
         context,
       );
       expect(r.headers.get('X-Public-Cache')).toBe('HIT');
-      expect(r.headers.get('Cache-Control')).toBe(PUBLIC_HTML_CACHE_CONTROL);
+      expect(r.headers.get('Cache-Control')).toBe(PUBLIC_HTML_DELIVERY_CACHE_CONTROL);
+      expect(r.headers.has('Cache-Tag')).toBe(false);
       const nonce = /'nonce-([^']+)'/.exec(r.headers.get('Content-Security-Policy') ?? '')?.[1] ?? '';
       nonces.add(nonce);
       expect(await r.text()).toBe(method === 'HEAD' ? '' : tpl.replace('__HISFM_CSP_NONCE__', nonce));
@@ -503,7 +509,61 @@ describe('SSR, SEO, feeds, cards, sitemap, headers and PublicContent cache', () 
       expect([...fwd.headers]).toEqual([]);
     }
 
-    entrypoint.fetch.mockClear();
+    // Real gateway -> publicContentResponse delegation for HTML, RSS, 304, HEAD and thumbnails
+    await env.MEDIA.put('productions/p-feed/ep.mp3', new Uint8Array([1, 2, 3, 4]), {
+      httpMetadata: { contentType: 'audio/mpeg' },
+    });
+    await env.DB.prepare(
+      "UPDATE episodes SET audio_url = '/media/productions/p-feed/ep.mp3', audio_size_bytes = 4, audio_mime_type = 'audio/mpeg', audio_meta_url = '/media/productions/p-feed/ep.mp3' WHERE id = ?",
+    )
+      .bind(pub.id)
+      .run();
+    entrypoint.fetch.mockImplementation(async (innerReq: Request) => {
+      const inner = await publicContentResponse(innerReq, prod);
+      const headers = new Headers(inner.headers);
+      headers.set('CF-Cache-Status', 'HIT');
+      return new Response(inner.body, { status: inner.status, headers });
+    });
+    const realFeed = await worker.fetch(new Request('https://his.fm/feed.xml'), prod, context);
+    expect(realFeed.status).toBe(200);
+    expect(realFeed.headers.get('X-Public-Cache')).toBe('HIT');
+    expect(realFeed.headers.get('Cache-Control')).toBe(PUBLIC_FEED_DELIVERY_CACHE_CONTROL);
+    expect(realFeed.headers.has('Cache-Tag')).toBe(false);
+    const feedEtag = realFeed.headers.get('ETag') ?? '';
+    expect(feedEtag).toMatch(/^"[a-f0-9]{64}"$/);
+
+    // Conditional 304 on RSS preserves PUBLIC_FEED_DELIVERY_CACHE_CONTROL (never clobbered to no-store)
+    const feed304 = await worker.fetch(
+      new Request('https://his.fm/feed.xml', { headers: { 'If-None-Match': feedEtag } }),
+      prod,
+      context,
+    );
+    expect(feed304.status).toBe(304);
+    expect(feed304.headers.get('Cache-Control')).toBe(PUBLIC_FEED_DELIVERY_CACHE_CONTROL);
+    expect(feed304.headers.get('ETag')).toBe(feedEtag);
+
+    // Category feed 200 and missing category feed 404 keep no-store
+    const catFeed = await worker.fetch(new Request('https://his.fm/feeds/learning.xml'), prod, context);
+    expect(catFeed.status).toBe(200);
+    expect(catFeed.headers.get('Cache-Control')).toBe(PUBLIC_FEED_DELIVERY_CACHE_CONTROL);
+    const missingFeed = await worker.fetch(new Request('https://his.fm/feeds/missing.xml'), prod, context);
+    expect(missingFeed.status).toBe(404);
+    expect(missingFeed.headers.get('Cache-Control')).toBe('no-store');
+
+    // /media/* 304 preserves Cache-Control instead of no-store
+    await env.MEDIA.put('covers/c.webp', 'bytes', { httpMetadata: { contentType: 'image/webp' } });
+    const mediaFirst = await worker.fetch(new Request('https://his.fm/media/covers/c.webp'), prod, context);
+    const media304 = await worker.fetch(
+      new Request('https://his.fm/media/covers/c.webp', {
+        headers: { 'If-None-Match': mediaFirst.headers.get('ETag') ?? '' },
+      }),
+      prod,
+      context,
+    );
+    expect(media304.status).toBe(304);
+    expect(media304.headers.get('Cache-Control')).not.toBe('no-store');
+
+    entrypoint.fetch.mockReset();
     await env.DB.prepare('INSERT INTO category_id_aliases VALUES (?,?)').bind('old-cat', 'learning').run();
     expect((await worker.fetch(req('/episodes?category=old-cat'), prod, context)).status).toBe(301);
     for (const u of ['http://his.fm/about?x=1', 'https://www.his.fm/about?x=1', 'https://his.fm/about/'])
@@ -518,17 +578,41 @@ describe('SSR, SEO, feeds, cards, sitemap, headers and PublicContent cache', () 
     expect((await worker.fetch(req('/'), env, context)).status).toBe(200);
     expect(entrypoint.fetch).not.toHaveBeenCalled();
 
+    // Thumbnail forwards independent _hisfm_t render revision (NOT _hisfm_r) and strips Cache-Tag
     entrypoint.fetch.mockResolvedValueOnce(
-      new Response('img', { headers: { 'Content-Type': 'image/webp' } }),
+      new Response('img', {
+        headers: { 'Content-Type': 'image/webp', 'Cache-Tag': 'public-thumb,ep-a-one' },
+      }),
     );
     const img = await worker.fetch(
-      new Request('https://his.fm/media/episode-thumbnails/one/1/stillwood/320.webp'),
+      new Request('https://his.fm/media/episode-thumbnails/one/1/stillwood/480.webp'),
       prod,
       context,
     );
     expect(img.headers.get('X-Public-Cache')).toBe('UNKNOWN');
+    expect(img.headers.has('Cache-Tag')).toBe(false);
+    expect(entrypoint.fetch.mock.calls[0][0].url).toBe(
+      `https://his.fm/media/episode-thumbnails/one/1/stillwood/480.webp?_hisfm_t=${PUBLIC_THUMBNAIL_RENDER_REVISION}`,
+    );
 
     const jwt = await token();
+    // Draft production creation does NOT trigger public cache purge
+    const draftProd = await worker.fetch(
+      new Request('https://his.fm/admin/api/productions', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Origin: 'https://his.fm',
+          'Cf-Access-Jwt-Assertion': jwt,
+        },
+        body: JSON.stringify(brief),
+      }),
+      prod,
+      context,
+    );
+    expect(draftProd.status).toBe(201);
+    expect(entrypoint.invalidate).not.toHaveBeenCalled();
+
     const cur = (await (await call('/admin/api/seo')).json()) as { seo: { version: number } };
     const putSeo = (v: number) =>
       worker.fetch(
@@ -545,7 +629,7 @@ describe('SSR, SEO, feeds, cards, sitemap, headers and PublicContent cache', () 
         context,
       );
     expect((await putSeo(cur.seo.version)).status).toBe(200);
-    expect(entrypoint.invalidate).toHaveBeenCalledOnce();
+    expect(entrypoint.invalidate).toHaveBeenCalledExactlyOnceWith(['public-html', 'public-feed']);
     expect((await putSeo(cur.seo.version)).status).toBe(409);
     expect(entrypoint.invalidate).toHaveBeenCalledOnce();
     entrypoint.invalidate.mockRejectedValueOnce(new Error('Purge down'));
@@ -558,5 +642,41 @@ describe('SSR, SEO, feeds, cards, sitemap, headers and PublicContent cache', () 
     } finally {
       errLog.mockRestore();
     }
+
+    // Pending purge rows persisted in D1 are drained by POST /admin/api/cache/purge and scheduled()
+    const pendingCount = await env.DB.prepare(
+      'SELECT COUNT(*) AS count FROM public_cache_pending_purges',
+    ).first<{ count: number }>();
+    expect(pendingCount?.count).toBe(2);
+    const recover = await worker.fetch(
+      new Request('https://his.fm/admin/api/cache/purge', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Origin: 'https://his.fm',
+          'Cf-Access-Jwt-Assertion': jwt,
+        },
+        body: JSON.stringify({ scope: 'pending' }),
+      }),
+      prod,
+      context,
+    );
+    expect(recover.status).toBe(200);
+    expect(await recover.json()).toEqual({ ok: true, purgedCount: 2, remainingCount: 0 });
+
+    // Cron scheduled() replays any pending purges before storage GC
+    await env.DB.prepare(
+      'INSERT INTO public_cache_pending_purges (tag, generation, failed_at) VALUES (?, ?, ?)',
+    )
+      .bind('public-feed', 'cron-gen', '2026-12-27T00:00:00.000Z')
+      .run();
+    await worker.scheduled?.({} as ScheduledController, prod, context);
+    expect(
+      (
+        await env.DB.prepare('SELECT COUNT(*) AS count FROM public_cache_pending_purges').first<{
+          count: number;
+        }>()
+      )?.count,
+    ).toBe(0);
   });
 });

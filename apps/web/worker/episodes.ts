@@ -24,6 +24,13 @@ import {
   episodeClaimReplaceStatements,
   resolveEpisodePatchEpisodeNumber,
 } from './episode-numbering';
+import {
+  EMPTY_AUDIO_META,
+  isImmutableAudioKey,
+  mediaObjectKey,
+  normalizePersistedAudioMetadata,
+  type PersistedAudioMeta,
+} from './feed';
 import { HttpError, isUniqueConflict, json, readJson, requireScope, versionQuery } from './http';
 import { getSiteSeo } from './seo-store';
 
@@ -42,6 +49,8 @@ const EPISODE_COLS = `id, version, source_production_id AS sourceProductionId, s
   title, summary, transcript, lead, research_note AS researchNote, credits, body, cover_url AS coverUrl,
   category, tags, seo, duration_seconds AS durationSeconds, audio_url AS audioUrl, status, featured,
   published_at AS publishedAt, created_at AS createdAt, updated_at AS updatedAt`;
+
+const EPISODE_AUDIO_META_COLS = `audio_size_bytes AS audioSizeBytes, audio_mime_type AS audioMimeType, audio_meta_url AS audioMetaUrl`;
 
 const HYDRATE_CHUNK_SIZE = 50;
 
@@ -209,6 +218,41 @@ export async function listAllEpisodes(db: D1Database, actor?: Actor): Promise<Ep
   return hydrateEpisodes(db, result.results);
 }
 
+export async function getPublishedEpisodeWithAudioMeta(
+  db: D1Database,
+  key: string,
+  options: { category?: string; origin?: string } = {},
+): Promise<{ episode: PublicEpisode; audioMeta: PersistedAudioMeta }> {
+  const origin = options.origin ?? 'https://his.fm';
+  const target = options.category
+    ? { category: await resolveCategoryAlias(db, options.category), slug: key }
+    : await findPublishedEpisodeBySlug(db, key);
+  const row = target
+    ? await db
+        .prepare(
+          `SELECT ${EPISODE_PUBLIC_DETAIL_COLS}, ${EPISODE_AUDIO_META_COLS} FROM episodes WHERE category = ? AND slug = ? AND status = 'published' AND published_at <= ?`,
+        )
+        .bind(target.category, target.slug, new Date().toISOString())
+        .first<Omit<EpisodeRow, 'transcript'> & PersistedAudioMeta>()
+    : null;
+  if (!row) throw new HttpError(404, '这期节目不存在');
+  const { audioSizeBytes, audioMimeType, audioMetaUrl, ...publicRow } = row;
+  const [[episode], site, categories] = await Promise.all([
+    hydrateEpisodes(db, [{ ...publicRow, transcript: '' }]),
+    getSiteSeo(db),
+    db.prepare('SELECT id, name FROM categories').all<{ id: string; name: string }>(),
+  ]);
+  const categoryName = categories.results.find((c) => c.id === episode.category)?.name ?? episode.category;
+  return {
+    episode: await withShareArtwork(projectPublicEpisode(episode, origin, { site, categoryName }), origin),
+    audioMeta: {
+      audioSizeBytes: audioSizeBytes ?? null,
+      audioMimeType: audioMimeType ?? null,
+      audioMetaUrl: audioMetaUrl ?? null,
+    },
+  };
+}
+
 export async function getEpisode(
   db: D1Database,
   key: string,
@@ -216,7 +260,6 @@ export async function getEpisode(
   actor?: Actor,
   options: { category?: string; origin?: string } = {},
 ): Promise<Episode | PublicEpisode> {
-  const origin = options.origin ?? 'https://his.fm';
   if (!publishedOnly) {
     if (!actor) throw new HttpError(403, 'Missing scope: episodes:read');
     requireScope(actor, 'episodes:read');
@@ -227,25 +270,7 @@ export async function getEpisode(
     if (!row) throw new HttpError(404, '这期节目不存在');
     return (await hydrateEpisodes(db, [row]))[0];
   }
-  const target = options.category
-    ? { category: await resolveCategoryAlias(db, options.category), slug: key }
-    : await findPublishedEpisodeBySlug(db, key);
-  const row = target
-    ? await db
-        .prepare(
-          `SELECT ${EPISODE_PUBLIC_DETAIL_COLS} FROM episodes WHERE category = ? AND slug = ? AND status = 'published' AND published_at <= ?`,
-        )
-        .bind(target.category, target.slug, new Date().toISOString())
-        .first<Omit<EpisodeRow, 'transcript'>>()
-    : null;
-  if (!row) throw new HttpError(404, '这期节目不存在');
-  const [[episode], site, categories] = await Promise.all([
-    hydrateEpisodes(db, [{ ...row, transcript: '' }]),
-    getSiteSeo(db),
-    db.prepare('SELECT id, name FROM categories').all<{ id: string; name: string }>(),
-  ]);
-  const categoryName = categories.results.find((c) => c.id === episode.category)?.name ?? episode.category;
-  return withShareArtwork(projectPublicEpisode(episode, origin, { site, categoryName }), origin);
+  return (await getPublishedEpisodeWithAudioMeta(db, key, options)).episode;
 }
 
 /** When a fence is given, the rows only change for the snapshot that fence produced. */
@@ -253,13 +278,62 @@ export function childStatements(
   db: D1Database,
   id: string,
   input: { topics?: EpisodeTopic[]; mentions?: Mention[] },
-  fence?: { productionId: string },
+  fence?: { productionId?: string; writeId?: string },
 ) {
-  const guard = fence ? ' AND EXISTS (SELECT 1 FROM episodes WHERE id = ? AND source_production_id = ?)' : '';
-  const insertGuard = fence
-    ? ' WHERE EXISTS (SELECT 1 FROM episodes WHERE id = ? AND source_production_id = ?)'
-    : '';
-  const gp = fence ? [id, fence.productionId] : [];
+  if (fence?.productionId && fence.writeId) {
+    const statements: D1PreparedStatement[] = [];
+    if (input.topics) {
+      statements.push(
+        db
+          .prepare(
+            'DELETE FROM episode_topics WHERE episode_id IN (SELECT id FROM episodes WHERE source_production_id = ? AND write_id = ?)',
+          )
+          .bind(fence.productionId, fence.writeId),
+        ...input.topics.map((topic, i) =>
+          db
+            .prepare(
+              'INSERT INTO episode_topics (episode_id, position, title, detail, source_urls) SELECT id, ?, ?, ?, ? FROM episodes WHERE source_production_id = ? AND write_id = ?',
+            )
+            .bind(
+              i + 1,
+              topic.title,
+              topic.detail,
+              JSON.stringify(topic.sourceUrls),
+              fence.productionId,
+              fence.writeId,
+            ),
+        ),
+      );
+    }
+    if (input.mentions) {
+      statements.push(
+        db
+          .prepare(
+            'DELETE FROM episode_mentions WHERE episode_id IN (SELECT id FROM episodes WHERE source_production_id = ? AND write_id = ?)',
+          )
+          .bind(fence.productionId, fence.writeId),
+        ...input.mentions.map((m, i) =>
+          db
+            .prepare(
+              'INSERT INTO episode_mentions (episode_id, position, name, description, url) SELECT id, ?, ?, ?, ? FROM episodes WHERE source_production_id = ? AND write_id = ?',
+            )
+            .bind(i + 1, m.name, m.description, m.url ?? null, fence.productionId, fence.writeId),
+        ),
+      );
+    }
+    return statements;
+  }
+  const guard = fence?.writeId
+    ? ' AND EXISTS (SELECT 1 FROM episodes WHERE id = ? AND write_id = ?)'
+    : fence?.productionId
+      ? ' AND EXISTS (SELECT 1 FROM episodes WHERE id = ? AND source_production_id = ?)'
+      : '';
+  const insertGuard = fence?.writeId
+    ? ' WHERE EXISTS (SELECT 1 FROM episodes WHERE id = ? AND write_id = ?)'
+    : fence?.productionId
+      ? ' WHERE EXISTS (SELECT 1 FROM episodes WHERE id = ? AND source_production_id = ?)'
+      : '';
+  const gp = fence?.writeId ? [id, fence.writeId] : fence?.productionId ? [id, fence.productionId] : [];
   const statements: D1PreparedStatement[] = [];
   if (input.topics) {
     statements.push(
@@ -311,7 +385,78 @@ function episodeValues(input: EpisodeInput, episodeNumber: number) {
   ];
 }
 
-export async function mutateEpisode(request: Request, db: D1Database, actor: Actor, id?: string) {
+export type EpisodeMutationContext = {
+  bucket?: R2Bucket;
+  origin: string;
+  mediaBase: string;
+  onArtAffectingMutation?: (episodeId: string) => void;
+};
+
+async function resolveEpisodeAudioMeta(
+  audioUrl: string | null,
+  current: (EpisodeRow & PersistedAudioMeta) | null,
+  media?: Pick<EpisodeMutationContext, 'bucket' | 'origin' | 'mediaBase'>,
+): Promise<PersistedAudioMeta> {
+  if (!audioUrl || !media) return EMPTY_AUDIO_META;
+  const key = mediaObjectKey(media.origin, media.mediaBase, audioUrl);
+  if (!key || !isImmutableAudioKey(key)) return EMPTY_AUDIO_META;
+  if (
+    current &&
+    current.audioUrl === audioUrl &&
+    current.audioMetaUrl === audioUrl &&
+    current.audioSizeBytes != null &&
+    current.audioMimeType != null
+  ) {
+    return {
+      audioSizeBytes: current.audioSizeBytes,
+      audioMimeType: current.audioMimeType,
+      audioMetaUrl: current.audioMetaUrl,
+    };
+  }
+  if (!media.bucket) return EMPTY_AUDIO_META;
+  try {
+    const head = await media.bucket.head(key);
+    if (!head) return EMPTY_AUDIO_META;
+    return normalizePersistedAudioMetadata(audioUrl, head.size, head.httpMetadata?.contentType, key);
+  } catch (error) {
+    console.error(
+      JSON.stringify({
+        event: 'episode_audio_meta_head_failed',
+        key,
+        message: error instanceof Error ? error.message : String(error),
+      }),
+    );
+    return EMPTY_AUDIO_META;
+  }
+}
+
+function episodeArtworkChanged(
+  previous: EpisodeRow | null,
+  next: Pick<EpisodeRow, 'status' | 'publishedAt' | 'title' | 'episodeNumber' | 'coverUrl' | 'category'>,
+  nowMs: number,
+) {
+  if (next.status !== 'published' || !next.publishedAt || Date.parse(next.publishedAt) > nowMs) return false;
+  if (!previous) return true;
+  const wasPublished =
+    previous.status === 'published' &&
+    Boolean(previous.publishedAt) &&
+    Date.parse(previous.publishedAt!) <= nowMs;
+  if (!wasPublished) return true;
+  return (
+    previous.title !== next.title ||
+    previous.episodeNumber !== next.episodeNumber ||
+    previous.coverUrl !== next.coverUrl ||
+    previous.category !== next.category
+  );
+}
+
+export async function mutateEpisode(
+  request: Request,
+  db: D1Database,
+  actor: Actor,
+  id?: string,
+  media?: EpisodeMutationContext,
+) {
   const respond = async (row: EpisodeRow, status = 200) =>
     json(
       {
@@ -329,7 +474,10 @@ export async function mutateEpisode(request: Request, db: D1Database, actor: Act
     throw new HttpError(405, '不支持这个请求方式');
   requireScope(actor, request.method === 'DELETE' ? 'episodes:delete' : 'episodes:write');
   const current = id
-    ? await db.prepare(`SELECT ${EPISODE_COLS} FROM episodes WHERE id = ?`).bind(id).first<EpisodeRow>()
+    ? await db
+        .prepare(`SELECT ${EPISODE_COLS}, ${EPISODE_AUDIO_META_COLS} FROM episodes WHERE id = ?`)
+        .bind(id)
+        .first<EpisodeRow & PersistedAudioMeta>()
     : null;
   if (id && !current) throw new HttpError(404, '这期节目不存在');
   if (request.method === 'PATCH') {
@@ -370,8 +518,10 @@ export async function mutateEpisode(request: Request, db: D1Database, actor: Act
   )
     requireScope(actor, 'episodes:publish');
   await getCategory(db, input.category);
-  const now = new Date().toISOString();
+  const nowDate = new Date();
+  const now = nowDate.toISOString();
   const writeId = crypto.randomUUID();
+  const audioMeta = await resolveEpisodeAudioMeta(input.audioUrl, current, media);
   if (id && current) {
     const episodeNumber = await resolveEpisodePatchEpisodeNumber(
       db,
@@ -386,11 +536,21 @@ export async function mutateEpisode(request: Request, db: D1Database, actor: Act
           `UPDATE episodes SET slug = ?, episode_number = ?, title = ?, summary = ?, transcript = ?,
             lead = ?, research_note = ?, credits = ?, body = ?, cover_url = ?, category = ?, tags = ?, seo = ?,
             duration_seconds = ?, audio_url = ?, status = ?, featured = ?, published_at = ?,
+            audio_size_bytes = ?, audio_mime_type = ?, audio_meta_url = ?,
             updated_at = ?, write_id = ?, version = version + 1
           WHERE id = ? AND version = ? AND source_production_id IS NULL`,
         )
-        .bind(...episodeValues(input, episodeNumber), now, writeId, id, expectedVersion),
-      ...childStatements(db, id, { topics: input.topics, mentions: input.mentions }),
+        .bind(
+          ...episodeValues(input, episodeNumber),
+          audioMeta.audioSizeBytes,
+          audioMeta.audioMimeType,
+          audioMeta.audioMetaUrl,
+          now,
+          writeId,
+          id,
+          expectedVersion,
+        ),
+      ...childStatements(db, id, { topics: input.topics, mentions: input.mentions }, { writeId }),
       ...(claimChanged
         ? episodeClaimReplaceStatements(db, id, expectedVersion + 1, writeId, input.category, episodeNumber)
         : []),
@@ -403,6 +563,7 @@ export async function mutateEpisode(request: Request, db: D1Database, actor: Act
         .bind(id)
         .first<EpisodeRow>();
       if (!row) throw new HttpError(409, '节目已被修改，请刷新后重试');
+      if (episodeArtworkChanged(current, row, nowDate.getTime())) media?.onArtAffectingMutation?.(row.id);
       return respond(row);
     } catch (error) {
       if (error instanceof HttpError) throw error;
@@ -421,13 +582,23 @@ export async function mutateEpisode(request: Request, db: D1Database, actor: Act
         .prepare(
           `INSERT INTO episodes (slug, episode_number, title, summary, transcript, lead, research_note,
             credits, body, cover_url, category, tags, seo, duration_seconds, audio_url, status, featured,
-            published_at, created_at, updated_at, write_id, id)
-          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING ${EPISODE_COLS}`,
+            published_at, audio_size_bytes, audio_mime_type, audio_meta_url, created_at, updated_at, write_id, id)
+          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING ${EPISODE_COLS}`,
         )
-        .bind(...episodeValues(input, episodeNumber), now, now, writeId, newId),
+        .bind(
+          ...episodeValues(input, episodeNumber),
+          audioMeta.audioSizeBytes,
+          audioMeta.audioMimeType,
+          audioMeta.audioMetaUrl,
+          now,
+          now,
+          writeId,
+          newId,
+        ),
     }),
     input.episodeNumber,
   );
-  await db.batch(childStatements(db, newId, { topics: input.topics, mentions: input.mentions }));
+  await db.batch(childStatements(db, newId, { topics: input.topics, mentions: input.mentions }, { writeId }));
+  if (episodeArtworkChanged(null, row, nowDate.getTime())) media?.onArtAffectingMutation?.(row.id);
   return respond(row, 201);
 }

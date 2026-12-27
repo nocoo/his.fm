@@ -10,6 +10,13 @@ import { listCategories } from './categories';
 import { HttpError } from './http';
 import { getSiteSeo } from './seo-store';
 
+export type PersistedAudioMime = 'audio/mpeg' | 'audio/wav';
+export type PersistedAudioMeta = {
+  audioSizeBytes: number | null;
+  audioMimeType: PersistedAudioMime | null;
+  audioMetaUrl: string | null;
+};
+
 type FeedEpisode = Pick<
   PublicEpisode,
   | 'id'
@@ -23,13 +30,15 @@ type FeedEpisode = Pick<
   | 'publishedAt'
   | 'coverUrl'
   | 'episodeNumber'
-> & { guid: string; categoryName: string };
+> &
+  PersistedAudioMeta & { guid: string; categoryName: string };
 
 async function feedEpisodes(db: D1Database, categoryId?: string): Promise<FeedEpisode[]> {
   const now = new Date().toISOString();
   const result = await db
     .prepare(
       `SELECT e.id, e.title, e.slug, e.category, e.summary, e.seo AS seoRaw, e.audio_url AS audioUrl,
+        e.audio_size_bytes AS audioSizeBytes, e.audio_mime_type AS audioMimeType, e.audio_meta_url AS audioMetaUrl,
         e.duration_seconds AS durationSeconds, e.published_at AS publishedAt, e.cover_url AS coverUrl,
         e.episode_number AS episodeNumber, c.name AS categoryName,
         COALESCE(e.rss_guid, 'urn:his.fm:episode:' || e.id) AS guid
@@ -116,13 +125,49 @@ function itemDescription(episode: FeedEpisode, link: string) {
   return result === start ? `${summary}${more}` : `${result}</ul>${more}`;
 }
 
+export const EMPTY_AUDIO_META: PersistedAudioMeta = {
+  audioSizeBytes: null,
+  audioMimeType: null,
+  audioMetaUrl: null,
+};
+
+export function isImmutableAudioKey(key: string): boolean {
+  return Boolean(key) && !key.startsWith('uploads/') && !key.startsWith('reference/voices/');
+}
+
+function normalizeAudioMimeType(audioUrl: string, contentType?: string): PersistedAudioMime | null {
+  const type = contentType?.split(';')[0]?.trim().toLowerCase();
+  if (type) return type === 'audio/mpeg' || type === 'audio/wav' ? type : null;
+  try {
+    const pathname = new URL(audioUrl, 'https://his.fm').pathname.toLowerCase();
+    if (pathname.endsWith('.mp3')) return 'audio/mpeg';
+    if (pathname.endsWith('.wav')) return 'audio/wav';
+    return null;
+  } catch {
+    return null;
+  }
+}
+
+export function normalizePersistedAudioMetadata(
+  audioUrl: string | null,
+  size: number | null | undefined,
+  contentType: string | null | undefined,
+  key: string | null,
+): PersistedAudioMeta {
+  if (!audioUrl || !key || !isImmutableAudioKey(key)) return EMPTY_AUDIO_META;
+  if (typeof size !== 'number' || !Number.isSafeInteger(size) || size <= 0) return EMPTY_AUDIO_META;
+  const mime = normalizeAudioMimeType(audioUrl, contentType ?? undefined);
+  if (!mime) return EMPTY_AUDIO_META;
+  return { audioSizeBytes: size, audioMimeType: mime, audioMetaUrl: audioUrl };
+}
+
 function enclosureMimeType(audioUrl: string, contentType?: string) {
   const type = contentType?.split(';')[0]?.trim().toLowerCase();
   if (type) return type === 'audio/mpeg' ? type : null;
   return new URL(audioUrl).pathname.toLowerCase().endsWith('.mp3') ? 'audio/mpeg' : null;
 }
 
-function mediaObjectKey(origin: string, mediaBase: string, audioUrl: string) {
+export function mediaObjectKey(origin: string, mediaBase: string, audioUrl: string) {
   if (!audioUrl.startsWith('/media/') && !/^https?:\/\//.test(audioUrl)) return null;
   try {
     const url = new URL(audioUrl, origin);
@@ -146,12 +191,28 @@ export async function enclosureForEpisode(
   bucket: R2Bucket | undefined,
   origin: string,
   mediaBase: string,
-  episode: Pick<PublicEpisode, 'audioUrl'>,
+  episode: Pick<PublicEpisode, 'audioUrl'> & Partial<PersistedAudioMeta>,
   cache: Map<string, Promise<R2Object | null>>,
 ) {
-  if (!episode.audioUrl || !bucket) return null;
+  if (!episode.audioUrl) return null;
   const key = mediaObjectKey(origin, mediaBase, episode.audioUrl);
   if (!key) return null;
+  if (
+    isImmutableAudioKey(key) &&
+    episode.audioMetaUrl === episode.audioUrl &&
+    typeof episode.audioSizeBytes === 'number' &&
+    Number.isSafeInteger(episode.audioSizeBytes) &&
+    episode.audioSizeBytes > 0 &&
+    (episode.audioMimeType === 'audio/mpeg' || episode.audioMimeType === 'audio/wav')
+  ) {
+    if (episode.audioMimeType === 'audio/wav') return null;
+    return {
+      url: absoluteMedia(origin, mediaBase, episode.audioUrl),
+      length: episode.audioSizeBytes,
+      type: 'audio/mpeg',
+    };
+  }
+  if (!bucket) return null;
   const pending = cache.get(key) ?? bucket.head(key);
   cache.set(key, pending);
   const head = await pending;

@@ -16,8 +16,14 @@ export default defineConfig(({ mode }) => {
       previewUrls: false,
       domains: local ? [] : ['his.fm', 'www.his.fm'],
       ...(!local ? { triggers: [triggers.scheduled({ schedule: '0 3 * * *' })] } : {}),
-      observability: { enabled: !local },
-      cache: { enabled: false },
+      observability: local
+        ? { enabled: false }
+        : {
+            enabled: true,
+            headSamplingRate: 0.1,
+            logs: { enabled: true, headSamplingRate: 0.1, invocationLogs: true, persist: true },
+          },
+      cache: { enabled: false, crossVersionCache: !local },
       exports: {
         PublicContent: exports.worker({ cache: { enabled: !local } }),
         ...(!local ? { AgentHub: exports.durableObject({ state: 'deleted' }) } : {}),

@@ -53,7 +53,7 @@ export async function artLocation(record: ArtRecord, theme: ThemeId | null, size
   };
 }
 
-export const episodeThumbnailWidths = [160, 240, 320, 480, 640, 960] as const;
+export const episodeThumbnailWidths = [240, 480, 960] as const;
 
 export function episodeThumbnailKey(
   source: string,
@@ -92,7 +92,7 @@ export function episodeThumbnailProps(
     return { src: episode.coverUrl };
   const path = `/media/episode-thumbnails/${encodeURIComponent(episode.id)}/${episode.version}/${theme}`;
   return {
-    src: `${path}/320.webp`,
+    src: `${path}/480.webp`,
     srcSet: episodeThumbnailWidths.map((w) => `${path}/${w}.webp ${w}w`).join(', '),
   };
 }

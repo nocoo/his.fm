@@ -3,7 +3,24 @@ import wasm from '@takumi-rs/wasm/takumi_wasm_bg.wasm';
 import { HttpError } from './http';
 
 let initialized = false;
+let renderSlotBusy = false;
 let rendering = false;
+
+export class CoverRenderBusyError extends HttpError {
+  constructor() {
+    super(503, '封面正在生成，请稍后重试');
+  }
+}
+
+export async function withCoverRenderLock<T>(fn: () => Promise<T>): Promise<T> {
+  if (renderSlotBusy) throw new CoverRenderBusyError();
+  renderSlotBusy = true;
+  try {
+    return await fn();
+  } finally {
+    renderSlotBusy = false;
+  }
+}
 
 export async function renderCoverPng(svg: string, fonts: Uint8Array[]): Promise<Uint8Array> {
   return renderCover(svg, fonts, 1600, 1600, 'png');

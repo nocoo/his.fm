@@ -25,11 +25,17 @@ export async function routeEpisodeThumbnail(
   ) {
     throw new HttpError(400, '缩略图尺寸或版本无效');
   }
+  let decodedEpisodeId: string;
+  try {
+    decodedEpisodeId = decodeURIComponent(episodeId);
+  } catch {
+    throw new HttpError(400, '节目编号无效');
+  }
   const artwork = coverArtwork(parsedTheme.data);
   const episode = await env.DB.prepare(
     "SELECT cover_url AS coverUrl FROM episodes WHERE id = ? AND version = ? AND status = 'published' AND published_at <= ?",
   )
-    .bind(episodeId, Number(version), new Date().toISOString())
+    .bind(decodedEpisodeId, Number(version), new Date().toISOString())
     .first<{ coverUrl: string }>();
   if (!episode) throw new HttpError(404, '这期节目不存在');
   const key = episodeThumbnailKey(episode.coverUrl, new URL(request.url).origin, env.MEDIA_BASE_URL);

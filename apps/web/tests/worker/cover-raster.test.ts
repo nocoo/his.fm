@@ -96,11 +96,25 @@ describe('cover font loading and Takumi WASM rasterization', () => {
     fetch.mockResolvedValueOnce(new Response(new Uint8Array([0])));
     await expect(loadCoverFonts(fEnv, origin, slots('noto-sans-sc', 500, '中'))).rejects.toThrow('不完整');
     fetch.mockResolvedValueOnce(
-      new Response(new Uint8Array([0]), { headers: { 'Content-Length': String(2 * 1024 * 1024) } }),
+      new Response(new Uint8Array([0]), { headers: { 'Content-Length': String(4 * 1024 * 1024 + 1) } }),
     );
     await expect(loadCoverFonts(fEnv, origin, slots('noto-sans-sc', 500, 'A'))).rejects.toMatchObject({
       status: 413,
     });
+    // Realistic 23-shard Noto Serif SC title (>2 MiB, matching live #15/#19) loads within 4 MiB budget
+    const longSerifTitle = '从被动回答到主动预判：下一代个人助理如何重塑工作节奏、协作边界与数字信任架构观察';
+    const loadedSerif = await loadCoverFonts(
+      fEnv,
+      origin,
+      coverText('stillwood', {
+        title: longSerifTitle,
+        episodeNumber: 15,
+        categoryName: '看看外面',
+      }),
+    );
+    const serifBytes = loadedSerif.fonts.reduce((sum, f) => sum + f.byteLength, 0);
+    expect(serifBytes).toBeGreaterThan(2 * 1024 * 1024);
+    expect(serifBytes).toBeLessThanOrEqual(4 * 1024 * 1024);
     await renderCoverPng(svg('sans-serif', ''), []);
     const renderer = new Renderer();
     try {
@@ -170,16 +184,35 @@ describe('cover font loading and Takumi WASM rasterization', () => {
         '下班后，慢慢来',
       );
     }
+
+    // End-to-end Miniflare/workerd render of a >2 MiB Noto Serif SC title under stillwood
+    await env.DB.prepare(
+      "UPDATE episodes SET title = '从被动回答到主动预判：下一代个人助理如何重塑工作节奏、协作边界与数字信任架构观察' WHERE id = 'one'",
+    ).run();
+    const longRedir = await worker.fetch(new Request(`${origin}/episodes/one/art.jpg`), env);
+    expect(longRedir.status).toBe(302);
+    const longArt = await worker.fetch(
+      new Request(new URL(longRedir.headers.get('Location') ?? '', origin)),
+      env,
+    );
+    expect(longArt.status).toBe(200);
+    expect(await sharp(await longArt.arrayBuffer()).metadata()).toMatchObject({
+      format: 'jpeg',
+      width: 1400,
+      height: 1400,
+      hasAlpha: false,
+    });
   });
 });
 
 describe('published episode WebP thumbnails', () => {
   const thumbReq = (method = 'GET', query = '') =>
-    new Request(`${origin}/media/episode-thumbnails/one/3/stillwood/320.webp${query}`, { method });
-  const callThumb = (method = 'GET', ver = '3', width = '320', query = '', bindings = env) =>
+    new Request(`${origin}/media/episode-thumbnails/one/3/stillwood/480.webp${query}`, { method });
+  const callThumb = (method = 'GET', ver = '3', width = '480', query = '', bindings = env) =>
     routeEpisodeThumbnail(thumbReq(method, query), bindings, 'one', ver, 'stillwood', width);
 
   it('resizes all widths and theme aspect ratios through Images binding and handles HEAD', async () => {
+    expect(episodeThumbnailWidths).toEqual([240, 480, 960]);
     for (const w of episodeThumbnailWidths) {
       const r = await callThumb('GET', '3', String(w));
       expect(r.status).toBe(200);
@@ -189,16 +222,16 @@ describe('published episode WebP thumbnails', () => {
     const input = vi.fn();
     expect(
       await (
-        await callThumb('HEAD', '3', '320', '', { ...env, IMAGES: { input } as unknown as ImagesBinding })
+        await callThumb('HEAD', '3', '480', '', { ...env, IMAGES: { input } as unknown as ImagesBinding })
       ).text(),
     ).toBe('');
     expect(input).not.toHaveBeenCalled();
     for (const theme of themeIds) {
-      const r = await routeEpisodeThumbnail(thumbReq(), env, 'one', '3', theme, '160');
+      const r = await routeEpisodeThumbnail(thumbReq(), env, 'one', '3', theme, '240');
       const a = coverArtwork(theme);
       expect(coverDimensions(new Uint8Array(await r.arrayBuffer()))).toEqual({
-        width: 160,
-        height: Math.round((160 * a.height) / a.width),
+        width: 240,
+        height: Math.round((240 * a.height) / a.width),
       });
     }
   });
@@ -206,14 +239,20 @@ describe('published episode WebP thumbnails', () => {
   it('enforces validation, auth/visibility and falls back to 302 original on oversize or Images failure', async () => {
     await expect(callThumb('POST')).rejects.toMatchObject({ status: 405 });
     for (const [v, w, q] of [
-      ['0', '320', ''],
+      ['0', '480', ''],
+      ['3', '160', ''],
+      ['3', '320', ''],
+      ['3', '640', ''],
       ['3', '321', ''],
-      ['3', '320', '?x=1'],
+      ['3', '480', '?x=1'],
     ])
       await expect(callThumb('GET', v, w, q)).rejects.toMatchObject({ status: 400 });
-    await expect(routeEpisodeThumbnail(thumbReq(), env, 'one', '3', 'unknown', '320')).rejects.toMatchObject({
+    await expect(routeEpisodeThumbnail(thumbReq(), env, 'one', '3', 'unknown', '480')).rejects.toMatchObject({
       status: 400,
     });
+    await expect(
+      routeEpisodeThumbnail(thumbReq(), env, '%zz', '3', 'stillwood', '480'),
+    ).rejects.toMatchObject({ status: 400 });
     await expect(callThumb('GET', '2')).rejects.toMatchObject({ status: 404 });
 
     // Oversize & Images failure/non-WebP fallback 302
@@ -235,7 +274,7 @@ describe('published episode WebP thumbnails', () => {
         }),
       },
     ]) {
-      const fb = await callThumb('GET', '3', '320', '', {
+      const fb = await callThumb('GET', '3', '480', '', {
         ...env,
         IMAGES: images as unknown as ImagesBinding,
       });

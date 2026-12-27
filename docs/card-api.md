@@ -48,17 +48,17 @@ All keys are snake_case.
 | `audio` | object | Omitted when there is no playable MP3 enclosure |
 | `audio.url` | string | Public MP3 URL (same CDN rules as RSS `enclosure`) |
 | `audio.mime` | string | `audio/mpeg` |
-| `audio.bytes` | integer | Object size from R2 `HEAD` only; omitted when unavailable |
+| `audio.bytes` | integer | Object size from persisted D1 audio metadata for immutable keys (falling back to R2 `HEAD` when absent or URL-mismatched); omitted when unavailable |
 | `cover` | object | Cover artwork metadata |
 | `cover.url` | string | Absolute URL of the square cover original |
 | `cover.width` / `cover.height` | integer | `1400` for standard square originals on his.fm storage or bundled episode art; omitted for other HTTPS sources without known dimensions |
-| `cover.sizes` | array | `{ url, width }` entries for generated WebP thumbnails when the episode uses on-site storage; omitted for bundled placeholder art |
+| `cover.sizes` | array | `{ url, width }` entries for generated WebP thumbnails (`240`, `480`, `960`) when the episode uses on-site storage; omitted for bundled placeholder art |
 | `cover.frame_svg` | string | Absolute URL of the current site theme's transparent cover frame SVG |
 | `theme` | object | Active public appearance theme |
 | `theme.name` | string | Theme display name |
 | `theme.accent` / `theme.ink` / `theme.paper` | string | Hex colors from the theme palette |
 
-Audio byte counts and MIME types reuse the RSS feed enclosure resolver (`feed.ts`): R2 `HEAD` on the resolved object key, no audio body reads.
+Audio byte counts and MIME types reuse the RSS feed enclosure resolver (`feed.ts`): persisted D1 metadata (`audio_size_bytes`, `audio_mime_type`, `audio_meta_url`) for immutable R2 keys, falling back to R2 `HEAD` when absent, stale or mutable, with no audio body reads.
 
 ## Example
 
