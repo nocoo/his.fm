@@ -411,11 +411,18 @@ describe('SSR, SEO, feeds, cards, sitemap, headers and PublicContent cache', () 
       }),
     ).toBe(409);
 
-    expect(await (await call('/api/live')).json()).toEqual({
+    const liveRes = await call('/api/live');
+    expect(liveRes.status).toBe(200);
+    expect(liveRes.headers.get('Content-Type')).toBe('application/json; charset=utf-8');
+    expect(liveRes.headers.get('Cache-Control')).toBe('no-store');
+    expect(liveRes.headers.get('X-Robots-Tag')).toBe('noindex');
+    expect(liveRes.headers.get('X-Content-Type-Options')).toBe('nosniff');
+    expect(await liveRes.json()).toEqual({
       status: 'ok',
       service: 'his.fm',
       version,
       revision: 'test-revision',
+      checks: { db: 'ok' },
     });
     for (const p of ['/api/live', '/api/episodes', '/api/episodes/test'])
       expect(await st(p, { method: 'POST' })).toBe(405);

@@ -14,6 +14,21 @@ if (!response.ok) {
   console.error(`api/live HTTP ${response.status}`);
   process.exit(1);
 }
+const headerExpectations = [
+  ['content-type', 'application/json; charset=utf-8'],
+  ['cache-control', 'no-store'],
+  ['x-robots-tag', 'noindex'],
+  ['x-content-type-options', 'nosniff'],
+];
+let failed = false;
+for (const [header, want] of headerExpectations) {
+  const got = response.headers.get(header)?.toLowerCase() ?? null;
+  const ok = got === want;
+  console.log(
+    `${ok ? 'ok' : 'FAIL'} header ${header}: ${JSON.stringify(got)}${ok ? '' : ` expected ${JSON.stringify(want)}`}`,
+  );
+  if (!ok) failed = true;
+}
 const live = await response.json();
 
 const expectations = [
@@ -21,11 +36,11 @@ const expectations = [
   ['service', 'his.fm'],
   ['version', expectedVersion],
   ['revision', expectedRevision],
+  ['checks.db', 'ok'],
 ];
 
-let failed = false;
 for (const [field, want] of expectations) {
-  const got = live?.[field];
+  const got = field === 'checks.db' ? live?.checks?.db : live?.[field];
   const ok = got === want;
   console.log(
     `${ok ? 'ok' : 'FAIL'} ${field}: ${JSON.stringify(got)}${ok ? '' : ` expected ${JSON.stringify(want)}`}`,

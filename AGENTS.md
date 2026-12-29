@@ -30,7 +30,7 @@ Docs: [README](README.md) · [Architecture](docs/architecture.md) · [Appearance
 
 ## Quality Exceptions
 
-Follows `system1-quality` ([quality-slots.yml](.github/workflows/quality-slots.yml)); CD (`pipeline.yml`) deploys `web-build` on `main` push and verifies `https://his.fm/api/live`.
+Follows `system1-quality` ([quality-slots.yml](.github/workflows/quality-slots.yml)); CD (`pipeline.yml`) deploys `web-build` on `main` push and verifies `https://his.fm/api/live`. For `/api/live` and monitoring setup, use `system1-live`.
 
 - `L2 Runtime`: `enforced` (`bun run test:worker`, `bun test` + Miniflare/workerd, aggregate LCOV >= 90% lines/functions via `base-ci` `bun-test`); `L3 Integration`: `N/A` (no standalone HTTP API E2E suite).
 - `L1` gates aggregate LCOV >= 90% lines/functions via `base-ci` `bun-test` (excluding `worker/**`, `tests/**`, `src/admin/hooks.ts`, React views, generated types); `.githooks/pre-commit` runs staged `bun fmt`/`bun lint`, snapshot `bun check`/`bun test`, and `gitleaks`; `pre-push` is `N/A`.

@@ -1,4 +1,3 @@
-import { version } from '../../../package.json';
 import { themeFaviconSrc } from '../src/brand/themes';
 import {
   PUBLIC_FEED_DELIVERY_CACHE_CONTROL,
@@ -18,6 +17,7 @@ import { routeEpisodeThumbnail } from './episode-thumbnails';
 import { getEpisode, listPublishedEpisodeSummaries } from './episodes';
 import { conditionalFeedResponse, feedResponse, feedRoute } from './feed-response';
 import { HttpError, json, requireSameOrigin } from './http';
+import { handleLive } from './live';
 import { routeManagement } from './management';
 import { streamMedia } from './media';
 import {
@@ -68,6 +68,10 @@ async function route(request: Request, env: Env, url: URL, ctx?: ExecutionContex
     canonical.hostname = 'his.fm';
     return Response.redirect(canonical.href, 308);
   }
+  if (path === '/api/live') {
+    if (request.method !== 'GET') throw new HttpError(405, '不支持这个请求方式');
+    return handleLive(env);
+  }
   if (path === '/favicon.svg') {
     if (!isGetOrHead(request)) throw new HttpError(405, '不支持这个请求方式');
     const { theme } = await getAppearance(env.DB);
@@ -114,11 +118,6 @@ async function route(request: Request, env: Env, url: URL, ctx?: ExecutionContex
   const discovery = await routeDiscovery(request, env);
   if (discovery) return discovery;
   if (path.startsWith('/api/agent/')) return routeAgent(request, env, ctx);
-  if (path === '/api/live') {
-    if (request.method !== 'GET') throw new HttpError(405, '不支持这个请求方式');
-    await env.DB.prepare('SELECT 1').first();
-    return json({ status: 'ok', service: 'his.fm', version, revision: __BUILD_REVISION__ });
-  }
   if (path === '/robots.txt' || path === '/sitemap.xml' || path === '/llms-full.txt') {
     if (!isGetOrHead(request)) throw new HttpError(405, '不支持这个请求方式');
     const [body, contentType, maxAge] =
