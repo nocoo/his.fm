@@ -2,6 +2,12 @@
 
 All notable changes to his.fm are documented here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions use the owner’s patch-only deployment policy in `AGENTS.md`, with the authoritative version in `package.json`.
 
+## 2.11.47 - 2026-12-29
+
+### Changed
+
+- Align `/api/live` with `system1-live`: move `GET /api/live` early right after canonical `www`/HTTP redirect (before D1 redirect lookups and discovery routing), probe D1 via `SELECT 1 AS ok` with a 2,000 ms deadline and explicit missing-binding/error `503` handling (`status: "down"` + `console.error`, never unhandled `500`), add `X-Robots-Tag: noindex` and `checks: { db }`, and expand worker unit tests and `scripts/ci-verify-live.mjs`.
+
 ## 2.11.46 - 2026-12-27
 
 ### Performance
