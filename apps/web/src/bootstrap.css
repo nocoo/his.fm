@@ -1,7 +1,12 @@
 @import "@nocoo/basalt/styles/standalone";
 
+html,
+body,
+#root {
+  min-height: 100%;
+}
 html {
-  background: hsl(var(--basalt-background));
+  background-color: hsl(var(--basalt-background));
   color: hsl(var(--basalt-foreground));
   color-scheme: light;
 }

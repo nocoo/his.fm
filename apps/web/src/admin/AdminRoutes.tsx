@@ -44,14 +44,33 @@ function RouterLink({
 function AdminProviders({ children }: { children: ReactNode }) {
   useLayoutEffect(() => {
     const root = document.documentElement;
-    const meta = document.querySelector<HTMLMetaElement>('meta[name="theme-color"]');
-    const sync = () => meta?.setAttribute('content', getComputedStyle(root).backgroundColor);
+    const metas = () => [...document.querySelectorAll<HTMLMetaElement>('meta[name="theme-color"]')];
+    const sync = () => {
+      let stored: string | null = null;
+      try {
+        stored = localStorage.getItem('hisfm-theme');
+      } catch {
+        // Ignore storage read failures in restricted environments.
+      }
+      const bg = getComputedStyle(root).backgroundColor;
+      const list = metas();
+      if (stored !== 'light' && stored !== 'dark' && list.some((m) => m.media)) {
+        for (const meta of list) {
+          if (meta.media.includes('dark')) meta.setAttribute('content', '#131313');
+          else if (meta.media.includes('light')) meta.setAttribute('content', '#f2f2f2');
+          else meta.setAttribute('content', bg);
+        }
+        return;
+      }
+      for (const meta of list) meta.setAttribute('content', bg);
+    };
     const observer = new MutationObserver(sync);
     observer.observe(root, { attributes: true, attributeFilter: ['class', 'data-mode'] });
     sync();
     return () => {
       observer.disconnect();
-      meta?.setAttribute('content', getComputedStyle(root).getPropertyValue('--public-paper').trim());
+      const paper = getComputedStyle(root).getPropertyValue('--public-paper').trim();
+      if (paper) for (const meta of metas()) meta.setAttribute('content', paper);
     };
   }, []);
   return (

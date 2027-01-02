@@ -296,6 +296,7 @@
 }
 .voice-technical {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: var(--basalt-space-sm);
   padding: var(--basalt-space-content-gap) var(--basalt-space-card) var(--basalt-space-card-sm);
   border-top: 1px solid hsl(var(--basalt-border) / 0.55);
@@ -322,6 +323,7 @@
 }
 .voice-script-card {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: var(--basalt-space-card-sm);
   font-size: 13px;
 }
