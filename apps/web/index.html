@@ -5,7 +5,8 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
     <meta name="color-scheme" content="light dark" />
     <meta name="text-scale" content="scale" />
-    <meta name="theme-color" content="#f5f4ee" />
+    <meta name="theme-color" content="#f2f2f2" media="(prefers-color-scheme: light)" />
+    <meta name="theme-color" content="#131313" media="(prefers-color-scheme: dark)" />
     <meta name="description" content="his.fm，一档给开发者的中文播客。聊 AI，聊工作，也聊屏幕之外正在发生的生活。" />
     <meta name="robots" content="noindex, nofollow" />
     <meta property="og:type" content="website" />
@@ -39,8 +40,9 @@
       root.classList.toggle('dark', dark);
       root.classList.toggle('light', !dark);
       root.dataset.mode = dark ? 'dark' : 'light';
-      if (!root.dataset.publicTheme) {
-        document.querySelector('meta[name="theme-color"]').content = getComputedStyle(root).backgroundColor;
+      if (!root.dataset.publicTheme && (storedTheme === 'dark' || storedTheme === 'light')) {
+        const bg = getComputedStyle(root).backgroundColor;
+        for (const meta of document.querySelectorAll('meta[name="theme-color"]')) meta.content = bg;
       }
     </script>
     <div id="root"></div>

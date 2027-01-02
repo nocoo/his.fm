@@ -70,17 +70,18 @@ export function SiteAppearance({ children }: { children: ReactNode }) {
   useLayoutEffect(() => {
     if (!id) return;
     const root = document.documentElement;
-    const meta = document.querySelector<HTMLMetaElement>('meta[name="theme-color"]');
+    const metas = () => [...document.querySelectorAll<HTMLMetaElement>('meta[name="theme-color"]')];
     const chrome = themeChromeColor(id, pathname, preview !== null);
     root.dataset.publicTheme = id;
     root.style.setProperty('--public-paper', themes[id].palette[0]);
     root.style.setProperty('--public-chrome', chrome);
-    meta?.setAttribute('content', chrome);
+    for (const meta of metas()) meta.setAttribute('content', chrome);
     return () => {
       delete root.dataset.publicTheme;
       root.style.removeProperty('--public-paper');
       root.style.removeProperty('--public-chrome');
-      meta?.setAttribute('content', getComputedStyle(root).backgroundColor);
+      const bg = getComputedStyle(root).backgroundColor;
+      for (const meta of metas()) meta.setAttribute('content', bg);
     };
   }, [id, pathname, preview]);
 

@@ -1256,9 +1256,10 @@ html:has(.appearance-gate) body {
   display: flex;
   align-items: center;
   gap: clamp(10px, 1.25vw, 20px);
-  height: calc(var(--mini-height) + env(safe-area-inset-bottom));
-  padding: 0 max(var(--space), env(safe-area-inset-right)) env(safe-area-inset-bottom)
-    max(var(--space), env(safe-area-inset-left));
+  height: calc(var(--mini-height) + var(--basalt-safe-bottom, env(safe-area-inset-bottom, 0px)));
+  padding: 0 max(var(--space), var(--basalt-safe-right, env(safe-area-inset-right, 0px)))
+    var(--basalt-safe-bottom, env(safe-area-inset-bottom, 0px))
+    max(var(--space), var(--basalt-safe-left, env(safe-area-inset-left, 0px)));
   background: var(--well);
   font-variant-numeric: tabular-nums;
 }
@@ -2024,7 +2025,8 @@ html:has(.mini-player) {
   }
   .public-site .mini-player {
     font-size: 12px;
-    padding-inline: max(18px, env(safe-area-inset-left)) max(18px, env(safe-area-inset-right));
+    padding-inline: max(18px, var(--basalt-safe-left, env(safe-area-inset-left, 0px)))
+      max(18px, var(--basalt-safe-right, env(safe-area-inset-right, 0px)));
   }
   .public-site .detail-intro h1 {
     font-size: 26px;

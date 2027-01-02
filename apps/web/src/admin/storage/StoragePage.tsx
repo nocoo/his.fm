@@ -198,7 +198,7 @@ export default function StoragePage() {
         </LayerCard>
       )}
       <LayerCard padding="none">
-        <LayerCard.Body className="storage-toolbar studio-stack">
+        <LayerCard.Body className="studio-stack">
           <div className="storage-filters">
             <Input
               aria-label="搜索资源"

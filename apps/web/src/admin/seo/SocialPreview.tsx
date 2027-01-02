@@ -105,7 +105,7 @@ export function SocialPreview({
   ] as const;
   return (
     <LayerCard padding="none" className="social-preview">
-      <LayerCard.Header className="social-preview-heading">
+      <LayerCard.Header>
         <strong id={labelId}>社交分享预览</strong>
         <Choice
           label="社交预览平台"

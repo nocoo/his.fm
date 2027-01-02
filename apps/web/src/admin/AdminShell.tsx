@@ -185,7 +185,6 @@ export function AdminShell({ session, children }: { session: Session; children: 
   const { themeId, resolved } = useResolvedThemeId();
   const navigate = useNavigate();
   const location = useLocation();
-  const [compact, setCompact] = useState(() => window.matchMedia('(max-width: 1199px)').matches);
   const [collapsed, setCollapsed] = useState(false);
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [loggingOut, setLoggingOut] = useState(false);
@@ -193,17 +192,11 @@ export function AdminShell({ session, children }: { session: Session; children: 
   const drawerId = useId();
   const breadcrumbs = adminBreadcrumbs(location.pathname, location.search);
   useEffect(() => {
-    const media = window.matchMedia('(max-width: 1199px)');
-    const update = () => {
-      setCompact(media.matches);
-      setDrawerOpen(false);
-    };
-    media.addEventListener('change', update);
-    return () => media.removeEventListener('change', update);
-  }, []);
+    if (location.pathname) setDrawerOpen(false);
+  }, [location.pathname]);
   const go = (path: string) => {
     navigate(path);
-    if (compact) setDrawerOpen(false);
+    setDrawerOpen(false);
   };
   async function logout() {
     if (loggingOut) return;
@@ -221,42 +214,41 @@ export function AdminShell({ session, children }: { session: Session; children: 
     <AppShell className="admin-shell">
       {resolved && <ThemeFavicon theme={themeId} />}
       <AppSkipLink>跳至主要内容</AppSkipLink>
-      {compact ? (
-        <SidebarDrawer
-          id={drawerId}
-          open={drawerOpen}
-          onOpenChange={setDrawerOpen}
-          returnFocusRef={menuButtonRef}
-          title="工作室导航"
-          description="访问网站，或选择内容制作、品牌外观与全站设置。"
-        >
-          <AdminRail
-            variant="drawer"
-            session={session}
-            onSignOut={logout}
-            onNavigate={go}
-            onDismiss={() => setDrawerOpen(false)}
-          />
-        </SidebarDrawer>
-      ) : (
+      <div className="admin-desktop-rail">
         <SidebarProvider collapsed={collapsed} onCollapsedChange={setCollapsed}>
           <AdminRail variant="desktop" session={session} onSignOut={logout} onNavigate={go} />
         </SidebarProvider>
-      )}
+      </div>
+      <SidebarDrawer
+        id={drawerId}
+        open={drawerOpen}
+        onOpenChange={setDrawerOpen}
+        returnFocusRef={menuButtonRef}
+        title="工作室导航"
+        description="访问网站，或选择内容制作、品牌外观与全站设置。"
+      >
+        <AdminRail
+          variant="drawer"
+          session={session}
+          onSignOut={logout}
+          onNavigate={go}
+          onDismiss={() => setDrawerOpen(false)}
+        />
+      </SidebarDrawer>
       <AppMain tabIndex={-1}>
         <AppHeader
           breadcrumbs={breadcrumbs}
           breadcrumbsLabel="面包屑导航"
+          titleAs="span"
           leading={
-            compact ? (
-              <AppHeaderMenuButton
-                ref={menuButtonRef}
-                label="打开导航"
-                aria-controls={drawerId}
-                aria-expanded={drawerOpen}
-                onClick={() => setDrawerOpen(true)}
-              />
-            ) : undefined
+            <AppHeaderMenuButton
+              ref={menuButtonRef}
+              className="admin-mobile-menu"
+              label="打开导航"
+              aria-controls={drawerId}
+              aria-expanded={drawerOpen}
+              onClick={() => setDrawerOpen(true)}
+            />
           }
           actions={
             <>
@@ -266,9 +258,7 @@ export function AdminShell({ session, children }: { session: Session; children: 
             </>
           }
         />
-        <div className="admin-island-wrap">
-          <ContentIsland className="admin-content-island">{children}</ContentIsland>
-        </div>
+        <ContentIsland className="admin-content-island">{children}</ContentIsland>
       </AppMain>
     </AppShell>
   );
