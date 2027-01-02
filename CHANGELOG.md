@@ -2,6 +2,18 @@
 
 All notable changes to his.fm are documented here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions use the owner’s patch-only deployment policy in `AGENTS.md`, with the authoritative version in `package.json`.
 
+## 2.11.48 - 2027-01-02
+
+### Changed
+
+- Upgrade `@nocoo/basalt` to `^3.10.5` and align the studio shell with Basalt 3.10.5's responsive layout defaults: drop the fixed `height: 100dvh` lock on `.admin-shell` and manual `.admin-island-wrap` wrapper so `<ContentIsland>` is a direct `<AppMain>` child, switch the desktop sidebar rail and mobile menu button to CSS-first `@media (min-width: 768px)` visibility with a persistent `<SidebarDrawer>`, and pass `titleAs="span"` on `<AppHeader>`.
+- Configure light/dark `theme-color` meta tags (`#f2f2f2` / `#131313`), root `min-height: 100%` and `html { background-color: hsl(var(--basalt-background)); }`, and sync all `meta[name="theme-color"]` tags across system theme, explicit overrides, and public/studio SPA navigation.
+- Bump `marked` to `18.4.5` and override `ws` to `^8.23.4`.
+
+### Fixed
+
+- Prevent narrow-viewport mobile Safari overflow on `/login` (`.admin-login-badge` max-width and safe-area insets) and `/admin/appearance` (responsive `.appearance-palette` grid wrapping below `768px` and `@container island (max-width: 700px)` single-column `.appearance-options`), harden bare CSS grids with explicit `minmax(0, 1fr)` tracks, strip redundant `.social-preview-heading` (`LayerCard.Header` override), and adopt `var(--basalt-safe-*)` tokens with `env()` fallbacks on the fixed public `.mini-player`.
+
 ## 2.11.47 - 2026-12-29
 
 ### Changed
